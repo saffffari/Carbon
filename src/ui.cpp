@@ -305,7 +305,8 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
         ImGui::PopStyleVar();
         return;
     }
-    if (*width_px <= 0.0f) *width_px = 0.25f * io.DisplaySize.x; // first run default
+    if (*width_px <= 0.0f)
+        *width_px = std::min(300.0f, 0.35f * io.DisplaySize.x); // first run default
     *width_px = std::clamp(*width_px, 220.0f, io.DisplaySize.x * 0.5f);
     const float W = *width_px;
     sidebar_w_ = W;
@@ -405,18 +406,17 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     }
     ImGui::Dummy(ImVec2(0, 4));
 
-    // Display modes.
+    // Display modes: slowly spinning wireframe platonic solids — tetra, octa,
+    // hexa, icosa — climbing in complexity with the render mode. OP-1 toys
+    // that happen to be the buttons.
     {
         ImGui::TextDisabled("DISPLAY");
         const char* dm[4] = {"WIRE", "GHOST", "SHADE", "RENDER"};
-        float bw = (ImGui::GetContentRegionAvail().x - 4.0f) / 2.0f;
+        float bw = (ImGui::GetContentRegionAvail().x - 12.0f) / 4.0f;
         for (int i = 0; i < 4; ++i) {
-            if (i % 2) ImGui::SameLine(0, 4.0f);
-            bool active = ((int)*s.display == i);
-            ImGui::PushStyleColor(ImGuiCol_Text, active ? lin(INK) : lin(MUTE));
-            ImGui::PushStyleColor(ImGuiCol_Border, active ? lin(INK) : lin(BG_RAISED));
-            if (ImGui::Button(dm[i], ImVec2(bw, 0))) *s.display = (DisplayMode)i;
-            ImGui::PopStyleColor(2);
+            if (i) ImGui::SameLine(0, 4.0f);
+            if (platonic_button(dm[i], i, ((int)*s.display == i), bw))
+                *s.display = (DisplayMode)i;
         }
     }
     ImGui::Dummy(ImVec2(0, 4));
@@ -444,7 +444,7 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
 
     // Object tree (toggleable panel).
     if (ImGui::CollapsingHeader("OBJECTS", ImGuiTreeNodeFlags_DefaultOpen)) {
-        float reserve = 565.0f; // material + environment (2 knob rows) + stats below
+        float reserve = 600.0f; // material + environment (2 knob rows) + stats below
         float h = std::max(80.0f, ImGui::GetContentRegionAvail().y - reserve);
         ImGui::BeginChild("##objtree", ImVec2(0, h), ImGuiChildFlags_None);
         for (int i = 0; i < (int)s.solids.size(); ++i) {
@@ -561,6 +561,16 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
         knob("SAT", s.env_sat, 0.0f, 2.0f, RED, "%.2f", false);
         ImGui::SameLine(0, 36.0f);
         knob("AMBIENT", s.env_ambient, 0.0f, 0.35f, INK, "%.2f", false);
+        if (s.env_ground) {
+            ImGui::Dummy(ImVec2(0, 4));
+            bool gon = *s.env_ground;
+            ImGui::PushStyleColor(ImGuiCol_Text, gon ? lin(GREEN) : lin(MUTE));
+            ImGui::PushStyleColor(ImGuiCol_Border, gon ? lin(GREEN) : lin(BG_RAISED));
+            if (ImGui::Button(gon ? "GROUND ON" : "GROUND OFF",
+                              ImVec2(ImGui::GetContentRegionAvail().x, 0)))
+                *s.env_ground = !gon;
+            ImGui::PopStyleColor(2);
+        }
     }
 
     // Stats, pinned to the bottom: display · snap · ortho · tris · fps.
@@ -727,11 +737,98 @@ inline int opposite_preset(int p) {
 
 } // namespace
 
-int Ui::view_cube(float az, float el, bool moving, bool ortho) {
+// --- platonic wireframe buttons ---------------------------------------------
+// Tiny spinning wireframe solids used as controls: tetra, octa, hexa, icosa.
+// Edge lists derive from vertex distances once, at first use.
+namespace {
+struct PlatonicMesh {
+    std::vector<glm::vec3> v;
+    std::vector<std::pair<int, int>> e;
+};
+const PlatonicMesh& platonic(int kind) {
+    static PlatonicMesh cache[4];
+    PlatonicMesh& m = cache[kind & 3];
+    if (!m.v.empty()) return m;
+    const float phi = 1.6180339887f;
+    switch (kind & 3) {
+        case 0: // tetrahedron
+            m.v = {{1, 1, 1}, {1, -1, -1}, {-1, 1, -1}, {-1, -1, 1}};
+            break;
+        case 1: // octahedron
+            m.v = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+            break;
+        case 2: // hexahedron
+            for (int i = 0; i < 8; ++i)
+                m.v.push_back({i & 1 ? 1.f : -1.f, i & 2 ? 1.f : -1.f, i & 4 ? 1.f : -1.f});
+            break;
+        default: // icosahedron
+            for (float a : {-1.f, 1.f})
+                for (float b : {-phi, phi}) {
+                    m.v.push_back({0, a, b});
+                    m.v.push_back({a, b, 0});
+                    m.v.push_back({b, 0, a});
+                }
+            break;
+    }
+    for (auto& p : m.v) p = glm::normalize(p);
+    // Edges = closest vertex pairs (platonic solids: one edge length).
+    float best = 1e9f;
+    for (size_t i = 0; i < m.v.size(); ++i)
+        for (size_t j = i + 1; j < m.v.size(); ++j)
+            best = std::min(best, glm::distance(m.v[i], m.v[j]));
+    for (size_t i = 0; i < m.v.size(); ++i)
+        for (size_t j = i + 1; j < m.v.size(); ++j)
+            if (glm::distance(m.v[i], m.v[j]) < best * 1.1f)
+                m.e.push_back({(int)i, (int)j});
+    return m;
+}
+} // namespace
+
+bool Ui::platonic_button(const char* label, int kind, bool active, float w) {
+    using namespace theme;
+    const PlatonicMesh& m = platonic(kind);
+    const float icon_h = w;
+    const float h = icon_h + ImGui::GetFontSize() + 4.0f;
+    ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImGui::PushID(label);
+    bool clicked = ImGui::InvisibleButton("##solid", ImVec2(w, h));
+    ImGui::PopID();
+    bool hovered = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    // Slow spin, dephased per solid; hover gives it a nudge.
+    float t = (float)ImGui::GetTime();
+    float spin = t * (hovered ? 1.4f : 0.35f) + (float)kind * 1.7f;
+    float tilt = 0.5f;
+    float cs = std::cos(spin), sn = std::sin(spin);
+    float ct = std::cos(tilt), st = std::sin(tilt);
+    float cx = p0.x + w * 0.5f, cy = p0.y + icon_h * 0.5f;
+    float sc = w * 0.34f;
+
+    const ImU32 col = u32(active ? ORANGE : (hovered ? INK : MUTE));
+    for (auto& ed : m.e) {
+        glm::vec2 q[2];
+        for (int k = 0; k < 2; ++k) {
+            const glm::vec3& v = m.v[k == 0 ? ed.first : ed.second];
+            float x = v.x * cs - v.y * sn;
+            float y = v.x * sn + v.y * cs;
+            float z = y * st + v.z * ct; // tilt toward the eye
+            q[k] = {cx + x * sc, cy - z * sc};
+        }
+        dl->AddLine(ImVec2(q[0].x, q[0].y), ImVec2(q[1].x, q[1].y), col, 1.0f);
+    }
+    ImVec2 ts = ImGui::CalcTextSize(label);
+    dl->AddText(ImVec2(cx - ts.x * 0.5f, p0.y + icon_h + 2.0f),
+                u32(active ? INK : MUTE), label);
+    return clicked;
+}
+
+int Ui::view_cube(float az, float el, bool moving, bool ortho, float left_x) {
     using namespace theme;
     ImGuiIO& io = ImGui::GetIO();
     const float size = 118.0f;
-    const ImVec2 pos(io.DisplaySize.x - size - 10.0f, 40.0f);
+    // Bottom-left of the VIEWPORT (clear of the sidebar), Rhino-style.
+    const ImVec2 pos(left_x + 12.0f, io.DisplaySize.y - size - 12.0f);
 
     ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(size, size), ImGuiCond_Always);

@@ -15,6 +15,7 @@ struct RtPush {
     glm::vec4 cam_pos;      // xyz = eye
     glm::vec4 light_dir;    // x = env rotation (radians)
     glm::vec4 params;       // x = frame idx, y = env gain, z = env bg on, w = scene radius
+    glm::vec4 ground;       // xy = dome center, z = floor height, w = projection on/off
 };
 
 // Hardware path tracer: BLAS/TLAS from the render mesh, a real rgen / rmiss /

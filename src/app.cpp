@@ -75,8 +75,15 @@ void App::init_window() {
     }
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_DECORATED, GLFW_FALSE); // seamless: no WM chrome
-    glfwWindowHint(GLFW_MAXIMIZED, GLFW_TRUE);
+    // Open windowed: 4:3, half the screen wide, centered on the work area.
+    int wx = 0, wy = 0, ww = 1920, wh = 1080;
+    if (GLFWmonitor* mon = glfwGetPrimaryMonitor())
+        glfwGetMonitorWorkarea(mon, &wx, &wy, &ww, &wh);
+    width_ = ww / 2;
+    height_ = width_ * 3 / 4;
+    if (height_ > wh - 40) { height_ = wh - 40; width_ = height_ * 4 / 3; }
     window_ = glfwCreateWindow(width_, height_, "6photon", nullptr, nullptr);
+    glfwSetWindowPos(window_, wx + (ww - width_) / 2, wy + (wh - height_) / 2);
     if (!window_) {
         std::fprintf(stderr, "[6photon] window creation failed\n");
         std::exit(1);
@@ -425,6 +432,7 @@ void App::main_loop() {
             sb.env_gain = &env_gain_;
             sb.env_sat = &env_sat_;
             sb.env_ambient = &env_ambient_;
+            sb.env_ground = &env_ground_;
             ui_.sidebar(sb, &show_ui_, &sidebar_w_px_);
             if (edit_mode_ != mode_before && cmd_ == Cmd::None) {
                 sel_.clear();
@@ -493,7 +501,8 @@ void App::main_loop() {
             glm::vec3 fc(f.x, f.z, -f.y);                    // cube space (Z-up remap)
             float az = std::atan2(-fc.x, -fc.z);
             float el = std::asin(std::clamp(-fc.y, -1.0f, 1.0f));
-            int clicked = ui_.view_cube(az, el, camera_.settling(), camera_.ortho());
+            int clicked = ui_.view_cube(az, el, camera_.settling(), camera_.ortho(),
+                                        show_ui_ ? sidebar_w_px_ : 0.0f);
             if (clicked >= 0 && clicked <= 5) {
                 camera_.set_view_preset((ViewPreset)clicked);
                 camera_.set_ortho(true); // face views are drafting views
@@ -555,6 +564,7 @@ void App::main_loop() {
                          vp_delta > 1e-5f || prev_env_ != hdri_.active() ||
                          prev_env_gain_ != env_gain_ || prev_env_rot_ != env_rot_deg_ ||
                          prev_env_sat_ != env_sat_ || prev_env_amb_ != env_ambient_ ||
+                         prev_env_ground_ != env_ground_ ||
                          prev_pt_w_ != (uint32_t)fbw || prev_pt_h_ != (uint32_t)fbh;
             prev_geom_rev_ = geometry_rev_;
             prev_pt_vp_ = vp;
@@ -563,6 +573,7 @@ void App::main_loop() {
             prev_env_rot_ = env_rot_deg_;
             prev_env_sat_ = env_sat_;
             prev_env_amb_ = env_ambient_;
+            prev_env_ground_ = env_ground_;
             prev_pt_w_ = (uint32_t)fbw;
             prev_pt_h_ = (uint32_t)fbh;
             accum_count_ = reset ? 1 : accum_count_ + 1;
@@ -573,6 +584,8 @@ void App::main_loop() {
             rp.light_dir = glm::vec4(glm::radians(env_rot_deg_), env_sat_, env_ambient_, 0.0f);
             rp.params = glm::vec4((float)(frame_no_ % 100000), he ? env_gain_ : 0.0f,
                                   1.0f, scene_radius_); // env background ON in render mode
+            glm::vec3 sc = emesh_.center();
+            rp.ground = glm::vec4(sc.x, sc.y, emesh_.bmin.z, env_ground_ ? 1.0f : 0.0f);
             rt_.render(ctx_, frame, rp, he ? he->view : VK_NULL_HANDLE, hdri_.sampler(),
                        mesh_renderer_.imperfection_view(), mesh_renderer_.imperfection_sampler());
             accum_.run(ctx_, frame, accum_count_, reset);
@@ -713,6 +726,7 @@ void App::load_settings() {
         else if (k == "env_gain") env_gain_ = v;
         else if (k == "env_sat") env_sat_ = v;
         else if (k == "env_ambient") env_ambient_ = v;
+        else if (k == "env_ground") env_ground_ = (v != 0.0f);
     }
 }
 
@@ -726,7 +740,8 @@ void App::save_settings() {
       << "env_rot " << env_rot_deg_ << "\n"
       << "env_gain " << env_gain_ << "\n"
       << "env_sat " << env_sat_ << "\n"
-      << "env_ambient " << env_ambient_ << "\n";
+      << "env_ambient " << env_ambient_ << "\n"
+      << "env_ground " << (env_ground_ ? 1 : 0) << "\n";
 }
 
 void App::cleanup() {

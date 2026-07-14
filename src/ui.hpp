@@ -62,6 +62,7 @@ struct SidebarState {
     float* env_gain = nullptr;
     float* env_sat = nullptr;
     float* env_ambient = nullptr;
+    bool* env_ground = nullptr;
 
     int clicked_solid = -1;
     int toggled_visible = -1; // solid whose eye was clicked
@@ -102,7 +103,8 @@ public:
     // The space-invader orientation cube (top-right). az/el describe the live
     // camera pose; returns a clicked ViewPreset 0..5, -2 for iso reset (RMB),
     // -3 for ortho toggle (RMB on the invader), or -1 for none.
-    int view_cube(float az, float el, bool moving, bool ortho);
+    int view_cube(float az, float el, bool moving, bool ortho, float left_x);
+    bool platonic_button(const char* label, int kind, bool active, float w);
 
     bool wants_mouse() const { return ImGui::GetIO().WantCaptureMouse; }
     bool wants_keyboard() const { return ImGui::GetIO().WantCaptureKeyboard; }
