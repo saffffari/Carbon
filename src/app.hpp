@@ -144,6 +144,7 @@ private:
     std::string current_path_; // full path of the open file
     std::string file_name_;    // stem, for the HUD
     float scene_radius_ = 1.0f;
+    bool light_object_ = true; // mean albedo is light -> edges draw in dark ink
 
     bool autoshot_ = false;
     bool screenshot_pending_ = false;

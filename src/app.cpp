@@ -127,6 +127,17 @@ void App::rebuild_render_data() {
     mesh_renderer_.upload(ctx_, mesh_);
     lines_.upload(ctx_, emesh_.feature_edge_lines(preview_active_ ? &moving_flags_ : nullptr));
     feature_verts_ = emesh_.feature_verts();
+    // Edge ink must CONTRAST the fill: white-ish parts get dark technical
+    // lines, dark parts get white ones (wireframe on the void stays white).
+    {
+        double lum = 0.0;
+        size_t n = std::min<size_t>(mesh_.verts.size(), 4096);
+        for (size_t i = 0; i < n; ++i) {
+            const auto& c = mesh_.verts[i].color;
+            lum += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        }
+        light_object_ = n == 0 || (lum / (255.0 * n)) > 0.45;
+    }
     snap_.rebuild(emesh_);
     if (rt_ok_ && !mesh_.empty()) rt_.upload(ctx_, mesh_);
     ++geometry_rev_;
@@ -210,7 +221,14 @@ void App::main_loop() {
 
         float aspect = (float)fbw / (float)fbh;
         last_vp_ = camera_.proj(aspect) * camera_.view();
-        last_viewport_ = glm::vec2((float)fbw, (float)fbh);
+        // Editor screen-space math lives in LOGICAL window coordinates — the
+        // same space ImGui draws in — so overlays land on the geometry on
+        // HiDPI (framebuffer px != window points).
+        {
+            int ww = 0, wh = 0;
+            glfwGetWindowSize(window_, &ww, &wh);
+            last_viewport_ = glm::vec2((float)std::max(ww, 1), (float)std::max(wh, 1));
+        }
         update_editor(fbw, fbh);
 
         FrameContext frame;
@@ -266,6 +284,8 @@ void App::main_loop() {
         // Ink for lines: linear so it tonemaps back to the OP-1 off-white.
         const glm::vec3 ink_lin{srgb_to_linear(INK.r), srgb_to_linear(INK.g),
                                 srgb_to_linear(INK.b)};
+        // Dark technical ink for edges ON light fills (near-black after ACES).
+        const glm::vec3 ink_dark{0.010f, 0.010f, 0.012f};
         const float edge_bias = 6e-5f; // NDC pull toward the eye (z-fight guard)
 
         const bool have_mesh = mesh_renderer_.ready() && !emesh_.empty();
@@ -368,12 +388,22 @@ void App::main_loop() {
                     lines_.draw(frame.cmd, lp, false);
                     break;
                 case DisplayMode::Ghosted:
-                    lp.color = glm::vec4(ink_lin * 1.6f, 0.85f);
-                    lines_.draw(frame.cmd, lp, false); // edges through everything
+                    if (light_object_) {
+                        // Faint light pass first (hidden structure), then crisp
+                        // dark edges depth-tested on the visible shell ON TOP.
+                        lp.color = glm::vec4(ink_lin * 1.2f, 0.30f);
+                        lines_.draw(frame.cmd, lp, false);
+                        lp.color = glm::vec4(ink_dark, 0.9f);
+                        lines_.draw(frame.cmd, lp, true);
+                    } else {
+                        lp.color = glm::vec4(ink_lin * 1.6f, 0.85f);
+                        lines_.draw(frame.cmd, lp, false);
+                    }
                     break;
                 case DisplayMode::Shaded:
                 case DisplayMode::PathTraced:
-                    lp.color = glm::vec4(ink_lin * 1.8f, 1.0f);
+                    lp.color = light_object_ ? glm::vec4(ink_dark, 1.0f)
+                                             : glm::vec4(ink_lin * 1.8f, 1.0f);
                     lines_.draw(frame.cmd, lp, true); // depth-tested edge overlay
                     break;
             }

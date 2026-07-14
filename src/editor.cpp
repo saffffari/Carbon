@@ -80,11 +80,8 @@ void App::cursor_ray(glm::vec3* ro, glm::vec3* rd) const {
 int App::pick(EditMode mode) const {
     if (emesh_.empty()) return -1;
     double mx = 0, my = 0;
-    glfwGetCursorPos(window_, &mx, &my);
-    int ww = 0, wh = 0;
-    glfwGetWindowSize(window_, &ww, &wh);
-    glm::vec2 cur((float)mx * last_viewport_.x / std::max(ww, 1),
-                  (float)my * last_viewport_.y / std::max(wh, 1));
+    glfwGetCursorPos(window_, &mx, &my); // window coords == last_viewport_ space
+    glm::vec2 cur((float)mx, (float)my);
 
     if (mode == EditMode::Object || mode == EditMode::Face) {
         glm::vec3 ro, rd;
@@ -424,12 +421,9 @@ void App::update_editor(int fb_w, int fb_h) {
         cursor_ray(&ro, &rd);
         double mx = 0, my = 0;
         glfwGetCursorPos(window_, &mx, &my);
-        int ww = 0, wh = 0;
-        glfwGetWindowSize(window_, &ww, &wh);
-        glm::vec2 cur((float)mx * last_viewport_.x / std::max(ww, 1),
-                      (float)my * last_viewport_.y / std::max(wh, 1));
+        glm::vec2 cur((float)mx, (float)my);
         cur_snap_ = snap_.query(emesh_, cur, last_vp_, last_viewport_, ro, rd,
-                                kPickTolPx * ui_.dpi(),
+                                kPickTolPx,
                                 cmd_stage_ >= 1 ? cmd_base_.z : 0.0f,
                                 preview_active_ ? &moving_flags_ : nullptr);
 
