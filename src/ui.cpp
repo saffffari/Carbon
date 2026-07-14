@@ -219,6 +219,63 @@ float tracked_width(const char* txt, float extra = 1.5f) {
 
 } // namespace
 
+bool Ui::knob(const char* label, float* v, float vmin, float vmax, theme::C col,
+              const char* fmt, bool wrap) {
+    using namespace theme;
+    const float size = 46.0f;
+    ImGui::PushID(label);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##knob", ImVec2(size, size + 30.0f));
+    bool active = ImGui::IsItemActive();
+    bool changed = false;
+    if (active) {
+        float dy = ImGui::GetIO().MouseDelta.y;
+        if (dy != 0.0f) {
+            float range = vmax - vmin;
+            *v -= dy * range / 220.0f; // full sweep ~ one sidebar height of drag
+            if (wrap) {
+                while (*v < vmin) *v += range;
+                while (*v >= vmax) *v -= range;
+            } else {
+                *v = std::clamp(*v, vmin, vmax);
+            }
+            changed = true;
+        }
+    }
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 c2(p.x + size * 0.5f, p.y + size * 0.5f);
+    const float tick_r = size * 0.5f;
+    const float dash = 6.0f;
+    // Four cardinal tick dashes (the cluster screen's muted crosses).
+    ImU32 tick = u32(BG_HOVER);
+    dl->AddLine(ImVec2(c2.x, c2.y - tick_r), ImVec2(c2.x, c2.y - tick_r + dash), tick, 1.0f);
+    dl->AddLine(ImVec2(c2.x, c2.y + tick_r - dash), ImVec2(c2.x, c2.y + tick_r), tick, 1.0f);
+    dl->AddLine(ImVec2(c2.x - tick_r, c2.y), ImVec2(c2.x - tick_r + dash, c2.y), tick, 1.0f);
+    dl->AddLine(ImVec2(c2.x + tick_r - dash, c2.y), ImVec2(c2.x + tick_r, c2.y), tick, 1.0f);
+
+    // Needle from the dot: 12 o'clock = vmin, clockwise. Wrapping knobs sweep
+    // the full circle; bounded ones get the classic 270-degree pot throw.
+    float t = (vmax > vmin) ? (*v - vmin) / (vmax - vmin) : 0.0f;
+    float ang = wrap ? (t * 6.2831853f - 1.5707963f)
+                     : ((t * 1.5f + 0.75f) * 3.14159265f - 1.5707963f);
+    ImVec2 dir(std::cos(ang), std::sin(ang));
+    ImU32 kc = u32(active ? ORANGE : col);
+    dl->AddCircleFilled(c2, 3.5f, kc);
+    dl->AddLine(c2, ImVec2(c2.x + dir.x * (tick_r - 8.0f), c2.y + dir.y * (tick_r - 8.0f)),
+                kc, 1.6f);
+
+    // Label + value beneath, mono caps.
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), fmt, *v);
+    ImVec2 ls = ImGui::CalcTextSize(label);
+    dl->AddText(ImVec2(c2.x - ls.x * 0.5f, p.y + size + 2.0f), u32(MUTE), label);
+    ImVec2 vs = ImGui::CalcTextSize(buf);
+    dl->AddText(ImVec2(c2.x - vs.x * 0.5f, p.y + size + 16.0f), kc, buf);
+    ImGui::PopID();
+    return changed;
+}
+
 void Ui::sidebar(SidebarState& s, bool* open) {
     using namespace theme;
     ImGuiIO& io = ImGui::GetIO();
@@ -404,12 +461,12 @@ void Ui::sidebar(SidebarState& s, bool* open) {
             ImGui::PopID();
         }
         ImGui::EndChild();
-        ImGui::PushItemWidth(-1);
-        ImGui::TextDisabled("ROTATE");
-        ImGui::SliderFloat("##rot", s.env_rot_deg, 0.0f, 360.0f, "%.0f");
-        ImGui::TextDisabled("GAIN");
-        ImGui::SliderFloat("##gain", s.env_gain, 0.0f, 3.0f, "%.2f");
-        ImGui::PopItemWidth();
+        float kx = ImGui::GetContentRegionAvail().x;
+        ImGui::Dummy(ImVec2(0, 2));
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + kx * 0.5f - 46.0f - 18.0f);
+        knob("ROTATE", s.env_rot_deg, 0.0f, 360.0f, BLUE, "%.0f", true);
+        ImGui::SameLine(0, 36.0f);
+        knob("GAIN", s.env_gain, 0.0f, 3.0f, GREEN, "%.2f", false);
     }
 
     // Stats, pinned to the bottom: display · snap · ortho · tris · fps.

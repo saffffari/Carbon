@@ -1,4 +1,5 @@
 #pragma once
+#include "theme.hpp"
 #include "vk_context.hpp"
 
 #include <glm/glm.hpp>
@@ -64,6 +65,13 @@ public:
     // `*open` drives (and is driven by) the disclosure chevron: true draws the
     // sidebar, false draws the floating reopen tab on the left edge.
     void sidebar(SidebarState& s, bool* open);
+
+    // OP-1 style rotary encoder (kitbashed from the cluster screen's dial
+    // pots: colored dot + needle, four muted tick dashes). Vertical drag
+    // edits; wrap=true treats the range as circular (angles). Returns true
+    // while the value changes.
+    bool knob(const char* label, float* v, float vmin, float vmax, theme::C col,
+              const char* fmt = "%.0f", bool wrap = false);
     float sidebar_width() const { return sidebar_w_; } // 0 while collapsed
 
     // The space-invader orientation cube (top-right). az/el describe the live
