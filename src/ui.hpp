@@ -59,6 +59,11 @@ public:
     // Draw between begin_frame/end_frame while *open.
     void env_panel(class HdriLibrary& lib, bool* open, float* rot_deg, float* gain);
 
+    // The space-invader orientation cube (top-right). az/el describe the live
+    // camera pose; returns a clicked ViewPreset 0..5, -2 for iso reset (RMB),
+    // -3 for ortho toggle (RMB on the invader), or -1 for none.
+    int view_cube(float az, float el, bool moving, bool ortho);
+
     bool wants_mouse() const { return ImGui::GetIO().WantCaptureMouse; }
     bool wants_keyboard() const { return ImGui::GetIO().WantCaptureKeyboard; }
 

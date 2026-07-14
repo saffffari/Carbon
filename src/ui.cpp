@@ -8,6 +8,7 @@
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_vulkan.h>
 
+#include <cmath>
 #include <cstdio>
 
 namespace photon {
@@ -314,6 +315,277 @@ void Ui::env_panel(HdriLibrary& lib, bool* open, float* rot_deg, float* gain) {
         ImGui::PopItemWidth();
     }
     ImGui::End();
+}
+
+// ===========================================================================
+// CAMERA ORIENTATION CUBE — ported from Photon (3Photon's op1_wireframe alien
+// cube), recolored to 6Photon ink/orange and remapped for the Z-up CAD world.
+// Cube space: x = world X, y = world Z (up), z = world -Y (front toward the
+// viewer at identity) — so F/R/T labels match the Rhino-style view presets.
+// ===========================================================================
+namespace {
+
+struct Mat3 {
+    float m[3][3];
+};
+Mat3 make_iso_view(float az, float el) {
+    float ca = std::cos(az), sa = std::sin(az);
+    float ce = std::cos(el), se = std::sin(el);
+    float ry[3][3] = {{ca, 0, -sa}, {0, 1, 0}, {sa, 0, ca}};
+    float rx[3][3] = {{1, 0, 0}, {0, ce, se}, {0, -se, ce}};
+    Mat3 v{};
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+            float s = 0;
+            for (int k = 0; k < 3; ++k) s += rx[i][k] * ry[k][j];
+            v.m[i][j] = s;
+        }
+    return v;
+}
+inline void iso_rot(const Mat3& v, float x, float y, float z, float& rx, float& ry, float& rz) {
+    rx = v.m[0][0] * x + v.m[0][1] * y + v.m[0][2] * z;
+    ry = v.m[1][0] * x + v.m[1][1] * y + v.m[1][2] * z;
+    rz = v.m[2][0] * x + v.m[2][1] * y + v.m[2][2] * z;
+}
+inline ImVec2 iso_project(const Mat3& v, float x, float y, float z, float cx, float cy,
+                          float scale) {
+    float rx, ry, rz;
+    iso_rot(v, x, y, z, rx, ry, rz);
+    return ImVec2(cx + rx * scale, cy - ry * scale);
+}
+
+const float CUBE_V[8][3] = {{-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1},
+                            {-1, -1, 1},  {1, -1, 1},  {1, 1, 1},  {-1, 1, 1}};
+const int CUBE_E[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
+                           {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+struct CubeFace {
+    int idx[4];
+    float n[3];
+    char label;
+};
+const CubeFace CUBE_F[6] = {
+    {{4, 5, 6, 7}, {0, 0, 1}, 'F'}, {{1, 0, 3, 2}, {0, 0, -1}, 0},
+    {{5, 1, 2, 6}, {1, 0, 0}, 'R'}, {{0, 4, 7, 3}, {-1, 0, 0}, 0},
+    {{7, 6, 2, 3}, {0, 1, 0}, 'T'}, {{0, 1, 5, 4}, {0, -1, 0}, 0},
+};
+
+void dash_line(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float thick) {
+    float dx = b.x - a.x, dy = b.y - a.y;
+    float len = std::sqrt(dx * dx + dy * dy);
+    if (len <= 0.5f) return;
+    float ux = dx / len, uy = dy / len;
+    int n = (int)(len / 7.0f);
+    if (n < 1) n = 1;
+    for (int i = 0; i <= n; ++i) {
+        float s0 = i * 7.0f;
+        if (s0 >= len) break;
+        float s1 = std::min(s0 + 4.0f, len);
+        dl->AddLine(ImVec2(a.x + ux * s0, a.y + uy * s0), ImVec2(a.x + ux * s1, a.y + uy * s1),
+                    col, thick);
+    }
+}
+
+const char* const ALIEN_FRONT[8] = {
+    "..X.....X..", "...X...X...", "..XXXXXXX..", ".XX.XXX.XX.",
+    "XXXXXXXXXXX", "X.XXXXXXX.X", "X.X.....X.X", "...XX.XX..."};
+const char* const ALIEN_BACK[8] = {
+    "..X.....X..", "...X...X...", "..XXXXXXX..", ".XXXXXXXXX.",
+    "XXXXXXXXXXX", "XXXXXXXXXXX", "XXXXXXXXXXX", "...XX.XX..."};
+
+void op1_alien(ImDrawList* dl, const Mat3& v, float cx, float cy, float scale, float sfrac,
+               ImU32 col, bool behind, ImVec2* bb_min, ImVec2* bb_max) {
+    const char* const* grid = behind ? ALIEN_BACK : ALIEN_FRONT;
+    const int gw = 11, gh = 8;
+    const float s = (2.0f * sfrac) / gw;
+    const float h = s * 0.5f;
+    ImVec2 mn{1e9f, 1e9f}, mx{-1e9f, -1e9f};
+    auto P = [&](float x, float y) {
+        ImVec2 q = iso_project(v, x, y, 0.0f, cx, cy, scale);
+        mn.x = std::min(mn.x, q.x); mn.y = std::min(mn.y, q.y);
+        mx.x = std::max(mx.x, q.x); mx.y = std::max(mx.y, q.y);
+        return q;
+    };
+    for (int gy = 0; gy < gh; ++gy)
+        for (int gx = 0; gx < gw; ++gx) {
+            if (grid[gy][gx] != 'X') continue;
+            float fx = (gx - (gw - 1) * 0.5f) * s;
+            float fy = -(gy - (gh - 1) * 0.5f) * s;
+            ImVec2 a = P(fx - h, fy - h), b = P(fx + h, fy - h), cc = P(fx + h, fy + h),
+                   d = P(fx - h, fy + h);
+            dl->AddQuadFilled(a, b, cc, d, col);
+            dl->AddCircleFilled(iso_project(v, fx, fy, 0.0f, cx, cy, scale), 0.7f, col, 6);
+        }
+    if (bb_min) *bb_min = mn;
+    if (bb_max) *bb_max = mx;
+}
+
+bool point_in_quad(const ImVec2 q[4], float px, float py) {
+    bool inside = false;
+    int j = 3;
+    for (int i = 0; i < 4; ++i) {
+        float yi = q[i].y, yj = q[j].y, xi = q[i].x, xj = q[j].x;
+        if (((yi > py) != (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi + 1e-10f) + xi))
+            inside = !inside;
+        j = i;
+    }
+    return inside;
+}
+
+inline int opposite_preset(int p) {
+    switch (p) {
+        case 0: return 1; case 1: return 0;
+        case 2: return 3; case 3: return 2;
+        case 4: return 5; case 5: return 4;
+    }
+    return p;
+}
+
+} // namespace
+
+int Ui::view_cube(float az, float el, bool moving, bool ortho) {
+    using namespace theme;
+    ImGuiIO& io = ImGui::GetIO();
+    const float size = 118.0f;
+    const ImVec2 pos(io.DisplaySize.x - size - 10.0f, 40.0f);
+
+    ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(size, size), ImGuiCond_Always);
+    ImGui::Begin("##viewcube", nullptr,
+                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
+                     ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGui::SetCursorScreenPos(pos);
+    ImGui::InvisibleButton("##cube", ImVec2(size, size));
+    bool hovered = ImGui::IsItemHovered();
+    ImVec2 mouse = io.MousePos;
+
+    float cx = pos.x + size * 0.5f;
+    float cy = pos.y + size * 0.46f;
+    float scale = size * 0.28f;
+    Mat3 v = make_iso_view(az, el);
+
+    ImVec2 sv[8];
+    for (int i = 0; i < 8; ++i)
+        sv[i] = iso_project(v, CUBE_V[i][0], CUBE_V[i][1], CUBE_V[i][2], cx, cy, scale);
+
+    bool fvis[6];
+    for (int f = 0; f < 6; ++f) {
+        float rx, ry, rz;
+        iso_rot(v, CUBE_F[f].n[0], CUBE_F[f].n[1], CUBE_F[f].n[2], rx, ry, rz);
+        fvis[f] = rz > 0.0f;
+    }
+
+    struct VisFace { float depth; int f; };
+    VisFace order[6];
+    int nvis = 0;
+    for (int f = 0; f < 6; ++f) {
+        if (!fvis[f]) continue;
+        const int* id = CUBE_F[f].idx;
+        float d = 0.0f;
+        for (int k = 0; k < 4; ++k) {
+            float rx, ry, rz;
+            iso_rot(v, CUBE_V[id[k]][0], CUBE_V[id[k]][1], CUBE_V[id[k]][2], rx, ry, rz);
+            d += rz * 0.25f;
+        }
+        order[nvis++] = {d, f};
+    }
+    for (int i = 0; i < nvis; ++i)
+        for (int j = i + 1; j < nvis; ++j)
+            if (order[j].depth < order[i].depth) std::swap(order[i], order[j]);
+
+    int hover_face = -1;
+    if (hovered)
+        for (int i = nvis - 1; i >= 0 && hover_face < 0; --i) {
+            const int* id = CUBE_F[order[i].f].idx;
+            ImVec2 quad[4] = {sv[id[0]], sv[id[1]], sv[id[2]], sv[id[3]]};
+            if (point_in_quad(quad, mouse.x, mouse.y)) hover_face = order[i].f;
+        }
+
+    if (hover_face >= 0) {
+        const int* id = CUBE_F[hover_face].idx;
+        ImU32 wash = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(lin(INK).x, lin(INK).y, lin(INK).z, 0.15f));
+        dl->AddTriangleFilled(sv[id[0]], sv[id[1]], sv[id[2]], wash);
+        dl->AddTriangleFilled(sv[id[0]], sv[id[2]], sv[id[3]], wash);
+    }
+
+    // Faint midline grid on visible faces.
+    ImU32 grid = ImGui::ColorConvertFloat4ToU32(
+        ImVec4(lin(ORANGE).x, lin(ORANGE).y, lin(ORANGE).z, 0.16f));
+    for (int i = 0; i < nvis; ++i) {
+        const int* id = CUBE_F[order[i].f].idx;
+        ImVec2 p0 = sv[id[0]], p1 = sv[id[1]], p2 = sv[id[2]], p3 = sv[id[3]];
+        dl->AddLine(ImVec2((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f),
+                    ImVec2((p3.x + p2.x) * 0.5f, (p3.y + p2.y) * 0.5f), grid, 0.6f);
+        dl->AddLine(ImVec2((p0.x + p3.x) * 0.5f, (p0.y + p3.y) * 0.5f),
+                    ImVec2((p1.x + p2.x) * 0.5f, (p1.y + p2.y) * 0.5f), grid, 0.6f);
+    }
+
+    // Edges: solid where any adjacent face is visible, dashed behind.
+    ImU32 solidc = moving ? u32(INK) : u32(ORANGE);
+    ImU32 hidc = ImGui::ColorConvertFloat4ToU32(
+        ImVec4(lin(ORANGE).x, lin(ORANGE).y, lin(ORANGE).z, 0.40f));
+    for (int e = 0; e < 12; ++e) {
+        int a0 = CUBE_E[e][0], b0 = CUBE_E[e][1];
+        bool solid = false;
+        for (int f = 0; f < 6 && !solid; ++f) {
+            if (!fvis[f]) continue;
+            const int* id = CUBE_F[f].idx;
+            for (int k = 0; k < 4; ++k) {
+                int u0 = id[k], u1 = id[(k + 1) % 4];
+                if ((u0 == a0 && u1 == b0) || (u0 == b0 && u1 == a0)) {
+                    solid = true;
+                    break;
+                }
+            }
+        }
+        if (solid) dl->AddLine(sv[a0], sv[b0], solidc, 1.0f);
+        else dash_line(dl, sv[a0], sv[b0], hidc, 0.9f);
+    }
+
+    // T/F/R labels.
+    for (int f = 0; f < 6; ++f) {
+        if (!fvis[f] || CUBE_F[f].label == 0) continue;
+        const int* id = CUBE_F[f].idx;
+        float lx = 0, ly = 0;
+        for (int k = 0; k < 4; ++k) {
+            lx += sv[id[k]].x;
+            ly += sv[id[k]].y;
+        }
+        lx *= 0.25f;
+        ly *= 0.25f;
+        char lab[2] = {CUBE_F[f].label, 0};
+        ImVec2 ls = ImGui::CalcTextSize(lab);
+        dl->AddText(ImVec2(lx - ls.x * 0.5f, ly - ImGui::GetTextLineHeight() * 0.5f),
+                    (f == hover_face) ? u32(INK) : u32(MUTE), lab);
+    }
+
+    // The invader rides the front plane; GREEN = orthographic projection.
+    ImVec2 amin{cx, cy}, amax{cx, cy};
+    {
+        float nrx, nry, nrz;
+        iso_rot(v, 0.0f, 0.0f, 1.0f, nrx, nry, nrz);
+        ImU32 ac = ortho ? u32(GREEN) : u32(ORANGE);
+        op1_alien(dl, v, cx, cy, scale, 0.6f, ac, nrz < 0.0f, &amin, &amax);
+    }
+
+    int clicked = -1;
+    if (hovered) {
+        if (ImGui::IsMouseClicked(1)) {
+            float pad = 5, mh = 12;
+            bool on_alien = mouse.x >= std::min(amin.x - pad, cx - mh) &&
+                            mouse.x <= std::max(amax.x + pad, cx + mh) &&
+                            mouse.y >= std::min(amin.y - pad, cy - mh) &&
+                            mouse.y <= std::max(amax.y + pad, cy + mh);
+            clicked = on_alien ? -3 : -2;
+        } else if (hover_face >= 0) {
+            if (ImGui::IsMouseDoubleClicked(0)) clicked = opposite_preset(hover_face);
+            else if (ImGui::IsMouseClicked(0)) clicked = hover_face;
+        }
+    }
+    ImGui::End();
+    return clicked;
 }
 
 void Ui::shutdown(VkContext& ctx) {

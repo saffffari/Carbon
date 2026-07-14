@@ -212,6 +212,26 @@ void App::main_loop() {
         ui_.hud(hud);
         draw_editor_overlay();
 
+        // Orientation cube (top-right): faces snap to ortho views, RMB on the
+        // invader toggles projection, RMB elsewhere resets to iso perspective.
+        {
+            glm::vec3 f = -glm::normalize(
+                glm::vec3(glm::inverse(camera_.view())[2])); // world forward
+            glm::vec3 fc(f.x, f.z, -f.y);                    // cube space (Z-up remap)
+            float az = std::atan2(-fc.x, -fc.z);
+            float el = std::asin(std::clamp(-fc.y, -1.0f, 1.0f));
+            int clicked = ui_.view_cube(az, el, camera_.settling(), camera_.ortho());
+            if (clicked >= 0 && clicked <= 5) {
+                camera_.set_view_preset((ViewPreset)clicked);
+                camera_.set_ortho(true); // face views are drafting views
+            } else if (clicked == -2) {
+                camera_.set_view_preset(ViewPreset::Iso);
+                camera_.set_ortho(false);
+            } else if (clicked == -3) {
+                camera_.set_ortho(!camera_.ortho());
+            }
+        }
+
         // Environment uniforms (outside any render pass).
         {
             EnvUbo env{};
