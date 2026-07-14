@@ -15,3 +15,18 @@ mkdir -p ~/.local/bin
 install -m 755 6p ~/.local/bin/6p
 echo "6photon registered. STEP/STL files now open with 6photon by default."
 echo "Terminal shortcut installed: 6p <file>"
+
+# Pin to the KDE Plasma taskbar (best effort; skipped on other desktops).
+if command -v qdbus6 > /dev/null 2>&1 && [ "${XDG_CURRENT_DESKTOP:-}" = "KDE" ]; then
+  qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
+    for (var i in panels()) { var p = panels()[i];
+      for (var j in p.widgets()) { var w = p.widgets()[j];
+        if (w.type.indexOf("taskmanager") >= 0 || w.type.indexOf("icontasks") >= 0) {
+          w.currentConfigGroup = ["General"];
+          var l = w.readConfig("launchers", "").split(",").filter(function(s){return s.length});
+          if (l.indexOf("applications:6photon.desktop") < 0) {
+            l.push("applications:6photon.desktop");
+            w.writeConfig("launchers", l.join(","));
+            w.reloadConfig();
+          } } } }' > /dev/null 2>&1 && echo "Pinned 6photon to the Plasma taskbar."
+fi
