@@ -2,6 +2,7 @@
 
 #include "mesh_loader.hpp"
 #include "screenshot.hpp"
+#include "step_loader.hpp"
 #include "theme.hpp"
 
 #include <GLFW/glfw3.h>
@@ -72,11 +73,21 @@ void App::init_window() {
 
 void App::load_file(const std::string& path) {
     std::string err;
-    Mesh m = load_mesh(path, &err);
-    if (m.empty()) {
-        std::fprintf(stderr, "[6photon] load failed: %s (%s)\n", path.c_str(),
-                     err.empty() ? "unknown" : err.c_str());
-        return;
+    EditMesh loaded;
+    if (file_is_step(path)) {
+        if (!load_step(path, &loaded, &err)) {
+            std::fprintf(stderr, "[6photon] load failed: %s (%s)\n", path.c_str(),
+                         err.empty() ? "unknown" : err.c_str());
+            return;
+        }
+    } else {
+        Mesh m = load_mesh(path, &err);
+        if (m.empty()) {
+            std::fprintf(stderr, "[6photon] load failed: %s (%s)\n", path.c_str(),
+                         err.empty() ? "unknown" : err.c_str());
+            return;
+        }
+        loaded = EditMesh::from_mesh(m);
     }
     sel_.clear();
     hover_ = -1;
@@ -85,7 +96,7 @@ void App::load_file(const std::string& path) {
     moving_flags_.clear();
     undo_stack_.clear();
     redo_stack_.clear();
-    emesh_ = EditMesh::from_mesh(m);
+    emesh_ = std::move(loaded);
     rebuild_render_data();
     current_path_ = path;
     file_name_ = std::filesystem::path(path).filename().string();

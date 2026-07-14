@@ -25,7 +25,9 @@ if(NOT Vulkan_GLSLC_EXECUTABLE)
 endif()
 
 # OpenCASCADE for STEP/IGES import — optional: without it 6photon still builds
-# as an STL/OBJ/PLY viewer (SIXP_HAS_OCCT gates the STEP loader).
+# as an STL/OBJ/PLY viewer (SIXP_HAS_OCCT gates the STEP loader). A project-
+# local minimal build (see README) is preferred over a system install.
+list(APPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/third_party/occt")
 find_package(OpenCASCADE QUIET)
 
 FetchContent_Declare(vk_bootstrap
@@ -132,6 +134,7 @@ if(OpenCASCADE_FOUND)
   target_compile_definitions(6photon PRIVATE SIXP_HAS_OCCT)
   target_include_directories(6photon PRIVATE ${OpenCASCADE_INCLUDE_DIR})
   target_link_libraries(6photon PRIVATE TKDESTEP TKDEIGES TKMesh TKTopAlgo TKBRep TKernel TKMath TKG3d TKXSBase TKShHealing)
+  set_target_properties(6photon PROPERTIES BUILD_RPATH "${OpenCASCADE_LIBRARY_DIR}")
 else()
   message(STATUS "6photon: OpenCASCADE not found — building without STEP import")
 endif()

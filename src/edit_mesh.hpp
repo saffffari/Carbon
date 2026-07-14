@@ -49,9 +49,12 @@ struct EditMesh {
     // --- build / derive ------------------------------------------------------
     // Weld a render-mesh soup (STL/OBJ/PLY) into shared vertices, drop
     // degenerates, then rebuild topology. weld_eps is RELATIVE to the bbox
-    // diagonal (1e-6 is a good default).
+    // diagonal (1e-6 is a good default). tri_face_seeds (optional, one id per
+    // INPUT triangle — the STEP tessellator's exact B-rep face ids) replaces
+    // crease-angle region growing.
     static EditMesh from_mesh(const Mesh& soup, float rel_weld_eps = 1e-6f,
-                              float crease_deg = 30.0f);
+                              float crease_deg = 30.0f,
+                              const std::vector<uint32_t>* tri_face_seeds = nullptr);
 
     // Recompute faces/edges/solids/bounds from pos+tris. If seed_face_ids is
     // non-null (size == tris.size(), from a STEP tessellation) logical faces

@@ -46,7 +46,8 @@ float EditMesh::tri_area(uint32_t t) const {
     return 0.5f * glm::length(glm::cross(pos[tr.y] - pos[tr.x], pos[tr.z] - pos[tr.x]));
 }
 
-EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_deg) {
+EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_deg,
+                             const std::vector<uint32_t>* tri_face_seeds) {
     EditMesh em;
     if (soup.empty()) return em;
 
@@ -90,15 +91,18 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
     }
 
     em.tris.reserve(soup.indices.size() / 3);
+    std::vector<uint32_t> seeds; // filtered in sync with degenerate-tri drops
+    const bool seeded = tri_face_seeds && tri_face_seeds->size() == soup.indices.size() / 3;
     for (size_t i = 0; i + 2 < soup.indices.size(); i += 3) {
         uint32_t a = remap[soup.indices[i]];
         uint32_t b = remap[soup.indices[i + 1]];
         uint32_t c = remap[soup.indices[i + 2]];
         if (a == b || b == c || a == c) continue; // collapsed by welding
         em.tris.push_back({a, b, c});
+        if (seeded) seeds.push_back((*tri_face_seeds)[i / 3]);
     }
 
-    em.rebuild_topology(crease_deg);
+    em.rebuild_topology(crease_deg, seeded ? &seeds : nullptr);
     return em;
 }
 
