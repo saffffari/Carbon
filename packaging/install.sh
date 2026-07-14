@@ -11,4 +11,7 @@ update-desktop-database ~/.local/share/applications 2>/dev/null || true
 for m in model/stl model/step application/step model/obj application/sla model/iges; do
   xdg-mime default 6photon.desktop "$m" 2>/dev/null || true
 done
+mkdir -p ~/.local/bin
+install -m 755 6p ~/.local/bin/6p
 echo "6photon registered. STEP/STL files now open with 6photon by default."
+echo "Terminal shortcut installed: 6p <file>"
