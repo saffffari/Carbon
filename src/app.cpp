@@ -1,6 +1,8 @@
 #include "app.hpp"
 
+#include "exporter.hpp"
 #include "mesh_loader.hpp"
+#include "ply_writer.hpp"
 #include "screenshot.hpp"
 #include "step_loader.hpp"
 #include "theme.hpp"
@@ -473,7 +475,25 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             app->start_command(alt ? Cmd::Rotate3D : Cmd::Rotate);
             break;
         case GLFW_KEY_S:
-            app->start_command(alt ? Cmd::Scale1D : Cmd::Scale);
+            if (ctrl) {
+                // ctrl+S: export the (possibly edited) mesh as binary STL;
+                // ctrl+shift+S: binary PLY. STEP stays import-only by design.
+                if (!app->emesh_.empty()) {
+                    std::string err, out;
+                    bool ok = false;
+                    if (shift) {
+                        out = edited_path(app->current_path_, ".ply");
+                        ok = save_ply(out, app->mesh_, &err);
+                    } else {
+                        out = edited_path(app->current_path_, ".stl");
+                        ok = save_stl(out, app->emesh_, &err);
+                    }
+                    app->hint_ = ok ? ("SAVED " + out) : ("SAVE FAILED: " + err);
+                    std::printf("[6photon] %s\n", app->hint_.c_str());
+                }
+            } else {
+                app->start_command(alt ? Cmd::Scale1D : Cmd::Scale);
+            }
             break;
         case GLFW_KEY_P:
             app->start_command(Cmd::PushPull);

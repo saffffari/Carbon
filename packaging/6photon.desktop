@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=6Photon
+GenericName=CAD Viewer
+Comment=Fast GPU CAD viewer and light editor (STEP/STL/OBJ/PLY)
+Exec=/home/alex/6Photon/build/6photon %f
+Icon=6photon
+Terminal=false
+Categories=Graphics;Engineering;Viewer;
+MimeType=model/stl;model/x.stl-binary;model/x.stl-ascii;application/sla;model/step;application/step;application/x-step;model/iges;application/iges;model/obj;application/x-tgif;model/mesh;
+StartupWMClass=6photon
