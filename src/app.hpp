@@ -53,7 +53,8 @@ private:
     void copy_selection();
     void paste_clipboard();
     void open_file_dialog();
-    void poll_file_dialog(); // C: frame the whole scene
+    void poll_file_dialog();
+    void export_mesh(bool ply); // C: frame the whole scene
 
     // Re-derive GPU data from the EditMesh (render soup + feature edges) after
     // any geometry or topology change.

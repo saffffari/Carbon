@@ -599,7 +599,7 @@ void App::update_gumball() {
             float dd = glm::dot(d, w0), ee = glm::dot(rd, w0);
             float den = c - b * b;
             float s = (std::fabs(den) > 1e-9f) ? (b * ee - dd) / den : gum_.grab_s;
-            float delta = s - gum_.grab_s;
+            float delta = gum_.grab_s - s; // reversed: matches expected hand feel
             if (!shift) { // snappy: tenth of the grid pitch
                 float q = grid_step_ * 0.1f;
                 delta = std::round(delta / q) * q;
@@ -612,7 +612,7 @@ void App::update_gumball() {
             while (da > 3.14159265f) da -= 6.2831853f;
             while (da < -3.14159265f) da += 6.2831853f;
             gum_.grab_ang = a1;
-            gum_.accum += da * gum_.sign;
+            gum_.accum -= da * gum_.sign; // reversed with translation
             float ang = gum_.accum;
             if (!shift) { // snappy: 5-degree detents
                 const float q = glm::radians(5.0f);
@@ -762,10 +762,17 @@ void App::update_occlusion() {
             }
     bool geo_changed = occl_rev_ != geometry_rev_;
     if (!view_changed && !geo_changed && vert_occluded_.size() == emesh_.pos.size()) return;
-    const bool big = feature_verts_.size() * emesh_.tris.size() > 200000000ull;
-    if (big && view_changed && !camera_.settling() && !geo_changed &&
-        vert_occluded_.size() == emesh_.pos.size())
-        return; // keep stale flags on huge models until the orbit lands
+    // Occlusion dimming is COSMETIC. The brute-force cast is O(verts x tris);
+    // past this budget it would stall the main thread for minutes on real
+    // assemblies (the 396-solid rig froze here) — so heavy scenes simply skip
+    // it and draw everything solid. Reliability over nicety, always.
+    if ((uint64_t)feature_verts_.size() * (uint64_t)emesh_.tris.size() > 150000000ull) {
+        if (vert_occluded_.size() != emesh_.pos.size())
+            vert_occluded_.assign(emesh_.pos.size(), 0);
+        occl_vp_ = last_vp_;
+        occl_rev_ = geometry_rev_;
+        return;
+    }
 
     vert_occluded_.assign(emesh_.pos.size(), 0);
     glm::vec3 eye = camera_.position();
@@ -1050,6 +1057,8 @@ void App::draw_editor_overlay() {
             if (world_px(vert_pos(e.v0), &a) && world_px(vert_pos(e.v1), &b)) {
                 bool hidden = e.v0 < vert_occluded_.size() && e.v1 < vert_occluded_.size() &&
                               vert_occluded_[e.v0] && vert_occluded_[e.v1];
+                if (hidden && display_ != DisplayMode::Wireframe)
+                    continue; // hidden lines belong to wireframe mode only
                 dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), hidden ? dim : col, 2.0f);
             }
         }

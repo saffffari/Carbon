@@ -310,141 +310,28 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     *width_px = std::clamp(*width_px, 220.0f, io.DisplaySize.x * 0.5f);
     const float W = *width_px;
     sidebar_w_ = W;
-    ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(W, io.DisplaySize.y), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(0, menu_h_), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(W, io.DisplaySize.y - menu_h_), ImGuiCond_Always);
     ImGui::Begin("##sidebar", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    // Identity block + disclosure chevron (top-right corner collapses).
+    // Collapse chevron, floating top-right (the menu bar owns the branding).
     {
-        ImVec2 p = ImGui::GetCursorScreenPos();
-        tracked_text(dl, p, u32(INK), "6PHOTON");
-        {
-            ImVec2 keep = ImGui::GetCursorScreenPos();
-            ImGui::SetCursorScreenPos(ImVec2(W - 26.0f, 6.0f));
-            ImGui::PushStyleColor(ImGuiCol_Text, lin(MUTE));
-            ImGui::PushStyleColor(ImGuiCol_Button, lin(BG_WELL));
-            if (ImGui::Button("<", ImVec2(18, 18))) *open = false;
-            ImGui::PopStyleColor(2);
-            ImGui::SetCursorScreenPos(keep);
-        }
-        ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() + 2));
-        if (!s.file_name.empty()) {
-            p = ImGui::GetCursorScreenPos();
-            tracked_text(dl, p, u32(MUTE), s.file_name.c_str());
-            ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() + 4));
-        }
-        ImGui::Separator();
-    }
-
-    // Command line — the footer's old job, permanently visible. Two text lines
-    // stay reserved so the layout doesn't jump when hints appear; long hints
-    // wrap once onto the second line and clip.
-    {
-        ImGui::TextDisabled("COMMAND");
-        ImVec2 p = ImGui::GetCursorScreenPos();
-        const float line_h = ImGui::GetFontSize() + 3.0f;
-        if (!s.command_hint.empty()) {
-            ImFont* f = ImGui::GetFont();
-            float size = ImGui::GetFontSize();
-            const float xmax = p.x + ImGui::GetContentRegionAvail().x;
-            char one[2] = {0, 0};
-            float x = p.x, y = p.y;
-            for (const char* q = s.command_hint.c_str(); *q; ++q) {
-                one[0] = *q;
-                float adv = f->CalcTextSizeA(size, FLT_MAX, 0.0f, one).x + 1.5f;
-                if (x + adv > xmax) {
-                    if (y > p.y) break; // already on line two: clip the rest
-                    x = p.x;
-                    y += line_h;
-                }
-                dl->AddText(f, size, ImVec2(x, y), u32(ORANGE), one);
-                x += adv;
-            }
-        } else {
-            tracked_text(dl, p, u32(MUTE), ">");
-        }
-        ImGui::Dummy(ImVec2(0, line_h * 2.0f));
-
-        // Every command is a BUTTON too — shortcuts are accelerators, not
-        // requirements. Grid of 4 per row.
-        struct CB { const char* l; SidebarAction a; };
-        const CB cbs[12] = {{"MOVE", SidebarAction::Move},     {"COPY", SidebarAction::Copy},
-                            {"ROTATE", SidebarAction::Rotate}, {"ROT 3D", SidebarAction::Rotate3D},
-                            {"SCALE", SidebarAction::Scale},   {"SCL 1D", SidebarAction::Scale1D},
-                            {"PULL", SidebarAction::PushPull}, {"DELETE", SidebarAction::Delete},
-                            {"UNDO", SidebarAction::Undo},     {"REDO", SidebarAction::Redo},
-                            {"FRAME", SidebarAction::Frame},   {nullptr, SidebarAction::None}};
-        float cbw = (ImGui::GetContentRegionAvail().x - 3 * 4.0f) / 4.0f;
-        for (int i = 0; i < 12 && cbs[i].l; ++i) {
-            if (i % 4) ImGui::SameLine(0, 4.0f);
-            ImGui::PushStyleColor(ImGuiCol_Text, lin(MUTE));
-            if (ImGui::Button(cbs[i].l, ImVec2(cbw, 0))) s.action = cbs[i].a;
-            ImGui::PopStyleColor();
-        }
-        ImGui::Dummy(ImVec2(0, 4));
-        ImGui::Separator();
-    }
-
-    // Edit modes — the four-color rule: each mode owns its encoder color.
-    {
-        ImGui::TextDisabled("MODE");
-        struct MC { const char* l; C col; };
-        const MC mc[4] = {{"OBJ", INK}, {"PNT", BLUE}, {"EDG", GREEN}, {"FACE", ORANGE}};
-        float bw = (ImGui::GetContentRegionAvail().x - 3 * 4.0f) / 4.0f;
-        for (int i = 0; i < 4; ++i) {
-            if (i) ImGui::SameLine(0, 4.0f);
-            bool active = ((int)*s.edit_mode == i);
-            ImGui::PushStyleColor(ImGuiCol_Text, active ? lin(mc[i].col) : lin(MUTE));
-            ImGui::PushStyleColor(ImGuiCol_Border, active ? lin(mc[i].col) : lin(BG_RAISED));
-            if (ImGui::Button(mc[i].l, ImVec2(bw, 0))) *s.edit_mode = (EditMode)i;
-            ImGui::PopStyleColor(2);
-        }
-    }
-    ImGui::Dummy(ImVec2(0, 4));
-
-    // Display modes: slowly spinning wireframe platonic solids — tetra, octa,
-    // hexa, icosa — climbing in complexity with the render mode. OP-1 toys
-    // that happen to be the buttons.
-    {
-        ImGui::TextDisabled("DISPLAY");
-        const char* dm[4] = {"WIRE", "GHOST", "SHADE", "RENDER"};
-        float bw = (ImGui::GetContentRegionAvail().x - 12.0f) / 4.0f;
-        for (int i = 0; i < 4; ++i) {
-            if (i) ImGui::SameLine(0, 4.0f);
-            if (platonic_button(dm[i], i, ((int)*s.display == i), bw))
-                *s.display = (DisplayMode)i;
-        }
-    }
-    ImGui::Dummy(ImVec2(0, 4));
-
-    // Snap toggle.
-    {
-        float half = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
-        bool on = *s.snap_on;
-        ImGui::PushStyleColor(ImGuiCol_Text, on ? lin(GREEN) : lin(MUTE));
-        ImGui::PushStyleColor(ImGuiCol_Border, on ? lin(GREEN) : lin(BG_RAISED));
-        if (ImGui::Button(on ? "SNAP ON" : "SNAP OFF", ImVec2(half, 0))) *s.snap_on = !on;
+        ImVec2 keep = ImGui::GetCursorScreenPos();
+        ImGui::SetCursorScreenPos(ImVec2(W - 26.0f, menu_h_ + 6.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, lin(MUTE));
+        ImGui::PushStyleColor(ImGuiCol_Button, lin(BG_WELL));
+        if (ImGui::Button("<", ImVec2(18, 18))) *open = false;
         ImGui::PopStyleColor(2);
-        if (s.gumball_on) {
-            ImGui::SameLine(0, 4.0f);
-            bool gb = *s.gumball_on;
-            ImGui::PushStyleColor(ImGuiCol_Text, gb ? lin(ORANGE) : lin(MUTE));
-            ImGui::PushStyleColor(ImGuiCol_Border, gb ? lin(ORANGE) : lin(BG_RAISED));
-            if (ImGui::Button(gb ? "GUMBALL ON" : "GUMBALL OFF", ImVec2(half, 0)))
-                *s.gumball_on = !gb;
-            ImGui::PopStyleColor(2);
-        }
+        ImGui::SetCursorScreenPos(keep);
     }
-    ImGui::Dummy(ImVec2(0, 6));
-    ImGui::Separator();
 
     // Object tree (toggleable panel).
     if (ImGui::CollapsingHeader("OBJECTS", ImGuiTreeNodeFlags_DefaultOpen)) {
-        float reserve = 600.0f; // material + environment (2 knob rows) + stats below
+        float reserve = 800.0f; // mode/display/toggles + material + env + stats below
         float h = std::max(80.0f, ImGui::GetContentRegionAvail().y - reserve);
         ImGui::BeginChild("##objtree", ImVec2(0, h), ImGuiChildFlags_None);
         for (int i = 0; i < (int)s.solids.size(); ++i) {
@@ -506,6 +393,61 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
         }
         ImGui::EndChild();
     }
+    ImGui::Separator();
+
+    ImGui::Separator();
+
+    // Edit modes — the four-color rule: each mode owns its encoder color.
+    {
+        ImGui::TextDisabled("MODE");
+        struct MC { const char* l; C col; };
+        const MC mc[4] = {{"OBJ", INK}, {"PNT", BLUE}, {"EDG", GREEN}, {"FACE", ORANGE}};
+        float bw = (ImGui::GetContentRegionAvail().x - 3 * 4.0f) / 4.0f;
+        for (int i = 0; i < 4; ++i) {
+            if (i) ImGui::SameLine(0, 4.0f);
+            bool active = ((int)*s.edit_mode == i);
+            ImGui::PushStyleColor(ImGuiCol_Text, active ? lin(mc[i].col) : lin(MUTE));
+            ImGui::PushStyleColor(ImGuiCol_Border, active ? lin(mc[i].col) : lin(BG_RAISED));
+            if (ImGui::Button(mc[i].l, ImVec2(bw, 0))) *s.edit_mode = (EditMode)i;
+            ImGui::PopStyleColor(2);
+        }
+    }
+    ImGui::Dummy(ImVec2(0, 4));
+
+    // Display modes: slowly spinning wireframe platonic solids — tetra, octa,
+    // hexa, icosa — climbing in complexity with the render mode. OP-1 toys
+    // that happen to be the buttons.
+    {
+        ImGui::TextDisabled("DISPLAY");
+        const char* dm[4] = {"WIRE", "GHOST", "SHADE", "RENDER"};
+        float bw = std::min((ImGui::GetContentRegionAvail().x - 12.0f) / 4.0f, 86.0f);
+        for (int i = 0; i < 4; ++i) {
+            if (i) ImGui::SameLine(0, 4.0f);
+            if (platonic_button(dm[i], i, ((int)*s.display == i), bw))
+                *s.display = (DisplayMode)i;
+        }
+    }
+    ImGui::Dummy(ImVec2(0, 4));
+
+    // Snap toggle.
+    {
+        float half = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
+        bool on = *s.snap_on;
+        ImGui::PushStyleColor(ImGuiCol_Text, on ? lin(GREEN) : lin(MUTE));
+        ImGui::PushStyleColor(ImGuiCol_Border, on ? lin(GREEN) : lin(BG_RAISED));
+        if (ImGui::Button(on ? "SNAP ON" : "SNAP OFF", ImVec2(half, 0))) *s.snap_on = !on;
+        ImGui::PopStyleColor(2);
+        if (s.gumball_on) {
+            ImGui::SameLine(0, 4.0f);
+            bool gb = *s.gumball_on;
+            ImGui::PushStyleColor(ImGuiCol_Text, gb ? lin(ORANGE) : lin(MUTE));
+            ImGui::PushStyleColor(ImGuiCol_Border, gb ? lin(ORANGE) : lin(BG_RAISED));
+            if (ImGui::Button(gb ? "GUMBALL ON" : "GUMBALL OFF", ImVec2(half, 0)))
+                *s.gumball_on = !gb;
+            ImGui::PopStyleColor(2);
+        }
+    }
+    ImGui::Dummy(ImVec2(0, 6));
     ImGui::Separator();
 
     // Materials — fixed presets only, by design (materials.hpp). A swatch of
@@ -573,12 +515,18 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
         }
     }
 
-    // Stats, pinned to the bottom: display · snap · ortho · tris · fps.
+    ImGui::Dummy(ImVec2(0, 28.0f)); // keep scrolled content clear of the footer
+
+    // Stats footer, pinned: display · snap · ortho · tris · fps. Drawn on its
+    // own opaque strip so overflowing sections never collide with it.
     {
         float y = io.DisplaySize.y - ImGui::GetFontSize() - 10.0f;
         float x = 10.0f;
+        ImDrawList* fg = ImGui::GetForegroundDrawList();
+        fg->AddRectFilled(ImVec2(0, y - 8.0f), ImVec2(W, io.DisplaySize.y), u32(BG_CANVAS));
+        fg->AddLine(ImVec2(0, y - 8.0f), ImVec2(W, y - 8.0f), u32(BG_RAISED), 1.0f);
         auto chunk = [&](const char* txt, C col) {
-            tracked_text(dl, ImVec2(x, y), u32(col), txt);
+            tracked_text(fg, ImVec2(x, y), u32(col), txt);
             x += tracked_width(txt) + 12.0f;
         };
         chunk(display_mode_name(*s.display), INK);
@@ -597,7 +545,7 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     }
 
     // Resize grip: the right edge drags (remembered across sessions).
-    ImGui::SetNextWindowPos(ImVec2(W - 4.0f, 0), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(W - 4.0f, menu_h_), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(8.0f, io.DisplaySize.y), ImGuiCond_Always);
     ImGui::Begin("##sidebar_grip", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
@@ -821,6 +769,205 @@ bool Ui::platonic_button(const char* label, int kind, bool active, float w) {
     dl->AddText(ImVec2(cx - ts.x * 0.5f, p0.y + icon_h + 2.0f),
                 u32(active ? INK : MUTE), label);
     return clicked;
+}
+
+
+// --- top menu bar -------------------------------------------------------------
+// FILE / EDIT / VIEW / MODEL / HELP. Every action a shortcut can reach lives
+// here too, and HELP carries a searchable palette of everything — type a few
+// letters, click the row, it runs. The bar doubles as the window header.
+float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
+    using namespace theme;
+    float bar_h = 0.0f;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 7.0f));
+    if (ImGui::BeginMainMenuBar()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, lin(INK));
+        ImGui::TextUnformatted(" 6PHOTON ");
+        ImGui::PopStyleColor();
+
+        if (ImGui::BeginMenu("FILE")) {
+            if (ImGui::MenuItem("OPEN...", "CTRL+O")) s.action = SidebarAction::Open;
+            ImGui::Separator();
+            if (ImGui::MenuItem("EXPORT STL", "CTRL+S")) s.action = SidebarAction::ExportStl;
+            if (ImGui::MenuItem("EXPORT PLY", "CTRL+SHIFT+S")) s.action = SidebarAction::ExportPly;
+            if (ImGui::MenuItem("SCREENSHOT", "F12")) s.action = SidebarAction::Screenshot;
+            ImGui::Separator();
+            if (ImGui::MenuItem("QUIT", "CTRL+Q")) s.action = SidebarAction::Quit;
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("EDIT")) {
+            if (ImGui::MenuItem("UNDO", "CTRL+Z")) s.action = SidebarAction::Undo;
+            if (ImGui::MenuItem("REDO", "CTRL+SHIFT+Z")) s.action = SidebarAction::Redo;
+            ImGui::Separator();
+            if (ImGui::MenuItem("COPY", "CTRL+C")) s.action = SidebarAction::CopyClip;
+            if (ImGui::MenuItem("PASTE", "CTRL+V")) s.action = SidebarAction::Paste;
+            if (ImGui::MenuItem("DELETE", "DEL")) s.action = SidebarAction::Delete;
+            ImGui::Separator();
+            if (ImGui::MenuItem("SELECT ALL", "CTRL+A")) s.action = SidebarAction::SelectAll;
+            if (ImGui::MenuItem("INVERT SELECTION", "CTRL+I")) s.action = SidebarAction::InvertSel;
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("VIEW")) {
+            if (ImGui::MenuItem("FRAME SELECTION", "F")) s.action = SidebarAction::Frame;
+            if (ImGui::MenuItem("FRAME ALL", "ALT+F")) s.action = SidebarAction::FrameAll;
+            ImGui::Separator();
+            if (ImGui::MenuItem("ORTHOGRAPHIC", "O", s.ortho))
+                s.action = SidebarAction::ToggleOrtho;
+            if (s.show_grid && ImGui::MenuItem("GRID", "G", *s.show_grid))
+                *s.show_grid = !*s.show_grid;
+            if (s.snap_on && ImGui::MenuItem("SNAP", nullptr, *s.snap_on))
+                *s.snap_on = !*s.snap_on;
+            if (s.gumball_on && ImGui::MenuItem("GUMBALL", nullptr, *s.gumball_on))
+                *s.gumball_on = !*s.gumball_on;
+            if (s.env_ground && ImGui::MenuItem("HDRI GROUND", nullptr, *s.env_ground))
+                *s.env_ground = !*s.env_ground;
+            ImGui::Separator();
+            const char* dm[4] = {"WIREFRAME", "GHOSTED", "SHADED", "RENDERED"};
+            for (int i = 0; i < 4; ++i)
+                if (s.display &&
+                    ImGui::MenuItem(dm[i], i == 0 ? "CTRL+TAB" : nullptr, (int)*s.display == i))
+                    *s.display = (DisplayMode)i;
+            ImGui::Separator();
+            if (ImGui::MenuItem(*sidebar_open ? "COLLAPSE PANEL" : "EXPAND PANEL", "H"))
+                *sidebar_open = !*sidebar_open;
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("MODEL")) {
+            struct MI { const char* l; const char* k; SidebarAction a; };
+            const MI mi[7] = {{"MOVE", "M", SidebarAction::Move},
+                              {"COPY", "C", SidebarAction::Copy},
+                              {"ROTATE", "R", SidebarAction::Rotate},
+                              {"ROTATE 3D", "ALT+R", SidebarAction::Rotate3D},
+                              {"SCALE", "S", SidebarAction::Scale},
+                              {"SCALE 1D", "ALT+S", SidebarAction::Scale1D},
+                              {"PUSH/PULL", "P", SidebarAction::PushPull}};
+            for (const MI& m : mi)
+                if (ImGui::MenuItem(m.l, m.k)) s.action = m.a;
+            ImGui::Separator();
+            const char* em[4] = {"OBJECT MODE", "POINT MODE", "EDGE MODE", "FACE MODE"};
+            for (int i = 0; i < 4; ++i)
+                if (s.edit_mode &&
+                    ImGui::MenuItem(em[i], i == 0 ? "TAB" : nullptr, (int)*s.edit_mode == i))
+                    *s.edit_mode = (EditMode)i;
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("HELP")) {
+            help_palette(s);
+            ImGui::EndMenu();
+        }
+
+        // Right side: live command hint (orange) — or the file, when idle.
+        {
+            const char* txt = !s.command_hint.empty() ? s.command_hint.c_str()
+                                                      : s.file_name.c_str();
+            if (txt && *txt) {
+                float w = ImGui::CalcTextSize(txt).x;
+                ImGui::SameLine(ImGui::GetWindowWidth() - w - 14.0f);
+                ImGui::PushStyleColor(ImGuiCol_Text,
+                                      !s.command_hint.empty() ? lin(ORANGE) : lin(MUTE));
+                ImGui::TextUnformatted(txt);
+                ImGui::PopStyleColor();
+            }
+        }
+        bar_h = ImGui::GetWindowHeight();
+        ImGui::EndMainMenuBar();
+    }
+    ImGui::PopStyleVar();
+    menu_h_ = bar_h;
+    return bar_h;
+}
+
+// Searchable command palette inside HELP: filter as you type, click to run.
+void Ui::help_palette(SidebarState& s) {
+    using namespace theme;
+    struct Row { const char* name; const char* keys; SidebarAction act; int sp; };
+    // sp: 0 = action row, 1-4 = display mode, 11-14 = edit mode,
+    //     20-23 = toggles (snap/gumball/grid/ground), -1 = info only.
+    static const Row rows[] = {
+        {"OPEN FILE", "CTRL+O", SidebarAction::Open, 0},
+        {"EXPORT STL", "CTRL+S", SidebarAction::ExportStl, 0},
+        {"EXPORT PLY (VERTEX COLORS)", "CTRL+SHIFT+S", SidebarAction::ExportPly, 0},
+        {"SCREENSHOT", "F12", SidebarAction::Screenshot, 0},
+        {"QUIT", "CTRL+Q", SidebarAction::Quit, 0},
+        {"MOVE", "M", SidebarAction::Move, 0},
+        {"COPY (INTERACTIVE)", "C", SidebarAction::Copy, 0},
+        {"ROTATE", "R", SidebarAction::Rotate, 0},
+        {"ROTATE 3D", "ALT+R", SidebarAction::Rotate3D, 0},
+        {"SCALE", "S", SidebarAction::Scale, 0},
+        {"SCALE 1D", "ALT+S", SidebarAction::Scale1D, 0},
+        {"PUSH/PULL FACE", "P", SidebarAction::PushPull, 0},
+        {"DELETE SELECTION", "DEL", SidebarAction::Delete, 0},
+        {"UNDO", "CTRL+Z", SidebarAction::Undo, 0},
+        {"REDO", "CTRL+SHIFT+Z / CTRL+Y", SidebarAction::Redo, 0},
+        {"COPY OBJECTS TO CLIPBOARD", "CTRL+C", SidebarAction::CopyClip, 0},
+        {"PASTE OBJECTS", "CTRL+V", SidebarAction::Paste, 0},
+        {"SELECT ALL", "CTRL+A", SidebarAction::SelectAll, 0},
+        {"INVERT SELECTION", "CTRL+I", SidebarAction::InvertSel, 0},
+        {"FRAME SELECTION", "F", SidebarAction::Frame, 0},
+        {"FRAME ALL", "ALT+F / Z / HOME", SidebarAction::FrameAll, 0},
+        {"ORTHOGRAPHIC TOGGLE", "O", SidebarAction::ToggleOrtho, 0},
+        {"WIREFRAME DISPLAY", "CTRL+TAB CYCLES", SidebarAction::None, 1},
+        {"GHOSTED DISPLAY", "CTRL+TAB CYCLES", SidebarAction::None, 2},
+        {"SHADED DISPLAY", "CTRL+TAB CYCLES", SidebarAction::None, 3},
+        {"RENDERED DISPLAY", "CTRL+TAB CYCLES", SidebarAction::None, 4},
+        {"OBJECT EDIT MODE", "TAB CYCLES", SidebarAction::None, 11},
+        {"POINT EDIT MODE", "TAB CYCLES", SidebarAction::None, 12},
+        {"EDGE EDIT MODE", "TAB CYCLES", SidebarAction::None, 13},
+        {"FACE EDIT MODE", "TAB CYCLES", SidebarAction::None, 14},
+        {"SNAP TOGGLE", "SIDEBAR", SidebarAction::None, 20},
+        {"GUMBALL TOGGLE", "SIDEBAR", SidebarAction::None, 21},
+        {"GRID TOGGLE", "G", SidebarAction::None, 22},
+        {"HDRI GROUND PROJECTION", "ENVIRONMENT PANEL", SidebarAction::None, 23},
+        {"MARQUEE: DRAG L>R WINDOW, R>L CROSSING", "LMB DRAG", SidebarAction::None, -1},
+        {"ORBIT", "MMB / MX FRONT BUTTON", SidebarAction::None, -1},
+        {"PAN", "SHIFT+MMB / MX BACK BUTTON", SidebarAction::None, -1},
+        {"NUMERIC INPUT DURING COMMANDS", "TYPE DIGITS + ENTER", SidebarAction::None, -1},
+        {"HDRI SATURATION / AMBIENT FILL", "SAT + AMBIENT KNOBS", SidebarAction::None, -1},
+        {"CANCEL COMMAND / DESELECT", "ESC", SidebarAction::None, -1},
+    };
+
+    static char query[64] = {0};
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, lin(BG_WELL));
+    if (ImGui::IsWindowAppearing()) {
+        query[0] = 0;
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::SetNextItemWidth(340.0f);
+    ImGui::InputTextWithHint("##helpsearch", "SEARCH COMMANDS + FEATURES", query,
+                             sizeof(query));
+    ImGui::PopStyleColor();
+    ImGui::Separator();
+
+    auto matches = [&](const char* name) {
+        if (!query[0]) return true;
+        std::string a(name), b(query);
+        for (auto& c : a) c = (char)std::toupper((unsigned char)c);
+        for (auto& c : b) c = (char)std::toupper((unsigned char)c);
+        return a.find(b) != std::string::npos;
+    };
+    int shown = 0;
+    for (const Row& r : rows) {
+        if (!matches(r.name) && !matches(r.keys)) continue;
+        ++shown;
+        if (r.sp < 0) { // informational: name + keys, not clickable
+            ImGui::PushStyleColor(ImGuiCol_Text, lin(MUTE));
+            ImGui::MenuItem(r.name, r.keys, false, false);
+            ImGui::PopStyleColor();
+            continue;
+        }
+        if (ImGui::MenuItem(r.name, r.keys)) {
+            if (r.sp == 0) s.action = r.act;
+            else if (r.sp >= 1 && r.sp <= 4 && s.display) *s.display = (DisplayMode)(r.sp - 1);
+            else if (r.sp >= 11 && r.sp <= 14 && s.edit_mode) *s.edit_mode = (EditMode)(r.sp - 11);
+            else if (r.sp == 20 && s.snap_on) *s.snap_on = !*s.snap_on;
+            else if (r.sp == 21 && s.gumball_on) *s.gumball_on = !*s.gumball_on;
+            else if (r.sp == 22 && s.show_grid) *s.show_grid = !*s.show_grid;
+            else if (r.sp == 23 && s.env_ground) *s.env_ground = !*s.env_ground;
+        }
+    }
+    if (!shown) ImGui::TextDisabled("NO MATCH");
+    ImGui::Separator();
+    ImGui::TextDisabled("BUILD " __DATE__ "  \xc2\xb7  2PHOTON.IO");
 }
 
 int Ui::view_cube(float az, float el, bool moving, bool ortho, float left_x) {

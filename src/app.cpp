@@ -82,7 +82,7 @@ void App::init_window() {
     width_ = ww / 2;
     height_ = width_ * 3 / 4;
     if (height_ > wh - 40) { height_ = wh - 40; width_ = height_ * 4 / 3; }
-    window_ = glfwCreateWindow(width_, height_, "6photon", nullptr, nullptr);
+    window_ = glfwCreateWindow(width_, height_, "6photon \xc2\xb7 build " __DATE__, nullptr, nullptr);
     glfwSetWindowPos(window_, wx + (ww - width_) / 2, wy + (wh - height_) / 2);
     if (!window_) {
         std::fprintf(stderr, "[6photon] window creation failed\n");
@@ -292,6 +292,30 @@ void App::open_file_dialog() {
     }).detach();
 }
 
+void App::export_mesh(bool ply) {
+    if (emesh_.empty()) return;
+    std::string err, out;
+    bool ok = false;
+    if (ply) {
+        out = edited_path(current_path_, ".ply");
+        // Render verts carry material ids in color.r — swap in the preset
+        // albedos so the PLY holds real colors.
+        Mesh pm = mesh_;
+        for (auto& v : pm.verts) {
+            const glm::vec3& a =
+                kMaterials[std::min<int>(v.color.r, kMaterialCount - 1)].albedo;
+            v.color = {(uint8_t)(a.x * 255.0f + 0.5f), (uint8_t)(a.y * 255.0f + 0.5f),
+                       (uint8_t)(a.z * 255.0f + 0.5f), 255};
+        }
+        ok = save_ply(out, pm, &err);
+    } else {
+        out = edited_path(current_path_, ".stl");
+        ok = save_stl(out, emesh_, &err);
+    }
+    hint_ = ok ? ("SAVED " + out) : ("SAVE FAILED: " + err);
+    std::printf("[6photon] %s\n", hint_.c_str());
+}
+
 void App::poll_file_dialog() {
     if (dialog_active_) return;
     std::string path;
@@ -433,6 +457,8 @@ void App::main_loop() {
             sb.env_sat = &env_sat_;
             sb.env_ambient = &env_ambient_;
             sb.env_ground = &env_ground_;
+            sb.show_grid = &show_grid_;
+            ui_.main_menu(sb, &show_ui_);
             ui_.sidebar(sb, &show_ui_, &sidebar_w_px_);
             if (edit_mode_ != mode_before && cmd_ == Cmd::None) {
                 sel_.clear();
@@ -456,6 +482,17 @@ void App::main_loop() {
                 case SidebarAction::Undo: undo(); break;
                 case SidebarAction::Redo: redo(); break;
                 case SidebarAction::Frame: refit_selection(); break;
+                case SidebarAction::Open: open_file_dialog(); break;
+                case SidebarAction::ExportStl: export_mesh(false); break;
+                case SidebarAction::ExportPly: export_mesh(true); break;
+                case SidebarAction::Screenshot: screenshot_pending_ = true; break;
+                case SidebarAction::Quit: glfwSetWindowShouldClose(window_, GLFW_TRUE); break;
+                case SidebarAction::SelectAll: select_all(); break;
+                case SidebarAction::InvertSel: invert_selection(); break;
+                case SidebarAction::CopyClip: copy_selection(); break;
+                case SidebarAction::Paste: paste_clipboard(); break;
+                case SidebarAction::FrameAll: refit(); break;
+                case SidebarAction::ToggleOrtho: camera_.set_ortho(!camera_.ortho()); break;
                 default: break;
             }
             if (sb.clicked_solid >= 0 && cmd_ == Cmd::None) {
@@ -845,35 +882,10 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             if (!ctrl) app->start_command(alt ? Cmd::Rotate3D : Cmd::Rotate);
             break;
         case GLFW_KEY_S:
-            if (ctrl) {
-                // ctrl+S: export the (possibly edited) mesh as binary STL;
-                // ctrl+shift+S: binary PLY. STEP stays import-only by design.
-                if (!app->emesh_.empty()) {
-                    std::string err, out;
-                    bool ok = false;
-                    if (shift) {
-                        out = edited_path(app->current_path_, ".ply");
-                        // Render verts carry material ids in color.r — swap in
-                        // the preset albedos so the PLY holds real colors.
-                        Mesh pm = app->mesh_;
-                        for (auto& v : pm.verts) {
-                            const glm::vec3& a =
-                                kMaterials[std::min<int>(v.color.r, kMaterialCount - 1)].albedo;
-                            v.color = {(uint8_t)(a.x * 255.0f + 0.5f),
-                                       (uint8_t)(a.y * 255.0f + 0.5f),
-                                       (uint8_t)(a.z * 255.0f + 0.5f), 255};
-                        }
-                        ok = save_ply(out, pm, &err);
-                    } else {
-                        out = edited_path(app->current_path_, ".stl");
-                        ok = save_stl(out, app->emesh_, &err);
-                    }
-                    app->hint_ = ok ? ("SAVED " + out) : ("SAVE FAILED: " + err);
-                    std::printf("[6photon] %s\n", app->hint_.c_str());
-                }
-            } else {
-                app->start_command(alt ? Cmd::Scale1D : Cmd::Scale);
-            }
+            // ctrl+S: export binary STL; ctrl+shift+S: binary PLY.
+            // STEP stays import-only by design.
+            if (ctrl) app->export_mesh(shift);
+            else app->start_command(alt ? Cmd::Scale1D : Cmd::Scale);
             break;
         case GLFW_KEY_P:
             if (!ctrl) app->start_command(Cmd::PushPull);

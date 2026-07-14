@@ -30,7 +30,10 @@ inline const char* display_mode_name(DisplayMode m) {
 // relies on the keyboard alone).
 enum class SidebarAction {
     None, Move, Copy, Rotate, Rotate3D, Scale, Scale1D, PushPull,
-    Delete, Undo, Redo, Frame
+    Delete, Undo, Redo, Frame,
+    // menu / help-palette actions
+    Open, ExportStl, ExportPly, Screenshot, Quit,
+    SelectAll, InvertSel, CopyClip, Paste, FrameAll, ToggleOrtho
 };
 
 // One object-tree row.
@@ -63,6 +66,7 @@ struct SidebarState {
     float* env_sat = nullptr;
     float* env_ambient = nullptr;
     bool* env_ground = nullptr;
+    bool* show_grid = nullptr;
 
     int clicked_solid = -1;
     int toggled_visible = -1; // solid whose eye was clicked
@@ -99,12 +103,17 @@ public:
     bool knob(const char* label, float* v, float vmin, float vmax, theme::C col,
               const char* fmt = "%.0f", bool wrap = false);
     float sidebar_width() const { return sidebar_w_; } // 0 while collapsed
+    float menu_height() const { return menu_h_; }
 
     // The space-invader orientation cube (top-right). az/el describe the live
     // camera pose; returns a clicked ViewPreset 0..5, -2 for iso reset (RMB),
     // -3 for ortho toggle (RMB on the invader), or -1 for none.
     int view_cube(float az, float el, bool moving, bool ortho, float left_x);
     bool platonic_button(const char* label, int kind, bool active, float w);
+    // Top menu bar (FILE / EDIT / VIEW / MODEL / HELP with command search).
+    // Sets s.action / live pointers like the sidebar; returns the bar height.
+    float main_menu(SidebarState& s, bool* sidebar_open);
+    void help_palette(SidebarState& s);
 
     bool wants_mouse() const { return ImGui::GetIO().WantCaptureMouse; }
     bool wants_keyboard() const { return ImGui::GetIO().WantCaptureKeyboard; }
@@ -122,6 +131,7 @@ private:
     ImFont* font_big_ = nullptr;
     float dpi_ = 1.0f;
     float sidebar_w_ = 0.0f; // 0 while hidden
+    float menu_h_ = 0.0f;
     bool inited_ = false;
 };
 
