@@ -457,6 +457,42 @@ void VkContext::begin_hdr_rendering(const FrameContext& f, const float clear[4])
     vkCmdSetScissor(f.cmd, 0, 1, &scissor);
 }
 
+void VkContext::begin_hdr_rendering_load(const FrameContext& f) {
+    transition_image(f.cmd, hdr_image_[f.frame_index], VK_IMAGE_ASPECT_COLOR_BIT,
+                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                     VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
+                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                     VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+    VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    color.imageView = hdr_view_[f.frame_index];
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+
+    VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    depth.imageView = depth_view_;
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+
+    VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+    ri.renderArea = {{0, 0}, f.extent};
+    ri.layerCount = 1;
+    ri.colorAttachmentCount = 1;
+    ri.pColorAttachments = &color;
+    ri.pDepthAttachment = &depth;
+    vkCmdBeginRendering(f.cmd, &ri);
+
+    VkViewport vp{0.0f, (float)f.extent.height, (float)f.extent.width,
+                  -(float)f.extent.height, 0.0f, 1.0f};
+    vkCmdSetViewport(f.cmd, 0, 1, &vp);
+    VkRect2D scissor{{0, 0}, f.extent};
+    vkCmdSetScissor(f.cmd, 0, 1, &scissor);
+}
+
 void VkContext::end_hdr_rendering(const FrameContext& f) {
     vkCmdEndRendering(f.cmd);
     transition_image(f.cmd, hdr_image_[f.frame_index], VK_IMAGE_ASPECT_COLOR_BIT,

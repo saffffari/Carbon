@@ -20,12 +20,16 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode) {
     ctx_.init(window_);
     mesh_renderer_.init(ctx_);
     lines_.init(ctx_);
+    ssao_.init(ctx_);
     tonemap_.init(ctx_);
     ui_.init(ctx_, window_);
 
     // Neutral technical grade: no vignette, gentle ACES so HDR highlights from
     // the HDRI passes roll off instead of clipping.
     grade_ = GradeParams{};
+
+    camera_.set_view_preset(ViewPreset::Iso);
+    camera_.snap();
 
     if (!initial_file.empty()) load_file(initial_file);
 
@@ -176,38 +180,73 @@ void App::main_loop() {
         // Ink for lines: linear so it tonemaps back to the OP-1 off-white.
         const glm::vec3 ink_lin{srgb_to_linear(INK.r), srgb_to_linear(INK.g),
                                 srgb_to_linear(INK.b)};
-        const float edge_bias = 3e-4f; // NDC pull toward the eye (z-fight guard)
+        const float edge_bias = 6e-5f; // NDC pull toward the eye (z-fight guard)
 
+        const bool have_mesh = mesh_renderer_.ready() && !emesh_.empty();
+        MeshPush push{};
+        push.mvp = vp;
+        push.light_dir = glm::vec4(glm::normalize(glm::vec3(0.45f, 0.3f, 0.85f)), 0.0f);
+        push.params = glm::vec4(0.22f, 1.0f, 1e9f, 1.0f);
+        push.eye_mode = glm::vec4(camera_.position(), 0.0f);
+
+        // Pass 1: fills (AO'd afterwards). Lines wait for the overlay pass so
+        // the ink stays clean over the occluded surfaces.
+        bool want_ssao = false;
         ctx_.begin_hdr_rendering(frame, bg);
-        if (mesh_renderer_.ready() && !emesh_.empty()) {
-            MeshPush push{};
-            push.mvp = vp;
-            push.light_dir = glm::vec4(glm::normalize(glm::vec3(0.4f, 0.85f, 0.35f)), 0.0f);
-            push.params = glm::vec4(0.32f, 1.0f, 1e9f, 1.0f);
-            push.eye_mode = glm::vec4(camera_.position(), 0.0f);
+        if (have_mesh) {
+            switch (display_) {
+                case DisplayMode::Wireframe: {
+                    // View-dependent contour band; feature edges come in pass 2.
+                    MeshPush cp = push;
+                    cp.eye_mode.w = 1.0f;
+                    mesh_renderer_.draw(frame.cmd, cp, MeshRenderer::Pipe::Lit);
+                    break;
+                }
+                case DisplayMode::Ghosted: {
+                    // Depth prepass gives SSAO (and the LEQUAL fill) a surface.
+                    mesh_renderer_.draw(frame.cmd, push, MeshRenderer::Pipe::DepthOnly);
+                    MeshPush gp = push;
+                    gp.params.w = 0.26f;
+                    mesh_renderer_.draw(frame.cmd, gp, MeshRenderer::Pipe::Ghost);
+                    want_ssao = true;
+                    break;
+                }
+                case DisplayMode::Shaded:
+                case DisplayMode::PathTraced: // placeholder until the RT pass lands
+                    mesh_renderer_.draw(frame.cmd, push, MeshRenderer::Pipe::Lit);
+                    want_ssao = true;
+                    break;
+            }
+        }
+        ctx_.end_hdr_rendering(frame);
 
+        if (have_mesh && want_ssao) {
+            SsaoParams sp;
+            sp.radius = 0.12f * scene_radius_;
+            sp.intensity = 1.5f;
+            sp.power = 2.0f;
+            sp.bias = 0.0012f * scene_radius_;
+            sp.ortho = camera_.ortho();
+            ssao_.run(ctx_, frame, camera_.proj(aspect), sp);
+        }
+
+        // Pass 2: line overlays (and later: gizmos, snap glyphs).
+        ctx_.begin_hdr_rendering_load(frame);
+        if (have_mesh) {
             LinePush lp{};
             lp.mvp = vp;
             lp.params = glm::vec4(edge_bias, 0.0f, 0.0f, 0.0f);
-
             switch (display_) {
                 case DisplayMode::Wireframe:
-                    // White-line technical view: feature edges + view-dependent
-                    // contours so smooth surfaces (zero feature edges) still read.
-                    push.eye_mode.w = 1.0f;
-                    mesh_renderer_.draw(frame.cmd, push, false);
                     lp.color = glm::vec4(ink_lin * 2.0f, 1.0f);
                     lines_.draw(frame.cmd, lp, false);
                     break;
                 case DisplayMode::Ghosted:
-                    push.params.w = 0.26f; // translucent shell, no depth write
-                    mesh_renderer_.draw(frame.cmd, push, true);
                     lp.color = glm::vec4(ink_lin * 1.6f, 0.85f);
                     lines_.draw(frame.cmd, lp, false); // edges through everything
                     break;
                 case DisplayMode::Shaded:
-                case DisplayMode::PathTraced: // placeholder until the RT pass lands
-                    mesh_renderer_.draw(frame.cmd, push, false);
+                case DisplayMode::PathTraced:
                     lp.color = glm::vec4(ink_lin * 1.8f, 1.0f);
                     lines_.draw(frame.cmd, lp, true); // depth-tested edge overlay
                     break;
@@ -237,6 +276,7 @@ void App::cleanup() {
     vkDeviceWaitIdle(ctx_.device());
     ui_.shutdown(ctx_);
     tonemap_.shutdown(ctx_);
+    ssao_.shutdown(ctx_);
     lines_.shutdown(ctx_);
     mesh_renderer_.shutdown(ctx_);
     ctx_.shutdown();

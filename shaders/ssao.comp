@@ -1,0 +1,103 @@
+#version 450
+// SSAO from the depth buffer: view-space position + normal reconstruction, a
+// per-pixel-rotated spiral of hemisphere taps, range-checked occlusion.
+// Output is RAW ao (1 = open, 0 = fully occluded); a bilateral blur follows.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_depth;
+layout(binding = 1, r8) uniform writeonly image2D u_ao;
+
+layout(push_constant) uniform PC {
+    mat4 proj;      // view -> clip
+    mat4 inv_proj;  // clip -> view
+    vec4 params;    // x = world radius, y = intensity, z = bias, w = frame (unused)
+    vec4 params2;   // x = ortho flag
+} pc;
+
+const int KERNEL = 14;
+
+// Interleaved gradient noise — stable per-pixel rotation, no texture needed.
+float ign(vec2 p) {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+vec3 view_pos(vec2 uv, float d) {
+    // Negative-height viewport: framebuffer row 0 is NDC y = +1.
+    vec4 ndc = vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
+    vec4 v = pc.inv_proj * ndc;
+    return v.xyz / v.w;
+}
+
+void main() {
+    ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(u_ao);
+    if (pix.x >= size.x || pix.y >= size.y) return;
+
+    vec2 texel = 1.0 / vec2(size);
+    vec2 uv = (vec2(pix) + 0.5) * texel;
+
+    float d = texture(u_depth, uv).r;
+    if (d >= 1.0) {
+        imageStore(u_ao, pix, vec4(1.0));
+        return;
+    }
+
+    vec3 P = view_pos(uv, d);
+
+    // Normal from depth deltas; pick the smaller-diff side per axis so
+    // silhouettes don't smear normals across depth cliffs.
+    float dl = texture(u_depth, uv - vec2(texel.x, 0)).r;
+    float dr = texture(u_depth, uv + vec2(texel.x, 0)).r;
+    float du = texture(u_depth, uv - vec2(0, texel.y)).r;
+    float dd = texture(u_depth, uv + vec2(0, texel.y)).r;
+    vec3 Px = (abs(dr - d) < abs(dl - d))
+                  ? view_pos(uv + vec2(texel.x, 0), dr) - P
+                  : P - view_pos(uv - vec2(texel.x, 0), dl);
+    vec3 Py = (abs(dd - d) < abs(du - d))
+                  ? view_pos(uv + vec2(0, texel.y), dd) - P
+                  : P - view_pos(uv - vec2(0, texel.y), du);
+    vec3 N = normalize(cross(Px, Py));
+    if (N.z < 0.0) N = -N; // face the camera (view space looks down -Z)
+
+    // Tangent frame around N.
+    vec3 up = (abs(N.z) < 0.99) ? vec3(0, 0, 1) : vec3(1, 0, 0);
+    vec3 T = normalize(cross(up, N));
+    vec3 B = cross(N, T);
+
+    float radius = pc.params.x;
+    float bias = pc.params.z;
+    float rot = ign(vec2(pix)) * 6.2831853;
+
+    float occ = 0.0;
+    for (int i = 0; i < KERNEL; ++i) {
+        // Spiral: golden-angle azimuth + increasing elevation/length.
+        float t = (float(i) + 0.5) / float(KERNEL);
+        float ang = rot + float(i) * 2.39996323;
+        float len = mix(0.15, 1.0, t * t) * radius;
+        // Cosine-ish hemisphere direction.
+        float ct = sqrt(1.0 - t * 0.85);
+        vec3 dir = T * (cos(ang) * ct) + B * (sin(ang) * ct) + N * sqrt(1.0 - ct * ct + 1e-4);
+        vec3 S = P + dir * len;
+
+        vec4 clip = pc.proj * vec4(S, 1.0);
+        float w = (pc.params2.x > 0.5) ? 1.0 : clip.w;
+        vec2 suv = clip.xy / w;
+        suv = vec2(0.5 * suv.x + 0.5, 0.5 - 0.5 * suv.y);
+        if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
+
+        float sd = texture(u_depth, suv).r;
+        if (sd >= 1.0) continue;
+        vec3 SP = view_pos(suv, sd);
+
+        // Occluded if the scene surface is in front of the sample point.
+        float dz = SP.z - S.z; // >0: scene closer to camera (view -Z forward)
+        if (dz > bias) {
+            float range = smoothstep(0.0, 1.0, radius / max(abs(P.z - SP.z), 1e-4));
+            occ += range;
+        }
+    }
+
+    float ao = 1.0 - (occ / float(KERNEL)) * pc.params.y;
+    imageStore(u_ao, pix, vec4(clamp(ao, 0.0, 1.0)));
+}

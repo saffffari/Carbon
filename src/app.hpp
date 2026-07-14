@@ -5,6 +5,7 @@
 #include "mesh.hpp"
 #include "mesh_renderer.hpp"
 #include "post.hpp"
+#include "ssao.hpp"
 #include "ui.hpp"
 #include "vk_context.hpp"
 
@@ -53,6 +54,7 @@ private:
     VkContext ctx_;
     MeshRenderer mesh_renderer_;
     LineRenderer lines_;
+    SsaoPass ssao_;
     TonemapPass tonemap_;
     Ui ui_;
     Camera camera_;

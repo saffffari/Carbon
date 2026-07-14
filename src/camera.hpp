@@ -139,7 +139,8 @@ private:
     void relevel(glm::quat& q) const; // remove roll: keep horizon level (+Y up)
 
     // --- TARGET state (input writes here) ---
-    glm::quat t_orient_ = glm::quat(glm::vec3(0.6f, 0.7f, 0.0f)); // pitch,yaw,roll
+    // Identity placeholder; the app snaps to ViewPreset::Iso (Z-up) at startup.
+    glm::quat t_orient_ = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     glm::vec3 t_pivot_{0.0f};
     float t_distance_ = 3.0f;
 

@@ -25,9 +25,12 @@ public:
     // (Re)upload a mesh to device-local vertex + index buffers. Synchronous.
     void upload(VkContext& ctx, const Mesh& mesh);
 
-    // ghost=true uses the alpha-blended, depth-write-off pipeline (GHOSTED mode);
-    // set push.params.w to the fill alpha.
-    void draw(VkCommandBuffer cmd, const MeshPush& push, bool ghost = false);
+    // Lit: opaque fill. Ghost: alpha-blended, depth-write-off (GHOSTED mode;
+    // set push.params.w to the fill alpha) — depth-tested LEQUAL so it composes
+    // over its own DepthOnly prepass. DepthOnly: writes depth, no color (drives
+    // SSAO in ghosted mode).
+    enum class Pipe { Lit, Ghost, DepthOnly };
+    void draw(VkCommandBuffer cmd, const MeshPush& push, Pipe pipe = Pipe::Lit);
 
     bool ready() const {
         return pipeline_ != VK_NULL_HANDLE && index_count_ > 0;
@@ -35,7 +38,7 @@ public:
     VkBuffer vbo() const { return vbo_; }
 
 private:
-    VkPipeline create_pipeline(VkContext& ctx, bool ghost);
+    VkPipeline create_pipeline(VkContext& ctx, Pipe variant);
     void destroy_buffers();
 
     VkDevice device_ = VK_NULL_HANDLE;
@@ -46,6 +49,7 @@ private:
     VkPipelineLayout layout_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ghost_ = VK_NULL_HANDLE;
+    VkPipeline pipeline_depth_ = VK_NULL_HANDLE;
 
     VkBuffer vbo_ = VK_NULL_HANDLE;
     VmaAllocation vbo_alloc_ = nullptr;

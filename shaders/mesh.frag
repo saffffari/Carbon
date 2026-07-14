@@ -41,13 +41,14 @@ void main() {
     float ambient = pc.params.x;
     float intensity = pc.params.y;
 
-    // Half-Lambert wrap: softer terminator than raw N.L, reads as solid 3D.
+    // Mostly-directional lambert with a soft wrap floor: crisper face separation
+    // than pure half-Lambert (a CAD part should read as distinct planes).
     float ndl = max(dot(N, L), 0.0);
-    float wrap = ndl * 0.5 + 0.5;
-    float diffuse = wrap * wrap * intensity;
+    float wrap = ndl * 0.8 + 0.2;
+    float diffuse = wrap * intensity * 0.85;
 
     // A faint hemispherical sky/ground fill so unlit faces don't go pure ambient-flat.
-    float hemi = 0.5 + 0.5 * N.y;
+    float hemi = 0.5 + 0.5 * N.z; // Z-up world
     vec3 fill = mix(vec3(0.10, 0.11, 0.13), vec3(0.020, 0.020, 0.024), hemi) * intensity;
 
     // Linear HDR out: the pipeline tonemaps downstream — do NOT tonemap here.

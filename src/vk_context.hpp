@@ -43,6 +43,11 @@ public:
     // HDR target (RGBA16F): the 3D scene renders here, then gets tonemapped.
     void begin_hdr_rendering(const FrameContext& f, const float clear[4]);
     void end_hdr_rendering(const FrameContext& f); // -> SHADER_READ_ONLY
+    // Re-open the HDR target with LOAD ops (overlay passes after a compute step,
+    // e.g. edge lines on top of the SSAO'd fill). Expects the HDR image in
+    // SHADER_READ_ONLY (what end_hdr_rendering leaves) and depth untouched in
+    // DEPTH_ATTACHMENT_OPTIMAL. Close with end_hdr_rendering as usual.
+    void begin_hdr_rendering_load(const FrameContext& f);
 
     // Swapchain pass (fullscreen tonemap, UI).
     void begin_swapchain_rendering(const FrameContext& f, const float clear[4]);

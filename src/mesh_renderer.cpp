@@ -15,12 +15,15 @@ void MeshRenderer::init(VkContext& ctx) {
     allocator_ = ctx.allocator();
     color_format_ = ctx.hdr_format(); // meshes render into the HDR target
     depth_format_ = ctx.depth_format();
-    pipeline_ = create_pipeline(ctx, false);
-    pipeline_ghost_ = create_pipeline(ctx, true);
+    pipeline_ = create_pipeline(ctx, Pipe::Lit);
+    pipeline_ghost_ = create_pipeline(ctx, Pipe::Ghost);
+    pipeline_depth_ = create_pipeline(ctx, Pipe::DepthOnly);
 }
 
-VkPipeline MeshRenderer::create_pipeline(VkContext& ctx, bool ghost) {
+VkPipeline MeshRenderer::create_pipeline(VkContext& ctx, Pipe variant) {
     (void)ctx;
+    const bool ghost = (variant == Pipe::Ghost);
+    const bool depth_only = (variant == Pipe::DepthOnly);
     VkShaderModule vert = load_shader(device_, "mesh.vert.spv");
     VkShaderModule frag = load_shader(device_, "mesh.frag.spv");
 
@@ -82,7 +85,8 @@ VkPipeline MeshRenderer::create_pipeline(VkContext& ctx, bool ghost) {
     // Ghosted fill never writes depth: internal structure stays visible through
     // the shell and the depth-free edge pass composes on top.
     ds.depthWriteEnable = ghost ? VK_FALSE : VK_TRUE;
-    ds.depthCompareOp = VK_COMPARE_OP_LESS;
+    // Ghost composes over its own DepthOnly prepass at identical depths.
+    ds.depthCompareOp = ghost ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_LESS;
 
     VkPipelineColorBlendAttachmentState cba{};
     cba.blendEnable = ghost ? VK_TRUE : VK_FALSE; // opaque surfaces occlude via depth
@@ -92,8 +96,9 @@ VkPipeline MeshRenderer::create_pipeline(VkContext& ctx, bool ghost) {
     cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
     cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
     cba.alphaBlendOp = VK_BLEND_OP_ADD;
-    cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                         VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    cba.colorWriteMask = depth_only ? 0u
+                                    : (VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                       VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
     VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     cb.attachmentCount = 1;
     cb.pAttachments = &cba;
@@ -208,10 +213,11 @@ void MeshRenderer::upload(VkContext& ctx, const Mesh& mesh) {
                 mesh.verts.size(), mesh.triangle_count(), (vbytes + ibytes) / 1e6);
 }
 
-void MeshRenderer::draw(VkCommandBuffer cmd, const MeshPush& push, bool ghost) {
+void MeshRenderer::draw(VkCommandBuffer cmd, const MeshPush& push, Pipe pipe) {
     if (!ready()) return;
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                      ghost ? pipeline_ghost_ : pipeline_);
+    VkPipeline p = (pipe == Pipe::Ghost) ? pipeline_ghost_
+                 : (pipe == Pipe::DepthOnly) ? pipeline_depth_ : pipeline_;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
     VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &vbo_, &offset);
     vkCmdBindIndexBuffer(cmd, ibo_, 0, VK_INDEX_TYPE_UINT32);
@@ -228,6 +234,7 @@ void MeshRenderer::shutdown(VkContext& ctx) {
     destroy_buffers();
     if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
     if (pipeline_ghost_) vkDestroyPipeline(device_, pipeline_ghost_, nullptr);
+    if (pipeline_depth_) vkDestroyPipeline(device_, pipeline_depth_, nullptr);
     if (layout_) vkDestroyPipelineLayout(device_, layout_, nullptr);
     pipeline_ = VK_NULL_HANDLE;
     pipeline_ghost_ = VK_NULL_HANDLE;

@@ -1,0 +1,43 @@
+#version 450
+// Depth-aware 5x5 blur of the raw AO — kills the spiral's structured noise
+// without bleeding AO across depth discontinuities.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_depth;
+layout(binding = 1) uniform sampler2D u_ao_raw;
+layout(binding = 2, r8) uniform writeonly image2D u_ao;
+
+layout(push_constant) uniform PC {
+    mat4 proj;
+    mat4 inv_proj;
+    vec4 params;  // z reused: depth sigma scale
+    vec4 params2;
+} pc;
+
+void main() {
+    ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(u_ao);
+    if (pix.x >= size.x || pix.y >= size.y) return;
+
+    vec2 texel = 1.0 / vec2(size);
+    vec2 uv = (vec2(pix) + 0.5) * texel;
+    float d0 = texture(u_depth, uv).r;
+    if (d0 >= 1.0) {
+        imageStore(u_ao, pix, vec4(1.0));
+        return;
+    }
+
+    float sum = 0.0, wsum = 0.0;
+    for (int y = -2; y <= 2; ++y)
+        for (int x = -2; x <= 2; ++x) {
+            vec2 suv = uv + vec2(x, y) * texel;
+            float sd = texture(u_depth, suv).r;
+            // Depth similarity in raw (nonlinear) depth: adequate at 5x5 scale.
+            float w = exp(-abs(sd - d0) * 4000.0) *
+                      exp(-float(x * x + y * y) * 0.12);
+            sum += texture(u_ao_raw, suv).r * w;
+            wsum += w;
+        }
+    imageStore(u_ao, pix, vec4(sum / max(wsum, 1e-5)));
+}

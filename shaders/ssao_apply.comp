@@ -1,0 +1,29 @@
+#version 450
+// Multiply the HDR color by the blurred AO (with a shaping power). Background
+// (depth == 1) is left untouched so the canvas stays pure.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_ao;
+layout(binding = 1, rgba16f) uniform image2D u_hdr;
+layout(binding = 2) uniform sampler2D u_depth;
+
+layout(push_constant) uniform PC {
+    mat4 proj;
+    mat4 inv_proj;
+    vec4 params;  // y reused: AO power
+    vec4 params2;
+} pc;
+
+void main() {
+    ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(u_hdr);
+    if (pix.x >= size.x || pix.y >= size.y) return;
+
+    vec2 uv = (vec2(pix) + 0.5) / vec2(size);
+    if (texture(u_depth, uv).r >= 1.0) return;
+
+    float ao = pow(texture(u_ao, uv).r, pc.params.y);
+    vec4 c = imageLoad(u_hdr, pix);
+    imageStore(u_hdr, pix, vec4(c.rgb * ao, c.a));
+}

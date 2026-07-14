@@ -42,10 +42,10 @@ glm::vec3 Camera::back_of(const glm::quat& q)  { return q * glm::vec3(0, 0, 1); 
 // right-side-up one. This is the pole-flip fix: when an orbit carries the view
 // over a pole the camera is legitimately upside-down, and re-leveling must
 // keep it upside-down instead of snapping 180° around the view axis. Returns
-// false (q untouched) when fwd is too close to world ±Y for "level" to mean
-// anything.
+// false (q untouched) when fwd is too close to world ±Z for "level" to mean
+// anything. 6Photon is a CAD app: the world is Z-UP (STEP/STL/Rhino convention).
 static bool level_orient(const glm::vec3& fwd, const glm::vec3& right_hint, glm::quat& q) {
-    const glm::vec3 wup{0, 1, 0};
+    const glm::vec3 wup{0, 0, 1};
     glm::vec3 right = glm::cross(fwd, wup);
     float rl = glm::length(right);
     if (rl < 1e-4f) return false;
@@ -126,11 +126,11 @@ void Camera::orbit(float dx_px, float dy_px) {
     glm::vec3 right = right_of(t_orient_);
     // For the yaw axis use world-up when roll is locked (turntable: spin stays
     // level no matter the pitch), else the local up (true free trackball).
-    glm::vec3 yaw_axis = lock_roll_ ? glm::vec3(0, 1, 0) : up_of(t_orient_);
+    glm::vec3 yaw_axis = lock_roll_ ? glm::vec3(0, 0, 1) : up_of(t_orient_);
     // Upside-down (an orbit carried us past a pole): reverse the turntable yaw
     // so a horizontal drag still moves the scene with the cursor (Blender does
     // the same). Without this the yaw feels mirrored while over the top.
-    if (lock_roll_ && up_of(t_orient_).y < 0.0f) ay = -ay;
+    if (lock_roll_ && up_of(t_orient_).z < 0.0f) ay = -ay;
 
     glm::quat qpitch = glm::angleAxis(ax, right);
     glm::quat qyaw   = glm::angleAxis(ay, yaw_axis);
@@ -273,21 +273,21 @@ void Camera::set_view_preset(ViewPreset preset) {
     // from the pivot toward the eye. For each preset we want the eye to sit on a
     // canonical axis looking at the pivot — i.e. choose the back vector, then a
     // level-roll up that has no world-Y in the camera's right axis.
-    glm::vec3 back{0, 0, 1};   // default = front (eye on +Z, looking -Z)
-    glm::vec3 up{0, 1, 0};
+    // Z-up CAD presets (Rhino convention): Front looks from -Y, Top from +Z.
+    glm::vec3 back{0, -1, 0};  // default = front (eye on -Y, looking +Y)
+    glm::vec3 up{0, 0, 1};
     switch (preset) {
-    case ViewPreset::Front:  back = {0, 0, 1};  up = {0, 1, 0}; break;
-    case ViewPreset::Back:   back = {0, 0, -1}; up = {0, 1, 0}; break;
-    case ViewPreset::Right:  back = {1, 0, 0};  up = {0, 1, 0}; break;
-    case ViewPreset::Left:   back = {-1, 0, 0}; up = {0, 1, 0}; break;
-    // For top/bottom the look direction is colinear with world-Y, so pick an
-    // unambiguous up in the XZ plane (look down/up the Y axis, +Z toward bottom
-    // of frame) — matches Blender's numpad 7 / ctrl-7 framing.
-    case ViewPreset::Top:    back = {0, 1, 0};  up = {0, 0, -1}; break;
-    case ViewPreset::Bottom: back = {0, -1, 0}; up = {0, 0, 1};  break;
+    case ViewPreset::Front:  back = {0, -1, 0}; up = {0, 0, 1}; break;
+    case ViewPreset::Back:   back = {0, 1, 0};  up = {0, 0, 1}; break;
+    case ViewPreset::Right:  back = {1, 0, 0};  up = {0, 0, 1}; break;
+    case ViewPreset::Left:   back = {-1, 0, 0}; up = {0, 0, 1}; break;
+    // For top/bottom the look direction is colinear with world-Z, so pick an
+    // unambiguous up in the XY plane (+Y up on screen, matching Rhino's Top).
+    case ViewPreset::Top:    back = {0, 0, 1};  up = {0, 1, 0}; break;
+    case ViewPreset::Bottom: back = {0, 0, -1}; up = {0, 1, 0}; break;
     // Classic 3/4 turntable: eye front-right-above, looking down at the pivot.
-    case ViewPreset::Iso:    back = glm::normalize(glm::vec3(1.0f, 0.7f, 1.0f));
-                             up = {0, 1, 0}; break;
+    case ViewPreset::Iso:    back = glm::normalize(glm::vec3(1.0f, -1.0f, 0.8f));
+                             up = {0, 0, 1}; break;
     default: break;
     }
 
