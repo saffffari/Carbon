@@ -7,6 +7,7 @@
 #include <tinyexr.h>
 
 #include <chrono>
+#include <fstream>
 
 #include <algorithm>
 #include <cmath>
@@ -239,9 +240,71 @@ void HdriLibrary::add_entry(VkContext& ctx, const std::string& path) {
     entries_.push_back(std::move(e));
 }
 
+namespace {
+
+struct CacheHeader {
+    char magic[8];         // "6PHDRI1"
+    uint32_t w, h;
+    uint64_t src_size;     // source file size + mtime as the invalidation key
+    int64_t src_mtime;
+    float sh[27];
+};
+
+std::string cache_path_for(const std::string& src) {
+    const char* home = std::getenv("HOME");
+    std::filesystem::path dir =
+        std::filesystem::path(home ? home : ".") / ".cache" / "6photon" / "hdri";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    return (dir / (std::filesystem::path(src).stem().string() + ".6ph")).string();
+}
+
+bool src_key(const std::string& src, uint64_t* size, int64_t* mtime) {
+    std::error_code ec;
+    auto sz = std::filesystem::file_size(src, ec);
+    if (ec) return false;
+    auto mt = std::filesystem::last_write_time(src, ec);
+    if (ec) return false;
+    *size = (uint64_t)sz;
+    *mtime = (int64_t)mt.time_since_epoch().count();
+    return true;
+}
+
+} // namespace
+
 bool HdriLibrary::ensure_loaded(HdriEntry& e) {
     if (e.loaded) return true;
     auto t0 = std::chrono::steady_clock::now();
+
+    uint64_t ssize = 0;
+    int64_t smtime = 0;
+    src_key(e.path, &ssize, &smtime);
+    const std::string cpath = cache_path_for(e.path);
+
+    // --- fast path: decoded-cache hit -----------------------------------------
+    {
+        std::ifstream cf(cpath, std::ios::binary);
+        CacheHeader hd{};
+        if (cf && cf.read(reinterpret_cast<char*>(&hd), sizeof(hd)) &&
+            std::memcmp(hd.magic, "6PHDRI1", 7) == 0 && hd.src_size == ssize &&
+            hd.src_mtime == smtime && hd.w > 0 && hd.h > 0) {
+            std::vector<uint16_t> half((size_t)hd.w * hd.h * 4);
+            if (cf.read(reinterpret_cast<char*>(half.data()),
+                        (std::streamsize)(half.size() * 2))) {
+                e.width = hd.w;
+                e.height = hd.h;
+                std::memcpy(e.sh, hd.sh, sizeof(hd.sh));
+                make_texture(*ctx_, allocator_, half.data(), e.width, e.height,
+                             VK_FORMAT_R16G16B16A16_SFLOAT, 8, &e.image, &e.alloc, &e.view);
+                e.loaded = true;
+                double ms = std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - t0).count();
+                std::printf("[6photon] HDRI cached-load: %s (%ux%u, %.0f ms)\n",
+                            e.name.c_str(), e.width, e.height, ms);
+                return true;
+            }
+        }
+    }
 
     std::vector<float> rgb;
     int w = 0, h = 0;
@@ -280,7 +343,7 @@ bool HdriLibrary::ensure_loaded(HdriEntry& e) {
         for (int i = 0; i < 9; ++i) e.sh[i] = L[i] * A[i];
     }
 
-    // --- full-res RGBA16F equirect ----------------------------------------------
+    // --- full-res RGBA16F equirect + decode cache --------------------------------
     {
         std::vector<uint16_t> half((size_t)w * h * 4);
         for (size_t i = 0; i < (size_t)w * h; ++i) {
@@ -291,6 +354,20 @@ bool HdriLibrary::ensure_loaded(HdriEntry& e) {
         }
         make_texture(*ctx_, allocator_, half.data(), e.width, e.height,
                      VK_FORMAT_R16G16B16A16_SFLOAT, 8, &e.image, &e.alloc, &e.view);
+
+        CacheHeader hd{};
+        std::memcpy(hd.magic, "6PHDRI1", 8);
+        hd.w = e.width;
+        hd.h = e.height;
+        hd.src_size = ssize;
+        hd.src_mtime = smtime;
+        std::memcpy(hd.sh, e.sh, sizeof(hd.sh));
+        std::ofstream cf(cpath, std::ios::binary | std::ios::trunc);
+        if (cf) {
+            cf.write(reinterpret_cast<const char*>(&hd), sizeof(hd));
+            cf.write(reinterpret_cast<const char*>(half.data()),
+                     (std::streamsize)(half.size() * 2));
+        }
     }
 
     // --- thumbnail upgrade (only if we only had the placeholder) -----------------
@@ -331,7 +408,11 @@ void HdriLibrary::scan(VkContext& ctx, const std::vector<std::string>& dirs) {
         std::error_code ec;
         if (!fs::is_directory(dir, ec)) continue;
         std::vector<std::string> files;
-        for (const auto& de : fs::directory_iterator(dir, ec)) {
+        // Recursive + symlink-following: a library folder can hold subfolders
+        // or links to collections on other drives (read-only mounts included).
+        for (const auto& de : fs::recursive_directory_iterator(
+                 dir, fs::directory_options::follow_directory_symlink |
+                          fs::directory_options::skip_permission_denied, ec)) {
             if (!de.is_regular_file()) continue;
             std::string ext = de.path().extension().string();
             for (auto& c : ext) c = (char)std::tolower((unsigned char)c);
@@ -348,12 +429,16 @@ void HdriLibrary::scan(VkContext& ctx, const std::vector<std::string>& dirs) {
     }
     if (active_ < 0 && !entries_.empty()) {
         int pick = 0;
-        // Prefer a studio light for the default CAD look.
-        for (int i = 0; i < (int)entries_.size(); ++i)
-            if (entries_[i].name.find("STUDIO_SMALL") != std::string::npos) {
-                pick = i;
-                break;
-            }
+        // Default: STUDIO_SMALL_03 (the house light), else any studio.
+        for (const char* want : {"STUDIO_SMALL_03", "STUDIO_SMALL"}) {
+            bool found = false;
+            for (int i = 0; i < (int)entries_.size() && !found; ++i)
+                if (entries_[i].name.find(want) != std::string::npos) {
+                    pick = i;
+                    found = true;
+                }
+            if (found) break;
+        }
         set_active(pick); // decodes just this one; the rest stay cold
     }
     std::printf("[6photon] HDRI library: %zu environments\n", entries_.size());

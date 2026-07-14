@@ -37,8 +37,10 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode,
     hdri_.init(ctx_);
     {
         std::vector<std::string> dirs = {std::string(PHOTON_ASSET_DIR) + "/hdri"};
-        if (const char* home = std::getenv("HOME"))
+        if (const char* home = std::getenv("HOME")) {
             dirs.push_back(std::string(home) + "/.config/6photon/hdri");
+            dirs.push_back(std::string(home) + "/.local/share/6photon/hdri");
+        }
         if (const char* d = std::getenv("SIXP_HDRI_DIR")) dirs.push_back(d);
         hdri_.scan(ctx_, dirs);
         if (!start_env.empty()) hdri_.set_active_by_name(start_env);
