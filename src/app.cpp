@@ -217,6 +217,47 @@ void App::refit() {
     camera_.fit(emesh_.center(), scene_radius_, aspect);
 }
 
+void App::refit_selection() {
+    if (emesh_.empty()) return;
+    // Gather the verts the current selection spans (any edit mode).
+    std::vector<uint32_t> vs;
+    if (sel_kind_ == EditMode::Object) {
+        for (uint32_t v = 0; v < (uint32_t)emesh_.pos.size(); ++v)
+            for (uint32_t s : sel_)
+                if (v < vert_solid_.size() && vert_solid_[v] == s) { vs.push_back(v); break; }
+    } else if (sel_kind_ == EditMode::Face) {
+        for (uint32_t f : sel_)
+            if (f < emesh_.faces.size())
+                for (uint32_t t : emesh_.faces[f].tris) {
+                    vs.push_back(emesh_.tris[t].x);
+                    vs.push_back(emesh_.tris[t].y);
+                    vs.push_back(emesh_.tris[t].z);
+                }
+    } else if (sel_kind_ == EditMode::Edge) {
+        for (uint32_t e : sel_)
+            if (e < emesh_.edges.size()) {
+                vs.push_back(emesh_.edges[e].v0);
+                vs.push_back(emesh_.edges[e].v1);
+            }
+    } else {
+        vs = sel_;
+    }
+    if (vs.empty()) { refit(); return; }
+
+    glm::vec3 lo(1e30f), hi(-1e30f);
+    for (uint32_t v : vs)
+        if (v < emesh_.pos.size()) {
+            lo = glm::min(lo, emesh_.pos[v]);
+            hi = glm::max(hi, emesh_.pos[v]);
+        }
+    glm::vec3 c = (lo + hi) * 0.5f;
+    float r = std::max(glm::length(hi - lo) * 0.5f, scene_radius_ * 0.02f);
+    int fbw = 0, fbh = 0;
+    glfwGetFramebufferSize(window_, &fbw, &fbh);
+    float aspect = (fbh > 0) ? (float)fbw / (float)fbh : 16.0f / 9.0f;
+    camera_.fit(c, r * 1.15f, aspect); // slight margin so the target breathes
+}
+
 bool App::cursor_world_point(int fb_w, int fb_h, glm::vec3* out) {
     if (mesh_.empty() || fb_w <= 0 || fb_h <= 0) return false;
     double mx = 0, my = 0;
@@ -368,7 +409,7 @@ void App::main_loop() {
                 case SidebarAction::Delete: delete_selection(); break;
                 case SidebarAction::Undo: undo(); break;
                 case SidebarAction::Redo: redo(); break;
-                case SidebarAction::Frame: refit(); break;
+                case SidebarAction::Frame: refit_selection(); break;
                 default: break;
             }
             if (sb.clicked_solid >= 0 && cmd_ == Cmd::None) {
@@ -706,7 +747,8 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             app->refit();
             break;
         case GLFW_KEY_F:
-            app->zoom_pick_pending_ = true;
+            if (alt) app->refit();          // alt+F: frame ALL, always
+            else app->refit_selection();    // F: frame selection (all if none)
             break;
         case GLFW_KEY_O:
             app->camera_.set_ortho(!app->camera_.ortho());

@@ -44,7 +44,8 @@ private:
     void cleanup();
 
     void load_file(const std::string& path);
-    void refit(); // C: frame the whole scene
+    void refit();
+    void refit_selection(); // frame the selection, or everything if none // C: frame the whole scene
 
     // Re-derive GPU data from the EditMesh (render soup + feature edges) after
     // any geometry or topology change.

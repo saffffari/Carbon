@@ -810,7 +810,9 @@ void App::update_editor(int fb_w, int fb_h) {
             hover_ = pick(edit_mode_);
         else
             hover_ = -1;
-        if (edit_mode_ == EditMode::Point || edit_mode_ == EditMode::Edge) update_occlusion();
+        if (edit_mode_ == EditMode::Point || edit_mode_ == EditMode::Edge ||
+            (sel_kind_ == EditMode::Object && !sel_.empty()))
+            update_occlusion();
 
         // Marquee tracking: a held LMB that travels arms the rectangle.
         if (lmb_down_) {
@@ -942,8 +944,27 @@ void App::draw_editor_overlay() {
         ImVec4(lin(ORANGE).x, lin(ORANGE).y, lin(ORANGE).z, 0.28f));
     const ImU32 sel_line = u32(ORANGE);
 
+    // Object mode: outline the solid's feature edges instead of tinting its
+    // faces — the whole object is the unit, so it reads as a picked THING,
+    // not a set of highlighted surfaces.
+    auto solid_outline = [&](uint32_t s, ImU32 col) {
+        const ImU32 dim = (col & 0x00FFFFFFu) | 0x38000000u; // occluded: ~22% alpha
+        for (const auto& e : emesh_.edges) {
+            if (!e.feature) continue;
+            uint32_t t = (e.t0 != EditMesh::kNone) ? e.t0 : e.t1;
+            if (t == EditMesh::kNone || t >= emesh_.tri_solid.size() ||
+                emesh_.tri_solid[t] != s)
+                continue;
+            glm::vec2 a, b;
+            if (world_px(vert_pos(e.v0), &a) && world_px(vert_pos(e.v1), &b)) {
+                bool hidden = e.v0 < vert_occluded_.size() && e.v1 < vert_occluded_.size() &&
+                              vert_occluded_[e.v0] && vert_occluded_[e.v1];
+                dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), hidden ? dim : col, 2.0f);
+            }
+        }
+    };
     if (sel_kind_ == EditMode::Object)
-        for (uint32_t s : sel_) solid_faces(s, sel_fill);
+        for (uint32_t s : sel_) solid_outline(s, sel_line);
     else if (sel_kind_ == EditMode::Face)
         for (uint32_t f : sel_) fill_face(f, sel_fill);
     else if (sel_kind_ == EditMode::Edge)
