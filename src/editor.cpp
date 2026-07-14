@@ -518,8 +518,77 @@ void App::update_editor(int fb_w, int fb_h) {
         if (!numbuf_.empty()) hint_ += "  > " + numbuf_;
     } else {
         cur_snap_ = SnapHit{};
-        if (!orbiting_ && !panning_ && !ui_.wants_mouse()) hover_ = pick(edit_mode_);
-        else hover_ = -1;
+        if (!orbiting_ && !panning_ && !ui_.wants_mouse() && !marquee_)
+            hover_ = pick(edit_mode_);
+        else
+            hover_ = -1;
+
+        // Marquee tracking: a held LMB that travels arms the rectangle.
+        if (lmb_down_) {
+            double mx = 0, my = 0;
+            glfwGetCursorPos(window_, &mx, &my);
+            marquee_b_ = glm::vec2((float)mx, (float)my);
+            if (!marquee_ && glm::length(marquee_b_ - marquee_a_) > 5.0f) marquee_ = true;
+        }
+    }
+
+    if (marquee_finalize_) {
+        marquee_finalize_ = false;
+        marquee_ = false;
+        // Left-to-right drag = WINDOW (element fully inside); right-to-left =
+        // CROSSING (any part touches). Rhino semantics.
+        const bool crossing = marquee_b_.x < marquee_a_.x;
+        glm::vec2 lo = glm::min(marquee_a_, marquee_b_);
+        glm::vec2 hi = glm::max(marquee_a_, marquee_b_);
+
+        std::vector<uint8_t> inside(emesh_.pos.size(), 0);
+        for (size_t v = 0; v < emesh_.pos.size(); ++v) {
+            glm::vec2 px;
+            if (project_px(last_vp_, last_viewport_, emesh_.pos[v], &px))
+                inside[v] = px.x >= lo.x && px.x <= hi.x && px.y >= lo.y && px.y <= hi.y;
+        }
+        auto verts_pass = [&](const std::vector<uint32_t>& vs) {
+            if (vs.empty()) return false;
+            if (crossing) {
+                for (uint32_t v : vs)
+                    if (inside[v]) return true;
+                return false;
+            }
+            for (uint32_t v : vs)
+                if (!inside[v]) return false;
+            return true;
+        };
+
+        std::vector<uint32_t> hits;
+        switch (edit_mode_) {
+            case EditMode::Object:
+                for (uint32_t s = 0; s < emesh_.solid_count; ++s)
+                    if (verts_pass(emesh_.solid_verts(s))) hits.push_back(s);
+                break;
+            case EditMode::Face:
+                for (uint32_t f = 0; f < (uint32_t)emesh_.faces.size(); ++f)
+                    if (!emesh_.faces[f].tris.empty() && verts_pass(emesh_.face_verts(f)))
+                        hits.push_back(f);
+                break;
+            case EditMode::Edge:
+                for (uint32_t ei = 0; ei < (uint32_t)emesh_.edges.size(); ++ei) {
+                    const EditMesh::Edge& ed = emesh_.edges[ei];
+                    if (!ed.feature) continue;
+                    bool a_in = inside[ed.v0], b_in = inside[ed.v1];
+                    if (crossing ? (a_in || b_in) : (a_in && b_in)) hits.push_back(ei);
+                }
+                break;
+            case EditMode::Point:
+                for (uint32_t v : feature_verts_)
+                    if (inside[v]) hits.push_back(v);
+                break;
+        }
+
+        if (sel_kind_ != edit_mode_) sel_.clear();
+        sel_kind_ = edit_mode_;
+        if (!click_shift_) sel_.clear();
+        for (uint32_t id : hits)
+            if (std::find(sel_.begin(), sel_.end(), id) == sel_.end()) sel_.push_back(id);
     }
 
     if (click_pending_) {
@@ -643,6 +712,35 @@ void App::draw_editor_overlay() {
             glm::vec2 px;
             if (world_px(vert_pos(v), &px))
                 dl->AddRectFilled(ImVec2(px.x - 2, px.y - 2), ImVec2(px.x + 2, px.y + 2), c);
+        }
+    }
+
+    // --- marquee rectangle --------------------------------------------------------
+    if (marquee_) {
+        const bool crossing = marquee_b_.x < marquee_a_.x;
+        ImVec2 lo(std::min(marquee_a_.x, marquee_b_.x), std::min(marquee_a_.y, marquee_b_.y));
+        ImVec2 hi(std::max(marquee_a_.x, marquee_b_.x), std::max(marquee_a_.y, marquee_b_.y));
+        ImU32 fill = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(lin(INK).x, lin(INK).y, lin(INK).z, crossing ? 0.04f : 0.07f));
+        dl->AddRectFilled(lo, hi, fill);
+        ImU32 line = u32(crossing ? GREEN : INK);
+        if (!crossing) {
+            dl->AddRect(lo, hi, line, 0.0f, 0, 1.0f);
+        } else {
+            auto dash = [&](ImVec2 a, ImVec2 b) {
+                float len = std::hypot(b.x - a.x, b.y - a.y);
+                if (len < 1.0f) return;
+                float ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+                for (float s0 = 0; s0 < len; s0 += 8.0f) {
+                    float s1 = std::min(s0 + 4.0f, len);
+                    dl->AddLine(ImVec2(a.x + ux * s0, a.y + uy * s0),
+                                ImVec2(a.x + ux * s1, a.y + uy * s1), line, 1.0f);
+                }
+            };
+            dash(lo, ImVec2(hi.x, lo.y));
+            dash(ImVec2(hi.x, lo.y), hi);
+            dash(hi, ImVec2(lo.x, hi.y));
+            dash(ImVec2(lo.x, hi.y), lo);
         }
     }
 

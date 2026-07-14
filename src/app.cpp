@@ -62,6 +62,8 @@ void App::init_window() {
         std::exit(1);
     }
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    glfwWindowHint(GLFW_DECORATED, GLFW_FALSE); // seamless: no WM chrome
+    glfwWindowHint(GLFW_MAXIMIZED, GLFW_TRUE);
     window_ = glfwCreateWindow(width_, height_, "6photon", nullptr, nullptr);
     if (!window_) {
         std::fprintf(stderr, "[6photon] window creation failed\n");
@@ -198,9 +200,9 @@ void App::update_camera_nav(int fb_w, int fb_h) {
 
 void App::main_loop() {
     using namespace theme;
-    // HDR clear = the canvas color, linearized (tonemap re-encodes to sRGB).
-    const float bg[4] = {srgb_to_linear(BG_CANVAS.r), srgb_to_linear(BG_CANVAS.g),
-                         srgb_to_linear(BG_CANVAS.b), 1.0f};
+    // HDR clear -> ~#0d0d0d after ACES ("5% black", never pure black).
+    const float bg[4] = {BG_VIEWPORT_LINEAR, BG_VIEWPORT_LINEAR,
+                         BG_VIEWPORT_LINEAR * 1.06f, 1.0f};
     const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
     double prev_t = glfwGetTime();
@@ -235,18 +237,64 @@ void App::main_loop() {
         if (!ctx_.begin_frame(frame)) continue;
 
         ui_.begin_frame();
-        ui_.env_panel(hdri_, &show_env_panel_, &env_rot_deg_, &env_gain_);
-        HudState hud;
-        hud.file_name = file_name_;
-        hud.tri_count = mesh_.triangle_count();
-        hud.edit_mode = edit_mode_;
-        hud.display = display_;
-        hud.snap_on = snap_on_;
-        hud.fps = fps_ema_;
-        hud.ortho = camera_.ortho();
-        hud.command_hint = hint_.c_str();
-        if (const HdriEntry* he = hdri_.active_entry()) hud.env_name = he->name;
-        ui_.hud(hud);
+
+        // Sidebar: all of the GUI (modes, display, snap, object tree, env).
+        {
+            EditMode mode_before = edit_mode_;
+            SidebarState sb;
+            sb.file_name = file_name_;
+            sb.tri_count = mesh_.triangle_count();
+            sb.fps = fps_ema_;
+            for (uint32_t si = 0; si < emesh_.solid_count; ++si) {
+                uint32_t tris = 0;
+                for (const auto& f : emesh_.faces)
+                    if (f.solid == si) tris += (uint32_t)f.tris.size();
+                char lbl[32];
+                std::snprintf(lbl, sizeof(lbl), "OBJECT %u", si + 1);
+                sb.solids.emplace_back(lbl, tris);
+            }
+            if (sel_kind_ == EditMode::Object) sb.selected_solids = &sel_;
+            sb.edit_mode = &edit_mode_;
+            sb.display = &display_;
+            sb.snap_on = &snap_on_;
+            sb.hdri = &hdri_;
+            sb.env_rot_deg = &env_rot_deg_;
+            sb.env_gain = &env_gain_;
+            ui_.sidebar(sb, show_ui_);
+            if (edit_mode_ != mode_before && cmd_ == Cmd::None) {
+                sel_.clear();
+                hover_ = -1;
+            }
+            if (sb.clicked_solid >= 0 && cmd_ == Cmd::None) {
+                edit_mode_ = EditMode::Object;
+                if (sel_kind_ != EditMode::Object) sel_.clear();
+                sel_kind_ = EditMode::Object;
+                uint32_t id = (uint32_t)sb.clicked_solid;
+                auto it = std::find(sel_.begin(), sel_.end(), id);
+                if (sb.clicked_shift) {
+                    if (it != sel_.end()) sel_.erase(it);
+                    else sel_.push_back(id);
+                } else {
+                    sel_.assign(1, id);
+                }
+            }
+        }
+
+        // Footer: auto-hide command strip — appears when the cursor visits the
+        // bottom edge or whenever a command wants to talk to you.
+        {
+            double cmx = 0, cmy = 0;
+            glfwGetCursorPos(window_, &cmx, &cmy);
+            bool near_bottom = cmy > (double)last_viewport_.y - 48.0;
+            bool vis = show_ui_ && (near_bottom || cmd_ != Cmd::None || !hint_.empty());
+            HudState hud;
+            hud.display = display_;
+            hud.snap_on = snap_on_;
+            hud.fps = fps_ema_;
+            hud.ortho = camera_.ortho();
+            hud.command_hint = hint_.c_str();
+            ui_.footer(hud, vis);
+        }
         draw_editor_overlay();
 
         // Orientation cube (top-right): faces snap to ortho views, RMB on the
@@ -487,8 +535,8 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
         case GLFW_KEY_O:
             app->camera_.set_ortho(!app->camera_.ortho());
             break;
-        case GLFW_KEY_E:
-            app->show_env_panel_ = !app->show_env_panel_;
+        case GLFW_KEY_H:
+            app->show_ui_ = !app->show_ui_;
             break;
         case GLFW_KEY_F12:
             app->screenshot_pending_ = true;
@@ -561,9 +609,28 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
 
     const bool shift = (mods & GLFW_MOD_SHIFT) != 0;
 
-    if (button == GLFW_MOUSE_BUTTON_LEFT && down) {
-        app->click_pending_ = true;
-        app->click_shift_ = shift;
+    if (button == GLFW_MOUSE_BUTTON_LEFT) {
+        if (down) {
+            if (app->cmd_ != Cmd::None) {
+                app->click_pending_ = true; // commands advance on press
+                app->click_shift_ = shift;
+            } else {
+                double mx = 0, my = 0;
+                glfwGetCursorPos(w, &mx, &my);
+                app->lmb_down_ = true;
+                app->marquee_ = false;
+                app->marquee_a_ = app->marquee_b_ = glm::vec2((float)mx, (float)my);
+            }
+        } else {
+            if (app->marquee_) {
+                app->marquee_finalize_ = true; // classified next update_editor
+                app->click_shift_ = shift;
+            } else if (app->lmb_down_) {
+                app->click_pending_ = true; // plain click = single pick
+                app->click_shift_ = shift;
+            }
+            app->lmb_down_ = false;
+        }
     }
 
     // RMB / MMB: orbit; +Shift: pan. LMB stays free for selection & commands.

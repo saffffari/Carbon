@@ -55,10 +55,11 @@ and MIME defaults so STEP/STL files open in 6photon from your file manager.
 | `P` | PushPull the hovered or selected face |
 | type digits + `Enter` | exact distance / degrees / factor mid-command |
 | `Shift` (during drag) | detents (90° rings, 0.05 scale, 0.1 pushpull) |
+| LMB drag (empty space) | marquee: left-to-right = window select, right-to-left = crossing |
 | `Esc` | cancel command / clear selection · `Del` delete |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | undo / redo |
 | `Ctrl+S` / `Ctrl+Shift+S` | export `<stem>-edit.stl` / `.ply` |
-| `E` | HDRI picker (thumbnails + rotate/gain) |
+| `H` | hide/show all chrome (sidebar + footer) |
 | `F12` | screenshot to `progress/` |
 
 Snapping is **always on**: END > MID > CEN > on-edge > on-face > plane,

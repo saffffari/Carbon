@@ -18,7 +18,10 @@ constexpr C rgb(int r, int g, int b, float a = 1.0f) {
     return {r / 255.0f, g / 255.0f, b / 255.0f, a};
 }
 
-inline constexpr C BG_CANVAS  = rgb(0x0b, 0x0b, 0x0e); // viewport void
+inline constexpr C BG_CANVAS  = rgb(0x0b, 0x0b, 0x0e); // UI void (strips, wells)
+// Viewport clear in LINEAR HDR, chosen so the ACES tonemap lands ~#0d0d0d on
+// screen ("5% black", the iconer house tone) instead of crushing to pure black.
+inline constexpr float BG_VIEWPORT_LINEAR = 0.019f;
 inline constexpr C BG_WELL    = rgb(0x16, 0x16, 0x1d); // UI wells / panels
 inline constexpr C BG_RAISED  = rgb(0x2f, 0x2f, 0x36); // grid, hairlines, inactive strokes
 inline constexpr C BG_HOVER   = rgb(0x48, 0x48, 0x50); // raised / hover

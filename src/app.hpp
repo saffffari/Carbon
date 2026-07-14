@@ -121,6 +121,12 @@ private:
 
     bool click_pending_ = false;
     bool click_shift_ = false;
+    // Rhino-style marquee: LMB drag on empty space. Left-to-right = window
+    // (fully inside), right-to-left = crossing (touching). In window coords.
+    bool lmb_down_ = false;
+    bool marquee_ = false;
+    bool marquee_finalize_ = false;
+    glm::vec2 marquee_a_{0.0f}, marquee_b_{0.0f};
     glm::mat4 last_vp_{1.0f};
     glm::vec2 last_viewport_{1.0f, 1.0f};
 
@@ -137,7 +143,7 @@ private:
     EditMode edit_mode_ = EditMode::Object;
     bool snap_on_ = true; // snapping is ON by default — the whole point
     GradeParams grade_;
-    bool show_env_panel_ = false;
+    bool show_ui_ = true; // H hides all chrome (pure viewer)
     float env_rot_deg_ = 0.0f;
     float env_gain_ = 1.0f;
 

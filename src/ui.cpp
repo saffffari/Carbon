@@ -8,6 +8,7 @@
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_vulkan.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -213,47 +214,15 @@ float tracked_width(const char* txt, float extra = 1.5f) {
 
 } // namespace
 
-void Ui::hud(const HudState& s) {
+void Ui::footer(const HudState& s, bool visible) {
     using namespace theme;
+    if (!visible) return;
     ImGuiIO& io = ImGui::GetIO();
     const float W = io.DisplaySize.x;
     const float H = io.DisplaySize.y;
-    const float top_h = 30.0f;
     const float bot_h = 28.0f;
 
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
-
-    // ---- top strip: identity + file, right: the four edit modes ------------
-    dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, top_h), u32(BG_WELL));
-    dl->AddLine(ImVec2(0, top_h), ImVec2(W, top_h), u32(BG_RAISED), 1.0f);
-
-    float ty = (top_h - ImGui::GetFontSize()) * 0.5f;
-    tracked_text(dl, ImVec2(12, ty), u32(INK), "6PHOTON");
-    if (!s.file_name.empty()) {
-        float x = 12 + tracked_width("6PHOTON") + 18;
-        tracked_text(dl, ImVec2(x, ty), u32(MUTE), s.file_name.c_str());
-    }
-
-    // Edit modes, right-aligned: OBJ / PNT / EDG / FACE, each in its encoder
-    // color when active, gray when not (DESIGN.md four-color rule).
-    struct ModeChip { const char* label; C col; };
-    const ModeChip chips[4] = {
-        {"OBJ", INK}, {"PNT", BLUE}, {"EDG", GREEN}, {"FACE", ORANGE}};
-    float x = W - 12;
-    for (int i = 3; i >= 0; --i) {
-        float w = tracked_width(chips[i].label) + 12; // dot + gap
-        x -= w;
-        bool active = (int)s.edit_mode == i;
-        C col = active ? chips[i].col : MUTE;
-        float cy = top_h * 0.5f;
-        dl->AddCircleFilled(ImVec2(x, cy), 2.5f, u32(col));
-        tracked_text(dl, ImVec2(x + 8, ty), u32(col), chips[i].label);
-        if (active)
-            dl->AddLine(ImVec2(x - 3, top_h - 3), ImVec2(x + w - 9, top_h - 3), u32(col), 2.0f);
-        x -= 16;
-    }
-
-    // ---- bottom strip: command line (left), status readout (right) ---------
     float by = H - bot_h;
     dl->AddRectFilled(ImVec2(0, by), ImVec2(W, H), u32(BG_WELL));
     dl->AddLine(ImVec2(0, by), ImVec2(W, by), u32(BG_RAISED), 1.0f);
@@ -263,7 +232,6 @@ void Ui::hud(const HudState& s) {
     if (s.command_hint && s.command_hint[0])
         tracked_text(dl, ImVec2(26, bty), u32(ORANGE), s.command_hint);
 
-    // Right side, right-to-left: FPS, TRIS, SNAP, VIEW MODE.
     char buf[64];
     float rx = W - 12;
     auto right_chunk = [&](const char* txt, C col) {
@@ -273,46 +241,154 @@ void Ui::hud(const HudState& s) {
     };
     std::snprintf(buf, sizeof(buf), "%.0FFPS", s.fps);
     right_chunk(buf, MUTE);
-    if (s.tri_count > 0) {
-        if (s.tri_count >= 1000000)
-            std::snprintf(buf, sizeof(buf), "%.1FM TRI", s.tri_count / 1e6);
-        else if (s.tri_count >= 1000)
-            std::snprintf(buf, sizeof(buf), "%.1FK TRI", s.tri_count / 1e3);
-        else
-            std::snprintf(buf, sizeof(buf), "%zu TRI", s.tri_count);
-        right_chunk(buf, MUTE);
-    }
-    if (!s.env_name.empty()) right_chunk(s.env_name.c_str(), MUTE);
     right_chunk(s.snap_on ? "SNAP ON" : "SNAP OFF", s.snap_on ? GREEN : MUTE);
     if (s.ortho) right_chunk("ORTHO", MUTE);
     right_chunk(display_mode_name(s.display), INK);
 }
 
-void Ui::env_panel(HdriLibrary& lib, bool* open, float* rot_deg, float* gain) {
+void Ui::sidebar(SidebarState& s, bool visible) {
     using namespace theme;
-    if (!*open) return;
+    if (!visible) {
+        sidebar_w_ = 0.0f;
+        return;
+    }
     ImGuiIO& io = ImGui::GetIO();
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 176, 42), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(164, 0), ImGuiCond_Always);
-    if (ImGui::Begin("ENVIRONMENT", open,
-                     ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
-        for (int i = 0; i < (int)lib.entries().size(); ++i) {
-            const HdriEntry& e = lib.entries()[i];
-            bool active = (i == lib.active());
+    const float W = 248.0f;
+    sidebar_w_ = W;
+    ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(W, io.DisplaySize.y), ImGuiCond_Always);
+    ImGui::Begin("##sidebar", nullptr,
+                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+                     ImGuiWindowFlags_NoBringToFrontOnFocus);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    // Identity block.
+    {
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        tracked_text(dl, p, u32(INK), "6PHOTON");
+        ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() + 2));
+        if (!s.file_name.empty()) {
+            p = ImGui::GetCursorScreenPos();
+            tracked_text(dl, p, u32(MUTE), s.file_name.c_str());
+            ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() + 4));
+        }
+        ImGui::Separator();
+    }
+
+    // Edit modes — the four-color rule: each mode owns its encoder color.
+    {
+        ImGui::TextDisabled("MODE");
+        struct MC { const char* l; C col; };
+        const MC mc[4] = {{"OBJ", INK}, {"PNT", BLUE}, {"EDG", GREEN}, {"FACE", ORANGE}};
+        float bw = (ImGui::GetContentRegionAvail().x - 3 * 4.0f) / 4.0f;
+        for (int i = 0; i < 4; ++i) {
+            if (i) ImGui::SameLine(0, 4.0f);
+            bool active = ((int)*s.edit_mode == i);
+            ImGui::PushStyleColor(ImGuiCol_Text, active ? lin(mc[i].col) : lin(MUTE));
+            ImGui::PushStyleColor(ImGuiCol_Button, active ? lin(BG_HOVER) : lin(BG_RAISED));
+            if (ImGui::Button(mc[i].l, ImVec2(bw, 0))) *s.edit_mode = (EditMode)i;
+            ImGui::PopStyleColor(2);
+        }
+    }
+    ImGui::Dummy(ImVec2(0, 4));
+
+    // Display modes.
+    {
+        ImGui::TextDisabled("DISPLAY");
+        const char* dm[4] = {"WIRE", "GHOST", "SHADE", "RENDER"};
+        float bw = (ImGui::GetContentRegionAvail().x - 4.0f) / 2.0f;
+        for (int i = 0; i < 4; ++i) {
+            if (i % 2) ImGui::SameLine(0, 4.0f);
+            bool active = ((int)*s.display == i);
+            ImGui::PushStyleColor(ImGuiCol_Text, active ? lin(INK) : lin(MUTE));
+            ImGui::PushStyleColor(ImGuiCol_Button, active ? lin(BG_HOVER) : lin(BG_RAISED));
+            if (ImGui::Button(dm[i], ImVec2(bw, 0))) *s.display = (DisplayMode)i;
+            ImGui::PopStyleColor(2);
+        }
+    }
+    ImGui::Dummy(ImVec2(0, 4));
+
+    // Snap toggle.
+    {
+        bool on = *s.snap_on;
+        ImGui::PushStyleColor(ImGuiCol_Text, on ? lin(GREEN) : lin(MUTE));
+        ImGui::PushStyleColor(ImGuiCol_Button, lin(BG_RAISED));
+        if (ImGui::Button(on ? "SNAP ON" : "SNAP OFF", ImVec2(-1, 0))) *s.snap_on = !on;
+        ImGui::PopStyleColor(2);
+    }
+    ImGui::Dummy(ImVec2(0, 6));
+    ImGui::Separator();
+
+    // Object tree.
+    ImGui::TextDisabled("OBJECTS");
+    {
+        float reserve = 318.0f; // environment section + stats below
+        float h = std::max(80.0f, ImGui::GetContentRegionAvail().y - reserve);
+        ImGui::BeginChild("##objtree", ImVec2(0, h), ImGuiChildFlags_None);
+        for (int i = 0; i < (int)s.solids.size(); ++i) {
+            bool selected = false;
+            if (s.selected_solids)
+                for (uint32_t id : *s.selected_solids)
+                    if ((int)id == i) selected = true;
             ImGui::PushID(i);
+            ImGui::PushStyleColor(ImGuiCol_Text, selected ? lin(ORANGE) : lin(INK));
+            if (ImGui::Selectable(s.solids[i].first.c_str(), selected,
+                                  ImGuiSelectableFlags_AllowDoubleClick)) {
+                s.clicked_solid = i;
+                s.clicked_shift = io.KeyShift;
+            }
+            ImGui::PopStyleColor();
+            // Right-aligned tri count.
+            char buf[32];
+            std::snprintf(buf, sizeof(buf), "%u", s.solids[i].second);
+            ImVec2 ts = ImGui::CalcTextSize(buf);
+            ImGui::SameLine(ImGui::GetContentRegionMax().x - ts.x - 4);
+            ImGui::TextDisabled("%s", buf);
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+    }
+    ImGui::Separator();
+
+    // Environment (easyhdri picker): two-up thumbnail grid + scroll, so any
+    // number of HDRIs stays inside its fixed slice of the sidebar.
+    if (s.hdri) {
+        ImGui::TextDisabled("ENVIRONMENT");
+        float tw = (ImGui::GetContentRegionAvail().x - 12.0f) * 0.5f;
+        ImGui::BeginChild("##envgrid", ImVec2(0, 156.0f), ImGuiChildFlags_None);
+        for (int i = 0; i < (int)s.hdri->entries().size(); ++i) {
+            const HdriEntry& e = s.hdri->entries()[i];
+            bool active = (i == s.hdri->active());
+            if (i % 2) ImGui::SameLine(0, 4.0f);
+            ImGui::PushID(1000 + i);
             if (active) ImGui::PushStyleColor(ImGuiCol_Border, lin(ORANGE));
-            if (ImGui::ImageButton("thumb", (ImTextureID)e.thumb_id, ImVec2(128, 64)))
-                lib.set_active(i);
+            if (ImGui::ImageButton("thumb", (ImTextureID)e.thumb_id, ImVec2(tw, tw * 0.5f)))
+                s.hdri->set_active(i);
             if (active) ImGui::PopStyleColor();
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", e.name.c_str());
             ImGui::PopID();
         }
+        ImGui::EndChild();
         ImGui::PushItemWidth(-1);
-        ImGui::TextUnformatted("ROTATE");
-        ImGui::SliderFloat("##rot", rot_deg, 0.0f, 360.0f, "%.0f");
-        ImGui::TextUnformatted("GAIN");
-        ImGui::SliderFloat("##gain", gain, 0.0f, 3.0f, "%.2f");
+        ImGui::TextDisabled("ROTATE");
+        ImGui::SliderFloat("##rot", s.env_rot_deg, 0.0f, 360.0f, "%.0f");
+        ImGui::TextDisabled("GAIN");
+        ImGui::SliderFloat("##gain", s.env_gain, 0.0f, 3.0f, "%.2f");
         ImGui::PopItemWidth();
+    }
+
+    // Stats, pinned to the bottom.
+    {
+        float y = io.DisplaySize.y - ImGui::GetFontSize() - 10.0f;
+        char buf[64];
+        if (s.tri_count >= 1000000)
+            std::snprintf(buf, sizeof(buf), "%.1FM TRI   %.0FFPS", s.tri_count / 1e6, s.fps);
+        else if (s.tri_count >= 1000)
+            std::snprintf(buf, sizeof(buf), "%.1FK TRI   %.0FFPS", s.tri_count / 1e3, s.fps);
+        else
+            std::snprintf(buf, sizeof(buf), "%zu TRI   %.0FFPS", s.tri_count, s.fps);
+        tracked_text(dl, ImVec2(10, y), u32(MUTE), buf);
     }
     ImGui::End();
 }

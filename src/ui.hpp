@@ -25,9 +25,7 @@ inline const char* display_mode_name(DisplayMode m) {
     return "?";
 }
 
-// Everything the HUD needs to draw one frame. The app fills this immediately
-// before Ui::hud(). Read-only telemetry — the HUD never mutates app state
-// directly; interactions come back through the returned HudAction.
+// Footer telemetry (auto-hide command strip along the bottom edge).
 struct HudState {
     std::string file_name;      // stem of the open file ("" = nothing loaded)
     size_t tri_count = 0;
@@ -41,9 +39,29 @@ struct HudState {
     std::string env_name; // active HDRI stem ("" = none)
 };
 
+// Everything the sidebar shows/edits in one frame. Pointer fields are
+// live-edited app state; `clicked_solid` reports an object-tree click.
+struct SidebarState {
+    std::string file_name;
+    size_t tri_count = 0;
+    float fps = 0.0f;
+    std::vector<std::pair<std::string, uint32_t>> solids; // label, tri count
+    const std::vector<uint32_t>* selected_solids = nullptr;
+
+    EditMode* edit_mode = nullptr;
+    DisplayMode* display = nullptr;
+    bool* snap_on = nullptr;
+    class HdriLibrary* hdri = nullptr;
+    float* env_rot_deg = nullptr;
+    float* env_gain = nullptr;
+
+    int clicked_solid = -1;
+    bool clicked_shift = false;
+};
+
 // Dear ImGui shell: owns ImGui init/shutdown + descriptor pool, applies the
-// OP-1 theme (theme.hpp), and draws the two HUD strips (top: identity + edit
-// modes; bottom: command line + status readout).
+// OP-1 theme (theme.hpp), and draws the chrome: the left sidebar (identity,
+// modes, object tree, environment) and the auto-hide footer command strip.
 class Ui {
 public:
     void init(VkContext& ctx, GLFWwindow* window);
@@ -52,12 +70,12 @@ public:
     void begin_frame();
     void end_frame(VkCommandBuffer cmd); // ImGui::Render + draw-data submit
 
-    // Draw the HUD strips. Call between begin_frame and end_frame.
-    void hud(const HudState& s);
+    // Left sidebar: all of the GUI. Call between begin_frame and end_frame.
+    void sidebar(SidebarState& s, bool visible);
+    float sidebar_width() const { return sidebar_w_; }
 
-    // easyhdri-style environment picker (thumbnail grid + rotate/gain).
-    // Draw between begin_frame/end_frame while *open.
-    void env_panel(class HdriLibrary& lib, bool* open, float* rot_deg, float* gain);
+    // Auto-hide footer (command line + status). Draw only while visible.
+    void footer(const HudState& s, bool visible);
 
     // The space-invader orientation cube (top-right). az/el describe the live
     // camera pose; returns a clicked ViewPreset 0..5, -2 for iso reset (RMB),
@@ -79,6 +97,7 @@ private:
     ImFont* font_mono_ = nullptr;
     ImFont* font_big_ = nullptr;
     float dpi_ = 1.0f;
+    float sidebar_w_ = 0.0f; // 0 while hidden
     bool inited_ = false;
 };
 
