@@ -9,6 +9,7 @@ layout(location = 0) out vec4 frag_color;
 layout(set = 0, binding = 0) uniform Env {
     vec4 sh[9];         // irradiance SH of the active HDRI (cosine-convolved)
     vec4 params;        // x = IBL on, y = intensity, z = rotation about +Z (rad), w = scene radius
+    vec4 knobs;         // x = HDRI saturation, y = ambient white fill
     vec4 mat_albedo[8]; // preset albedo, LINEAR rgb (materials.hpp)
     vec4 mat_mr[8];     // x = metallic, y = roughness, z = imperfection strength
 } env;
@@ -39,6 +40,12 @@ vec3 sh_irradiance(vec3 n) {
              + env.sh[7].rgb * (1.092548 * n.x * n.z)
              + env.sh[8].rgb * (0.546274 * (n.x * n.x - n.y * n.y));
     return max(irr, vec3(0.0));
+}
+
+// Saturation grade for HDRI-sourced light (luma-preserving).
+vec3 grade(vec3 c) {
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    return max(mix(vec3(l), c, env.knobs.x), vec3(0.0));
 }
 
 void main() {
@@ -109,12 +116,12 @@ void main() {
         vec3 n = vec3(ca * N.x + sa * N.y, -sa * N.x + ca * N.y, N.z);
         vec3 R = reflect(-V, N);
         vec3 r = vec3(ca * R.x + sa * R.y, -sa * R.x + ca * R.y, R.z);
-        vec3 diff = albedo * (1.0 - metal) * (sh_irradiance(n) / PI) * env.params.y;
+        vec3 diff = albedo * (1.0 - metal) * grade(sh_irradiance(n) / PI) * env.params.y;
         // Linear variance boost around the scalar DC: smooth (no ridge
         // sharpening), and metals get real darks + brights instead of the
         // uniformly-lit clay look the raw SH blur produces.
         float dc = max(dot(env.sh[0].rgb, vec3(0.2126, 0.7152, 0.0722)) * 0.282095 / PI, 1e-4);
-        vec3 se = max(vec3(dc) + (sh_irradiance(r) / PI - dc) * (1.0 + 2.2 * metal), vec3(0.0));
+        vec3 se = max(vec3(dc) + (grade(sh_irradiance(r) / PI) - dc) * (1.0 + 2.2 * metal), vec3(0.0));
         vec3 spec = F * se * env.params.y * (1.0 - rough * 0.8) * (1.0 - 0.15 * metal);
         // A modest key light keeps face separation crisp on top of the soft IBL.
         vec3 key = albedo * (1.0 - metal) * ndl * 0.25 * intensity + key_spec;
@@ -127,6 +134,10 @@ void main() {
         lit = albedo * (1.0 - metal * 0.7) * (ambient + wrap * intensity * 0.85) +
               fill * mix(vec3(1.0), F, metal) + key_spec;
     }
+    // AMBIENT knob: flat white dome fill — lifts shadow floors without
+    // touching the highlights, so harsh HDRIs soften instead of dimming.
+    lit += albedo * (1.0 - metal * 0.6) * env.knobs.y;
+
     float alpha = (pc.params.w > 0.0) ? pc.params.w : 1.0;
     if (alpha < 1.0) {
         // Ghosted: fresnel rim so silhouettes glow — the x-ray read.

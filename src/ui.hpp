@@ -60,6 +60,8 @@ struct SidebarState {
     class HdriLibrary* hdri = nullptr;
     float* env_rot_deg = nullptr;
     float* env_gain = nullptr;
+    float* env_sat = nullptr;
+    float* env_ambient = nullptr;
 
     int clicked_solid = -1;
     int toggled_visible = -1; // solid whose eye was clicked

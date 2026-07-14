@@ -444,7 +444,7 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
 
     // Object tree (toggleable panel).
     if (ImGui::CollapsingHeader("OBJECTS", ImGuiTreeNodeFlags_DefaultOpen)) {
-        float reserve = 460.0f; // material + environment sections + stats below
+        float reserve = 565.0f; // material + environment (2 knob rows) + stats below
         float h = std::max(80.0f, ImGui::GetContentRegionAvail().y - reserve);
         ImGui::BeginChild("##objtree", ImVec2(0, h), ImGuiChildFlags_None);
         for (int i = 0; i < (int)s.solids.size(); ++i) {
@@ -556,6 +556,11 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
         knob("ROTATE", s.env_rot_deg, 0.0f, 360.0f, BLUE, "%.0f", true);
         ImGui::SameLine(0, 36.0f);
         knob("GAIN", s.env_gain, 0.0f, 3.0f, GREEN, "%.2f", false);
+        ImGui::Dummy(ImVec2(0, 6));
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + kx * 0.5f - 46.0f - 18.0f);
+        knob("SAT", s.env_sat, 0.0f, 2.0f, RED, "%.2f", false);
+        ImGui::SameLine(0, 36.0f);
+        knob("AMBIENT", s.env_ambient, 0.0f, 0.35f, INK, "%.2f", false);
     }
 
     // Stats, pinned to the bottom: display · snap · ortho · tris · fps.

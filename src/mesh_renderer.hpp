@@ -24,6 +24,7 @@ struct MeshPush {
 struct EnvUbo {
     glm::vec4 sh[9];
     glm::vec4 params;
+    glm::vec4 knobs; // x = HDRI saturation, y = ambient white fill
     glm::vec4 mat_albedo[8];
     glm::vec4 mat_mr[8];
 };

@@ -344,6 +344,8 @@ void App::main_loop() {
             sb.hdri = &hdri_;
             sb.env_rot_deg = &env_rot_deg_;
             sb.env_gain = &env_gain_;
+            sb.env_sat = &env_sat_;
+            sb.env_ambient = &env_ambient_;
             ui_.sidebar(sb, &show_ui_, &sidebar_w_px_);
             if (edit_mode_ != mode_before && cmd_ == Cmd::None) {
                 sel_.clear();
@@ -432,6 +434,7 @@ void App::main_loop() {
                 env.params = glm::vec4(1.0f, env_gain_, glm::radians(env_rot_deg_), 0.0f);
             }
             env.params.w = scene_radius_; // triplanar imperfection tile scale
+            env.knobs = glm::vec4(env_sat_, env_ambient_, 0.0f, 0.0f);
             for (int i = 0; i < kMaterialCount; ++i) {
                 env.mat_albedo[i] = glm::vec4(material_albedo_linear(i), 0.0f);
                 env.mat_mr[i] = glm::vec4(kMaterials[i].metallic, kMaterials[i].roughness,
@@ -472,12 +475,15 @@ void App::main_loop() {
             bool reset = accum_count_ == 0 || prev_geom_rev_ != geometry_rev_ ||
                          vp_delta > 1e-5f || prev_env_ != hdri_.active() ||
                          prev_env_gain_ != env_gain_ || prev_env_rot_ != env_rot_deg_ ||
+                         prev_env_sat_ != env_sat_ || prev_env_amb_ != env_ambient_ ||
                          prev_pt_w_ != (uint32_t)fbw || prev_pt_h_ != (uint32_t)fbh;
             prev_geom_rev_ = geometry_rev_;
             prev_pt_vp_ = vp;
             prev_env_ = hdri_.active();
             prev_env_gain_ = env_gain_;
             prev_env_rot_ = env_rot_deg_;
+            prev_env_sat_ = env_sat_;
+            prev_env_amb_ = env_ambient_;
             prev_pt_w_ = (uint32_t)fbw;
             prev_pt_h_ = (uint32_t)fbh;
             accum_count_ = reset ? 1 : accum_count_ + 1;
@@ -485,7 +491,7 @@ void App::main_loop() {
             RtPush rp{};
             rp.inv_viewproj = glm::inverse(vp);
             rp.cam_pos = glm::vec4(camera_.position(), 4.0f); // 4 spp per frame
-            rp.light_dir = glm::vec4(glm::radians(env_rot_deg_), 0.0f, 0.0f, 0.0f);
+            rp.light_dir = glm::vec4(glm::radians(env_rot_deg_), env_sat_, env_ambient_, 0.0f);
             rp.params = glm::vec4((float)(frame_no_ % 100000), he ? env_gain_ : 0.0f,
                                   1.0f, scene_radius_); // env background ON in render mode
             rt_.render(ctx_, frame, rp, he ? he->view : VK_NULL_HANDLE, hdri_.sampler(),
@@ -626,6 +632,8 @@ void App::load_settings() {
         else if (k == "show_gumball") show_gumball_ = v > 0.5f;
         else if (k == "env_rot") env_rot_deg_ = v;
         else if (k == "env_gain") env_gain_ = v;
+        else if (k == "env_sat") env_sat_ = v;
+        else if (k == "env_ambient") env_ambient_ = v;
     }
 }
 
@@ -637,7 +645,9 @@ void App::save_settings() {
       << "show_grid " << (show_grid_ ? 1 : 0) << "\n"
       << "show_gumball " << (show_gumball_ ? 1 : 0) << "\n"
       << "env_rot " << env_rot_deg_ << "\n"
-      << "env_gain " << env_gain_ << "\n";
+      << "env_gain " << env_gain_ << "\n"
+      << "env_sat " << env_sat_ << "\n"
+      << "env_ambient " << env_ambient_ << "\n";
 }
 
 void App::cleanup() {

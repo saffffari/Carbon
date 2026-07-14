@@ -190,6 +190,7 @@ private:
     glm::mat4 prev_pt_vp_{0.0f};
     int prev_env_ = -1;
     float prev_env_gain_ = -1.0f, prev_env_rot_ = -1.0f;
+    float prev_env_sat_ = -1.0f, prev_env_amb_ = -1.0f;
     uint32_t prev_pt_w_ = 0, prev_pt_h_ = 0;
 
     DisplayMode display_ = DisplayMode::Shaded;
@@ -199,6 +200,8 @@ private:
     bool show_ui_ = true; // H (or the chevron) collapses the sidebar to an edge tab
     float env_rot_deg_ = 0.0f;
     float env_gain_ = 1.0f;
+    float env_sat_ = 1.0f;     // HDRI saturation grade (1 = as shot)
+    float env_ambient_ = 0.0f; // white dome fill; lifts shadows
 
     std::string current_path_; // full path of the open file
     std::string file_name_;    // stem, for the HUD
