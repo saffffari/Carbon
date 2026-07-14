@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <istream>
 #include <limits>
@@ -154,6 +155,110 @@ Mesh load_obj(const std::string& path, std::string* err) {
     }
     finalize(mesh, !had_normals);
     return mesh;
+}
+
+// ----------------------------- STL -----------------------------------------
+
+// STL is a bare triangle soup (no shared vertices, no colors). We keep it as a
+// soup — three verts per facet with the FACET normal — so it flat-shades the
+// way CAD parts should. Topology for editing is rebuilt later by welding
+// (EditMesh), not here. Facet normals in files are often junk; we recompute
+// from the winding and only fall back to the stored normal on degenerate tris.
+constexpr glm::u8vec4 kStlColor{200, 200, 205, 255};
+
+void push_facet(Mesh& mesh, const glm::vec3 v[3], glm::vec3 file_normal) {
+    glm::vec3 n = glm::cross(v[1] - v[0], v[2] - v[0]);
+    float len = glm::length(n);
+    if (len > 1e-12f)
+        n /= len;
+    else if (glm::length(file_normal) > 1e-6f)
+        n = glm::normalize(file_normal);
+    else
+        return; // fully degenerate: skip
+    uint32_t base = (uint32_t)mesh.verts.size();
+    for (int k = 0; k < 3; ++k)
+        mesh.verts.push_back({v[k], n, kStlColor});
+    mesh.indices.push_back(base);
+    mesh.indices.push_back(base + 1);
+    mesh.indices.push_back(base + 2);
+}
+
+Mesh load_stl_ascii(const std::string& path, std::string* err) {
+    Mesh mesh;
+    std::ifstream fs(path);
+    if (!fs) {
+        if (err) *err = "cannot open file: " + path;
+        return mesh;
+    }
+    std::string tok;
+    glm::vec3 fn(0.0f), v[3];
+    int vi = 0;
+    while (fs >> tok) {
+        if (tok == "facet") {
+            fs >> tok; // "normal"
+            fs >> fn.x >> fn.y >> fn.z;
+            vi = 0;
+        } else if (tok == "vertex") {
+            glm::vec3 p(0.0f);
+            fs >> p.x >> p.y >> p.z;
+            if (vi < 3) v[vi] = p;
+            ++vi;
+        } else if (tok == "endfacet") {
+            if (vi == 3) push_facet(mesh, v, fn);
+            vi = 0;
+        }
+    }
+    if (mesh.empty()) {
+        if (err) *err = "no facets parsed from ASCII STL: " + path;
+        return mesh;
+    }
+    finalize(mesh, false);
+    return mesh;
+}
+
+Mesh load_stl(const std::string& path, std::string* err) {
+    std::ifstream fs(path, std::ios::binary | std::ios::ate);
+    if (!fs) {
+        if (err) *err = "cannot open file: " + path;
+        return {};
+    }
+    const uint64_t fsize = (uint64_t)fs.tellg();
+    fs.seekg(0);
+
+    // Binary iff the header's facet count is consistent with the file size —
+    // "solid" at byte 0 alone proves nothing (plenty of binary STLs start with it).
+    if (fsize >= 84) {
+        char header[80];
+        uint32_t count = 0;
+        fs.read(header, 80);
+        fs.read(reinterpret_cast<char*>(&count), 4);
+        if (fsize == 84ull + 50ull * count && count > 0) {
+            Mesh mesh;
+            mesh.verts.reserve((size_t)count * 3);
+            mesh.indices.reserve((size_t)count * 3);
+            std::vector<char> buf((size_t)count * 50);
+            fs.read(buf.data(), (std::streamsize)buf.size());
+            if (!fs) {
+                if (err) *err = "truncated binary STL: " + path;
+                return {};
+            }
+            for (uint32_t i = 0; i < count; ++i) {
+                const char* rec = buf.data() + (size_t)i * 50;
+                float f[12];
+                std::memcpy(f, rec, 48);
+                glm::vec3 fn{f[0], f[1], f[2]};
+                glm::vec3 v[3] = {{f[3], f[4], f[5]}, {f[6], f[7], f[8]}, {f[9], f[10], f[11]}};
+                push_facet(mesh, v, fn);
+            }
+            if (mesh.empty()) {
+                if (err) *err = "no valid facets in binary STL: " + path;
+                return mesh;
+            }
+            finalize(mesh, false);
+            return mesh;
+        }
+    }
+    return load_stl_ascii(path, err);
 }
 
 // ----------------------------- PLY -----------------------------------------
@@ -321,14 +426,19 @@ Mesh load_mesh_ply(std::istream& is, std::string* err) {
 
 Mesh load_mesh(const std::string& path, std::string* err) {
     std::string lower = to_lower(path);
-    if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".obj") == 0)
-        return load_obj(path, err);
+    auto has_ext = [&](const char* e) {
+        size_t n = std::strlen(e);
+        return lower.size() >= n && lower.compare(lower.size() - n, n, e) == 0;
+    };
+    if (has_ext(".obj")) return load_obj(path, err);
+    if (has_ext(".stl")) return load_stl(path, err);
     return load_ply_mesh(path, err);
 }
 
 bool file_is_mesh(const std::string& path) {
     std::string lower = to_lower(path);
     if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".obj") == 0) return true;
+    if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".stl") == 0) return true;
     if (!(lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".ply") == 0)) return false;
 
     // PLY: a mesh iff the header declares a "face" element. Read just the header.
