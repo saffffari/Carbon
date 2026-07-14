@@ -1,0 +1,23 @@
+#version 450
+
+layout(location = 0) in vec3 in_pos;
+layout(location = 1) in vec3 in_normal;
+layout(location = 2) in vec4 in_color; // R8G8B8A8_UNORM -> [0,1]
+
+layout(push_constant) uniform PC {
+    mat4 mvp;       // proj * view (model = identity)
+    vec4 light_dir; // xyz = world-space direction TO the light
+    vec4 params;    // x = ambient, y = light intensity, z = clip_y
+} pc;
+
+layout(location = 0) out vec3 v_normal; // world-space (model = identity)
+layout(location = 1) out vec3 v_color;
+layout(location = 2) out float v_clip;  // >0.5 => fragment discards (ceiling clip)
+
+void main() {
+    gl_Position = pc.mvp * vec4(in_pos, 1.0);
+    // Model is identity, so the world normal is the object normal (unit-ish).
+    v_normal = in_normal;
+    v_color = in_color.rgb;
+    v_clip = (in_pos.y > pc.params.z) ? 1.0 : 0.0; // ceiling clip (world Y)
+}

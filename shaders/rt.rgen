@@ -1,0 +1,40 @@
+#version 460
+#extension GL_EXT_ray_tracing : require
+
+// Primary-ray generation: one camera ray per pixel; writes returned radiance into
+// the HDR target. Full RT-pipeline path (no ray query).
+layout(binding = 0) uniform accelerationStructureEXT topLevelAS;
+layout(binding = 1, rgba16f) uniform image2D outImage;
+
+layout(push_constant) uniform PC {
+    mat4 inv_viewproj; // clip -> world
+    vec4 cam_pos;      // xyz = eye
+    vec4 light_dir;    // xyz = direction TO the light
+    vec4 params;       // x = ambient, y = light intensity, z = shadows on
+} pc;
+
+layout(location = 0) rayPayloadEXT vec3 radiance;
+
+void main() {
+    const vec2 pixel = vec2(gl_LaunchIDEXT.xy) + 0.5;
+    const vec2 uv = pixel / vec2(gl_LaunchSizeEXT.xy);
+    // +Y up at the top row so the written image matches the raster pipeline's
+    // flipped-Y viewport (tonemap / ImGui expect row 0 = top of screen).
+    vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - 2.0 * uv.y);
+
+    vec4 nearW = pc.inv_viewproj * vec4(ndc, 0.0, 1.0); // z=0 near (depth-zero-to-one)
+    vec4 farW  = pc.inv_viewproj * vec4(ndc, 1.0, 1.0); // z=1 far
+    nearW /= nearW.w;
+    farW  /= farW.w;
+
+    vec3 origin = pc.cam_pos.xyz;
+    vec3 dir = normalize(farW.xyz - nearW.xyz);
+
+    radiance = vec3(0.0);
+    traceRayEXT(topLevelAS, gl_RayFlagsOpaqueEXT, 0xFFu,
+                0u, 0u,   // sbtRecordOffset, sbtRecordStride
+                0u,       // missIndex = 0 (primary background)
+                origin, 1e-3, dir, pc.params.w * 1000.0, // tmax scaled to scene radius
+                0);       // payload location 0
+    imageStore(outImage, ivec2(gl_LaunchIDEXT.xy), vec4(radiance, 1.0));
+}

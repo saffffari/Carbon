@@ -1,0 +1,27 @@
+#version 450
+// Progressive accumulation for true thin-lens depth of field. Each frame the
+// scene is rendered from a lens-jittered eye (converging on the focal point)
+// into the HDR target; this pass adds that sample into a persistent accumulator
+// and writes the running AVERAGE back into the HDR target (which bloom + tonemap
+// then read). While the view is still, samples accumulate and the bokeh
+// converges; any camera/param change resets the accumulator.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0, rgba16f) uniform image2D hdr;   // in: this sample; out: average
+layout(binding = 1, rgba32f) uniform image2D accum; // running sum (persistent)
+
+layout(push_constant) uniform PC {
+    uint count; // samples accumulated INCLUDING this one (>= 1)
+    uint reset; // 1 = restart (accum = this sample)
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 sz = imageSize(hdr);
+    if (p.x >= sz.x || p.y >= sz.y) return;
+
+    vec3 s = imageLoad(hdr, p).rgb;
+    vec3 acc = (pc.reset != 0u) ? s : imageLoad(accum, p).rgb + s;
+    imageStore(accum, p, vec4(acc, 1.0));
+    imageStore(hdr, p, vec4(acc / float(max(pc.count, 1u)), 1.0));
+}

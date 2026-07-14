@@ -1,0 +1,221 @@
+#include "mesh_renderer.hpp"
+#include "vk_util.hpp"
+
+#include <cstddef>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace photon {
+
+void MeshRenderer::init(VkContext& ctx) {
+    device_ = ctx.device();
+    allocator_ = ctx.allocator();
+    color_format_ = ctx.hdr_format(); // meshes render into the HDR target
+    depth_format_ = ctx.depth_format();
+    create_pipeline(ctx);
+}
+
+void MeshRenderer::create_pipeline(VkContext& ctx) {
+    (void)ctx;
+    VkShaderModule vert = load_shader(device_, "mesh.vert.spv");
+    VkShaderModule frag = load_shader(device_, "mesh.frag.spv");
+
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vert;
+    stages[0].pName = "main";
+    stages[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = frag;
+    stages[1].pName = "main";
+
+    VkVertexInputBindingDescription binding{};
+    binding.binding = 0;
+    binding.stride = sizeof(MeshVertex);
+    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+
+    VkVertexInputAttributeDescription attrs[3]{};
+    attrs[0].location = 0; // pos
+    attrs[0].binding = 0;
+    attrs[0].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attrs[0].offset = offsetof(MeshVertex, pos);
+    attrs[1].location = 1; // normal
+    attrs[1].binding = 0;
+    attrs[1].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attrs[1].offset = offsetof(MeshVertex, normal);
+    attrs[2].location = 2; // color
+    attrs[2].binding = 0;
+    attrs[2].format = VK_FORMAT_R8G8B8A8_UNORM;
+    attrs[2].offset = offsetof(MeshVertex, color);
+
+    VkPipelineVertexInputStateCreateInfo vin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    vin.vertexBindingDescriptionCount = 1;
+    vin.pVertexBindingDescriptions = &binding;
+    vin.vertexAttributeDescriptionCount = 3;
+    vin.pVertexAttributeDescriptions = attrs;
+
+    VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    vp.viewportCount = 1;
+    vp.scissorCount = 1;
+
+    VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    // No culling: robust to inconsistent winding across loaders, and the frag does
+    // two-sided shading so back faces still read correctly.
+    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    rs.lineWidth = 1.0f;
+
+    VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    ds.depthTestEnable = VK_TRUE;
+    ds.depthWriteEnable = VK_TRUE;
+    ds.depthCompareOp = VK_COMPARE_OP_LESS;
+
+    VkPipelineColorBlendAttachmentState cba{};
+    cba.blendEnable = VK_FALSE; // opaque surfaces; occlusion via depth
+    cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                         VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    cb.attachmentCount = 1;
+    cb.pAttachments = &cba;
+
+    VkDynamicState dyn_states[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dyn{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    dyn.dynamicStateCount = 2;
+    dyn.pDynamicStates = dyn_states;
+
+    VkPushConstantRange pcr{};
+    pcr.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    pcr.offset = 0;
+    pcr.size = sizeof(MeshPush);
+
+    VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    plci.pushConstantRangeCount = 1;
+    plci.pPushConstantRanges = &pcr;
+    VK_CHECK(vkCreatePipelineLayout(device_, &plci, nullptr, &layout_));
+
+    VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachmentFormats = &color_format_;
+    rendering.depthAttachmentFormat = depth_format_;
+
+    VkGraphicsPipelineCreateInfo gp{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    gp.pNext = &rendering; // dynamic rendering, no VkRenderPass
+    gp.stageCount = 2;
+    gp.pStages = stages;
+    gp.pVertexInputState = &vin;
+    gp.pInputAssemblyState = &ia;
+    gp.pViewportState = &vp;
+    gp.pRasterizationState = &rs;
+    gp.pMultisampleState = &ms;
+    gp.pDepthStencilState = &ds;
+    gp.pColorBlendState = &cb;
+    gp.pDynamicState = &dyn;
+    gp.layout = layout_;
+    VK_CHECK(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gp, nullptr, &pipeline_));
+
+    vkDestroyShaderModule(device_, vert, nullptr);
+    vkDestroyShaderModule(device_, frag, nullptr);
+}
+
+void MeshRenderer::destroy_buffers() {
+    if (vbo_) {
+        vmaDestroyBuffer(allocator_, vbo_, vbo_alloc_);
+        vbo_ = VK_NULL_HANDLE;
+        vbo_alloc_ = nullptr;
+    }
+    if (ibo_) {
+        vmaDestroyBuffer(allocator_, ibo_, ibo_alloc_);
+        ibo_ = VK_NULL_HANDLE;
+        ibo_alloc_ = nullptr;
+    }
+    index_count_ = 0;
+}
+
+// Make a device-local buffer of `bytes`, copy `src` into it via a staging buffer.
+static void upload_buffer(VkContext& ctx, VmaAllocator allocator, const void* src,
+                          VkDeviceSize bytes, VkBufferUsageFlags usage, VkBuffer* out_buf,
+                          VmaAllocation* out_alloc) {
+    VkBufferCreateInfo sci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    sci.size = bytes;
+    sci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    VmaAllocationCreateInfo sai{};
+    sai.usage = VMA_MEMORY_USAGE_AUTO;
+    sai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VkBuffer staging{};
+    VmaAllocation staging_alloc{};
+    VmaAllocationInfo staging_info{};
+    VK_CHECK(vmaCreateBuffer(allocator, &sci, &sai, &staging, &staging_alloc, &staging_info));
+    std::memcpy(staging_info.pMappedData, src, (size_t)bytes);
+    vmaFlushAllocation(allocator, staging_alloc, 0, bytes); // non-coherent hosts (MoltenVK)
+
+    VkBufferCreateInfo dci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    dci.size = bytes;
+    dci.usage = usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    VmaAllocationCreateInfo dai{};
+    dai.usage = VMA_MEMORY_USAGE_AUTO;
+    VK_CHECK(vmaCreateBuffer(allocator, &dci, &dai, out_buf, out_alloc, nullptr));
+
+    ctx.immediate_submit([&](VkCommandBuffer cmd) {
+        VkBufferCopy region{0, 0, bytes};
+        vkCmdCopyBuffer(cmd, staging, *out_buf, 1, &region);
+    });
+
+    vmaDestroyBuffer(allocator, staging, staging_alloc);
+}
+
+void MeshRenderer::upload(VkContext& ctx, const Mesh& mesh) {
+    if (mesh.empty()) return;
+    vkDeviceWaitIdle(device_); // simplest correct way to retire the old buffers
+    destroy_buffers();
+
+    const VkDeviceSize vbytes = mesh.verts.size() * sizeof(MeshVertex);
+    const VkDeviceSize ibytes = mesh.indices.size() * sizeof(uint32_t);
+
+    upload_buffer(ctx, allocator_, mesh.verts.data(), vbytes,
+                  VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &vbo_, &vbo_alloc_);
+    upload_buffer(ctx, allocator_, mesh.indices.data(), ibytes,
+                  VK_BUFFER_USAGE_INDEX_BUFFER_BIT, &ibo_, &ibo_alloc_);
+
+    index_count_ = (uint32_t)mesh.indices.size();
+    std::printf("[photon] uploaded mesh: %zu verts, %zu tris (%.1f MB)\n",
+                mesh.verts.size(), mesh.triangle_count(), (vbytes + ibytes) / 1e6);
+}
+
+void MeshRenderer::draw(VkCommandBuffer cmd, const MeshPush& push) {
+    if (!ready()) return;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
+    VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(cmd, 0, 1, &vbo_, &offset);
+    vkCmdBindIndexBuffer(cmd, ibo_, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdPushConstants(cmd, layout_,
+                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                       sizeof(MeshPush), &push);
+    vkCmdDrawIndexed(cmd, index_count_, 1, 0, 0, 0);
+}
+
+void MeshRenderer::shutdown(VkContext& ctx) {
+    (void)ctx;
+    if (!device_) return;
+    vkDeviceWaitIdle(device_);
+    destroy_buffers();
+    if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
+    if (layout_) vkDestroyPipelineLayout(device_, layout_, nullptr);
+    pipeline_ = VK_NULL_HANDLE;
+    layout_ = VK_NULL_HANDLE;
+}
+
+} // namespace photon

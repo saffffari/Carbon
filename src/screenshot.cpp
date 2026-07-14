@@ -1,0 +1,122 @@
+#include "screenshot.hpp"
+#include "vk_util.hpp"
+
+#include <vk_mem_alloc.h>
+
+// stb_image_write: the implementation lives in src/stb_impl.cpp, so here we only
+// pull in the declarations.
+#include <stb_image_write.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace photon {
+
+// Build "progress/photon-YYYYmmdd-HHMMSS.png", falling back to the cwd if the
+// progress/ directory can't be created.
+static std::string make_output_path() {
+    std::time_t t = std::time(nullptr);
+    std::tm tm{};
+#if defined(_WIN32)
+    localtime_s(&tm, &t);
+#else
+    localtime_r(&t, &tm);
+#endif
+    char stamp[32];
+    std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tm);
+
+    std::string name = std::string("photon-") + stamp + ".png";
+
+    std::error_code ec;
+    std::filesystem::path dir = "progress";
+    if (std::filesystem::exists(dir, ec) || std::filesystem::create_directories(dir, ec)) {
+        return (dir / name).string();
+    }
+    return name; // cwd fallback
+}
+
+bool save_swapchain_png(VkContext& ctx, const FrameContext& frame, std::string* out_path) {
+    const VkExtent2D ext = frame.extent;
+    const uint32_t w = ext.width;
+    const uint32_t h = ext.height;
+    if (w == 0 || h == 0) return false;
+
+    const VkDeviceSize byte_size = (VkDeviceSize)w * h * 4; // B8G8R8A8 -> 4 bytes/px
+
+    // Host-visible staging buffer (TRANSFER_DST, mapped for readback).
+    VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bci.size = byte_size;
+    bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    VmaAllocationCreateInfo aci{};
+    aci.usage = VMA_MEMORY_USAGE_AUTO;
+    aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT |
+                VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VkBuffer staging = VK_NULL_HANDLE;
+    VmaAllocation staging_alloc = VK_NULL_HANDLE;
+    VmaAllocationInfo info{};
+    if (vmaCreateBuffer(ctx.allocator(), &bci, &aci, &staging, &staging_alloc, &info) != VK_SUCCESS) {
+        std::fprintf(stderr, "[photon] screenshot: staging buffer alloc failed\n");
+        return false;
+    }
+
+    VkImage src = frame.swapchain_image;
+
+    // end_frame() left the image in PRESENT_SRC_KHR. Same-queue submit ordering
+    // guarantees the present submit's work completed before this copy runs, so
+    // we don't need to wait on render_finished here.
+    ctx.immediate_submit([&](VkCommandBuffer cmd) {
+        transition_image(cmd, src, VK_IMAGE_ASPECT_COLOR_BIT,
+                         VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, 0,
+                         VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+
+        VkBufferImageCopy region{};
+        region.bufferOffset = 0;
+        region.bufferRowLength = 0;   // tightly packed
+        region.bufferImageHeight = 0;
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageOffset = {0, 0, 0};
+        region.imageExtent = {w, h, 1};
+        vkCmdCopyImageToBuffer(cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging, 1, &region);
+
+        // Restore PRESENT_SRC so the image is valid for any later acquire/use.
+        transition_image(cmd, src, VK_IMAGE_ASPECT_COLOR_BIT,
+                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                         VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
+                         VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
+    });
+
+    // Make host reads see the device writes (no-op on coherent memory).
+    vmaInvalidateAllocation(ctx.allocator(), staging_alloc, 0, byte_size);
+
+    // Swizzle B8G8R8A8 -> R8G8B8A8 and force opaque alpha for the PNG.
+    const auto* bgra = static_cast<const uint8_t*>(info.pMappedData);
+    std::vector<uint8_t> rgba((size_t)byte_size);
+    for (size_t i = 0; i < (size_t)w * h; ++i) {
+        rgba[i * 4 + 0] = bgra[i * 4 + 2]; // R <- B
+        rgba[i * 4 + 1] = bgra[i * 4 + 1]; // G
+        rgba[i * 4 + 2] = bgra[i * 4 + 0]; // B <- R
+        rgba[i * 4 + 3] = 255;             // opaque
+    }
+
+    vmaDestroyBuffer(ctx.allocator(), staging, staging_alloc);
+
+    std::string path = make_output_path();
+    stbi_write_png_compression_level = 6;
+    int ok = stbi_write_png(path.c_str(), (int)w, (int)h, 4, rgba.data(), (int)(w * 4));
+    if (!ok) {
+        std::fprintf(stderr, "[photon] screenshot: failed to write %s\n", path.c_str());
+        return false;
+    }
+
+    std::printf("[photon] saved screenshot %s (%ux%u)\n", path.c_str(), w, h);
+    if (out_path) *out_path = path;
+    return true;
+}
+
+} // namespace photon

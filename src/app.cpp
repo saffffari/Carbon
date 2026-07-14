@@ -1,0 +1,313 @@
+#include "app.hpp"
+
+#include "mesh_loader.hpp"
+#include "screenshot.hpp"
+#include "theme.hpp"
+
+#include <GLFW/glfw3.h>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+
+namespace photon {
+
+void App::run(const std::string& initial_file, bool autoshot) {
+    autoshot_ = autoshot;
+    init_window();
+    ctx_.init(window_);
+    mesh_renderer_.init(ctx_);
+    tonemap_.init(ctx_);
+    ui_.init(ctx_, window_);
+
+    // Neutral technical grade: no vignette, gentle ACES so HDR highlights from
+    // the HDRI passes roll off instead of clipping.
+    grade_ = GradeParams{};
+
+    if (!initial_file.empty()) load_file(initial_file);
+
+    main_loop();
+    cleanup();
+}
+
+void App::init_window() {
+    if (!glfwInit()) {
+        std::fprintf(stderr, "[6photon] glfwInit failed\n");
+        std::exit(1);
+    }
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    window_ = glfwCreateWindow(width_, height_, "6photon", nullptr, nullptr);
+    if (!window_) {
+        std::fprintf(stderr, "[6photon] window creation failed\n");
+        std::exit(1);
+    }
+    glfwSetWindowUserPointer(window_, this);
+    glfwSetFramebufferSizeCallback(window_, on_framebuffer_size);
+    glfwSetDropCallback(window_, on_drop);
+    glfwSetKeyCallback(window_, on_key);
+    glfwSetMouseButtonCallback(window_, on_mouse_button);
+    glfwSetCursorPosCallback(window_, on_cursor_pos);
+    glfwSetScrollCallback(window_, on_scroll);
+}
+
+void App::load_file(const std::string& path) {
+    std::string err;
+    Mesh m = load_mesh(path, &err);
+    if (m.empty()) {
+        std::fprintf(stderr, "[6photon] load failed: %s (%s)\n", path.c_str(),
+                     err.empty() ? "unknown" : err.c_str());
+        return;
+    }
+    mesh_ = std::move(m);
+    mesh_renderer_.upload(ctx_, mesh_);
+    current_path_ = path;
+    file_name_ = std::filesystem::path(path).filename().string();
+    for (auto& ch : file_name_) ch = (char)std::toupper((unsigned char)ch);
+    scene_radius_ = std::max(mesh_.radius(), 1e-4f);
+    camera_.set_scene_scale(scene_radius_);
+    refit();
+    std::printf("[6photon] %s: %zu verts, %zu tris\n", path.c_str(),
+                mesh_.vertex_count(), mesh_.triangle_count());
+}
+
+void App::refit() {
+    if (mesh_.empty()) return;
+    int fbw = 0, fbh = 0;
+    glfwGetFramebufferSize(window_, &fbw, &fbh);
+    float aspect = (fbh > 0) ? (float)fbw / (float)fbh : 16.0f / 9.0f;
+    camera_.fit(mesh_.center(), scene_radius_, aspect);
+}
+
+bool App::cursor_world_point(int fb_w, int fb_h, glm::vec3* out) {
+    if (mesh_.empty() || fb_w <= 0 || fb_h <= 0) return false;
+    double mx = 0, my = 0;
+    glfwGetCursorPos(window_, &mx, &my);
+    int ww = 0, wh = 0;
+    glfwGetWindowSize(window_, &ww, &wh);
+    int px = (int)(mx * (double)fb_w / (double)std::max(ww, 1));
+    int py = (int)(my * (double)fb_h / (double)std::max(wh, 1));
+    float d = ctx_.read_depth_window(px, py);
+    if (d >= 1.0f) return false;
+    float aspect = (float)fb_w / (float)fb_h;
+    glm::mat4 inv_vp = glm::inverse(camera_.proj(aspect) * camera_.view());
+    float nx = 2.0f * (float)px / (float)fb_w - 1.0f;
+    float ny = 1.0f - 2.0f * (float)py / (float)fb_h;
+    glm::vec4 wp = inv_vp * glm::vec4(nx, ny, d, 1.0f);
+    *out = glm::vec3(wp) / wp.w;
+    return true;
+}
+
+void App::update_camera_nav(int fb_w, int fb_h) {
+    bool need_pick = pivot_pick_pending_ || zoom_pick_pending_ || pan_depth_pending_;
+    glm::vec3 wp{0.0f};
+    bool hit = false;
+    if (need_pick) hit = cursor_world_point(fb_w, fb_h, &wp);
+
+    if (pivot_pick_pending_) {
+        pivot_pick_pending_ = false;
+        if (hit) camera_.set_pivot(wp);
+    }
+    if (zoom_pick_pending_) {
+        zoom_pick_pending_ = false;
+        constexpr float kFZoomStep = 4.0f;
+        if (hit) camera_.dolly_to(kFZoomStep, wp, true);
+    }
+    if (pan_depth_pending_) {
+        pan_depth_pending_ = false;
+        if (hit) {
+            float vz = -(camera_.view() * glm::vec4(wp, 1.0f)).z;
+            camera_.set_pan_depth(vz);
+        } else {
+            camera_.set_pan_depth(0.0f);
+        }
+    }
+}
+
+void App::main_loop() {
+    using namespace theme;
+    // HDR clear = the canvas color, linearized (tonemap re-encodes to sRGB).
+    const float bg[4] = {srgb_to_linear(BG_CANVAS.r), srgb_to_linear(BG_CANVAS.g),
+                         srgb_to_linear(BG_CANVAS.b), 1.0f};
+    const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+
+    double prev_t = glfwGetTime();
+    while (!glfwWindowShouldClose(window_)) {
+        glfwPollEvents();
+
+        double now = glfwGetTime();
+        float dt = (float)std::clamp(now - prev_t, 0.0, 0.1);
+        prev_t = now;
+        if (dt > 0.0f) fps_ema_ = fps_ema_ * 0.95f + (1.0f / dt) * 0.05f;
+
+        int fbw = 0, fbh = 0;
+        glfwGetFramebufferSize(window_, &fbw, &fbh);
+        if (fbw == 0 || fbh == 0) continue; // minimized
+
+        update_camera_nav(fbw, fbh);
+        camera_.update(dt);
+
+        FrameContext frame;
+        if (!ctx_.begin_frame(frame)) continue;
+
+        ui_.begin_frame();
+        HudState hud;
+        hud.file_name = file_name_;
+        hud.tri_count = mesh_.triangle_count();
+        hud.edit_mode = edit_mode_;
+        hud.display = display_;
+        hud.snap_on = snap_on_;
+        hud.fps = fps_ema_;
+        hud.ortho = camera_.ortho();
+        ui_.hud(hud);
+
+        float aspect = (float)fbw / (float)fbh;
+        glm::mat4 vp = camera_.proj(aspect) * camera_.view();
+
+        ctx_.begin_hdr_rendering(frame, bg);
+        if (mesh_renderer_.ready() && !mesh_.empty()) {
+            MeshPush push{};
+            push.mvp = vp;
+            push.light_dir = glm::vec4(glm::normalize(glm::vec3(0.4f, 0.85f, 0.35f)), 0.0f);
+            push.params = glm::vec4(0.32f, 1.0f, 1e9f, 0.0f);
+            mesh_renderer_.draw(frame.cmd, push);
+        }
+        ctx_.end_hdr_rendering(frame);
+
+        ctx_.begin_swapchain_rendering(frame, black);
+        tonemap_.draw(frame, ctx_.hdr_view(), grade_);
+        ui_.end_frame(frame.cmd);
+        ctx_.end_swapchain_rendering(frame);
+
+        ctx_.end_frame(frame);
+        ++frame_no_;
+
+        if (screenshot_pending_ || (autoshot_ && frame_no_ == 24)) {
+            screenshot_pending_ = false;
+            std::string out;
+            if (save_swapchain_png(ctx_, frame, &out))
+                std::printf("[6photon] screenshot: %s\n", out.c_str());
+            if (autoshot_) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+        }
+    }
+}
+
+void App::cleanup() {
+    vkDeviceWaitIdle(ctx_.device());
+    ui_.shutdown(ctx_);
+    tonemap_.shutdown(ctx_);
+    mesh_renderer_.shutdown(ctx_);
+    ctx_.shutdown();
+    glfwDestroyWindow(window_);
+    glfwTerminate();
+}
+
+// ------------------------------ input ---------------------------------------
+
+void App::on_framebuffer_size(GLFWwindow* w, int, int) {
+    static_cast<App*>(glfwGetWindowUserPointer(w))->ctx_.notify_resize();
+}
+
+void App::on_drop(GLFWwindow* w, int count, const char** paths) {
+    auto* app = static_cast<App*>(glfwGetWindowUserPointer(w));
+    if (count > 0) app->load_file(paths[0]);
+}
+
+void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
+    auto* app = static_cast<App*>(glfwGetWindowUserPointer(w));
+    if (action != GLFW_PRESS && action != GLFW_REPEAT) return;
+    if (app->ui_.wants_keyboard()) return;
+
+    const bool ctrl = (mods & GLFW_MOD_CONTROL) != 0;
+
+    switch (key) {
+        case GLFW_KEY_TAB:
+            if (ctrl) { // ctrl+tab: cycle display modes
+                app->display_ = (DisplayMode)(((int)app->display_ + 1) % 4);
+            } else {    // tab: cycle edit modes (object -> point -> edge -> face)
+                app->edit_mode_ = (EditMode)(((int)app->edit_mode_ + 1) % 4);
+            }
+            break;
+        case GLFW_KEY_C:
+        case GLFW_KEY_HOME:
+            app->refit();
+            break;
+        case GLFW_KEY_F:
+            app->zoom_pick_pending_ = true;
+            break;
+        case GLFW_KEY_O:
+            app->camera_.set_ortho(!app->camera_.ortho());
+            break;
+        case GLFW_KEY_F12:
+            app->screenshot_pending_ = true;
+            break;
+        case GLFW_KEY_ESCAPE:
+            // later: cancel running command / clear selection
+            break;
+        default:
+            break;
+    }
+}
+
+void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
+    auto* app = static_cast<App*>(glfwGetWindowUserPointer(w));
+    bool down = (action == GLFW_PRESS);
+    if (down && app->ui_.wants_mouse()) return;
+
+    const bool shift = (mods & GLFW_MOD_SHIFT) != 0;
+
+    // RMB / MMB: orbit; +Shift: pan. LMB stays free for selection & commands.
+    if (button == GLFW_MOUSE_BUTTON_RIGHT || button == GLFW_MOUSE_BUTTON_MIDDLE) {
+        if (down && shift) {
+            app->panning_ = true;
+            app->pan_depth_pending_ = true;
+        } else if (down) {
+            app->orbiting_ = true;
+            app->camera_.set_orbiting(true);
+            if (button == GLFW_MOUSE_BUTTON_RIGHT) {
+                // Double-RMB re-pivots onto the surface under the cursor.
+                double now = glfwGetTime();
+                double mx = 0, my = 0;
+                glfwGetCursorPos(w, &mx, &my);
+                bool same_spot = std::fabs(mx - app->last_rclick_x_) < 6.0 &&
+                                 std::fabs(my - app->last_rclick_y_) < 6.0;
+                if (now - app->last_rclick_time_ < 0.30 && same_spot)
+                    app->pivot_pick_pending_ = true;
+                app->last_rclick_time_ = now;
+                app->last_rclick_x_ = mx;
+                app->last_rclick_y_ = my;
+            }
+        } else {
+            app->panning_ = false;
+            if (app->orbiting_) {
+                app->orbiting_ = false;
+                app->camera_.set_orbiting(false);
+            }
+        }
+    }
+    glfwGetCursorPos(w, &app->last_x_, &app->last_y_);
+}
+
+void App::on_cursor_pos(GLFWwindow* w, double x, double y) {
+    auto* app = static_cast<App*>(glfwGetWindowUserPointer(w));
+    double dx = x - app->last_x_;
+    double dy = y - app->last_y_;
+    app->last_x_ = x;
+    app->last_y_ = y;
+
+    if (app->orbiting_) {
+        app->camera_.orbit((float)dx, (float)dy);
+    } else if (app->panning_) {
+        int ww = 0, wh = 0;
+        glfwGetWindowSize(w, &ww, &wh);
+        app->camera_.pan((float)dx, (float)dy, (float)std::max(wh, 1));
+    }
+}
+
+void App::on_scroll(GLFWwindow* w, double, double yoff) {
+    auto* app = static_cast<App*>(glfwGetWindowUserPointer(w));
+    if (app->ui_.wants_mouse()) return;
+    app->camera_.dolly((float)yoff);
+}
+
+} // namespace photon
