@@ -423,6 +423,27 @@ void Ui::sidebar(SidebarState& s, bool* open) {
                 for (uint32_t id : *s.selected_solids)
                     if ((int)id == i) selected = true;
             ImGui::PushID(i);
+            // Tiny isometric wire cube before the row (drawn over the indent).
+            {
+                ImVec2 gp = ImGui::GetCursorScreenPos();
+                ImDrawList* gdl = ImGui::GetWindowDrawList();
+                float s2 = 4.0f;
+                ImVec2 ctr(gp.x + 6.0f, gp.y + ImGui::GetTextLineHeight() * 0.55f);
+                ImU32 gc = u32(selected ? ORANGE : MUTE);
+                ImVec2 top(ctr.x, ctr.y - s2 * 1.2f), bot(ctr.x, ctr.y + s2 * 1.2f);
+                ImVec2 l0(ctr.x - s2, ctr.y - s2 * 0.5f), l1(ctr.x - s2, ctr.y + s2 * 0.6f);
+                ImVec2 r0(ctr.x + s2, ctr.y - s2 * 0.5f), r1(ctr.x + s2, ctr.y + s2 * 0.6f);
+                gdl->AddLine(top, l0, gc, 1.0f);
+                gdl->AddLine(top, r0, gc, 1.0f);
+                gdl->AddLine(l0, ImVec2(ctr.x, ctr.y + 0.2f), gc, 1.0f);
+                gdl->AddLine(r0, ImVec2(ctr.x, ctr.y + 0.2f), gc, 1.0f);
+                gdl->AddLine(l0, l1, gc, 1.0f);
+                gdl->AddLine(r0, r1, gc, 1.0f);
+                gdl->AddLine(ImVec2(ctr.x, ctr.y + 0.2f), bot, gc, 1.0f);
+                gdl->AddLine(l1, bot, gc, 1.0f);
+                gdl->AddLine(r1, bot, gc, 1.0f);
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 16.0f);
+            }
             ImGui::PushStyleColor(ImGuiCol_Text, selected ? lin(ORANGE) : lin(INK));
             if (ImGui::Selectable(s.solids[i].first.c_str(), selected,
                                   ImGuiSelectableFlags_AllowDoubleClick)) {

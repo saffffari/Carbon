@@ -666,9 +666,10 @@ void App::draw_editor_overlay() {
     if (sel_kind_ == EditMode::Point)
         for (uint32_t v : sel_) {
             glm::vec2 px;
-            if (world_px(vert_pos(v), &px))
-                dl->AddRectFilled(ImVec2(px.x - 3, px.y - 3), ImVec2(px.x + 3, px.y + 3),
-                                  sel_line);
+            if (world_px(vert_pos(v), &px)) {
+                dl->AddCircleFilled(ImVec2(px.x, px.y), 3.0f, sel_line);
+                dl->AddCircle(ImVec2(px.x, px.y), 6.0f, sel_line, 0, 1.2f);
+            }
         }
 
     // --- hover pre-highlight (mode color, DESIGN.md four-color rule) ------------
@@ -696,9 +697,10 @@ void App::draw_editor_overlay() {
                 break;
             case EditMode::Point: {
                 glm::vec2 px;
-                if (world_px(vert_pos((uint32_t)hover_), &px))
-                    dl->AddRect(ImVec2(px.x - 5, px.y - 5), ImVec2(px.x + 5, px.y + 5),
-                                u32(BLUE), 0.0f, 0, 2.0f);
+                if (world_px(vert_pos((uint32_t)hover_), &px)) {
+                    dl->AddCircleFilled(ImVec2(px.x, px.y), 3.0f, u32(BLUE));
+                    dl->AddCircle(ImVec2(px.x, px.y), 7.0f, u32(BLUE), 0, 1.5f);
+                }
                 break;
             }
         }
@@ -711,7 +713,7 @@ void App::draw_editor_overlay() {
         for (uint32_t v : feature_verts_) {
             glm::vec2 px;
             if (world_px(vert_pos(v), &px))
-                dl->AddRectFilled(ImVec2(px.x - 2, px.y - 2), ImVec2(px.x + 2, px.y + 2), c);
+                dl->AddCircleFilled(ImVec2(px.x, px.y), 2.2f, c, 8);
         }
     }
 
@@ -769,18 +771,42 @@ void App::draw_editor_overlay() {
                 break;
         }
         const char* nm = snap_name(cur_snap_.type);
-        if (nm[0]) dl->AddText(ImVec2(p.x + 10, p.y - 6), c, nm);
+        if (nm[0]) {
+            ImVec2 ts = ImGui::CalcTextSize(nm);
+            ImVec2 t0(p.x + 12, p.y - 9);
+            dl->AddRect(ImVec2(t0.x - 4, t0.y - 2), ImVec2(t0.x + ts.x + 4, t0.y + ts.y + 2),
+                        c, 0.0f, 0, 1.0f);
+            dl->AddText(t0, c, nm);
+        }
 
-        // Big numeric readout near the cursor while dragging.
+        // Readout near the cursor while dragging — OP-1 style: a small muted
+        // caption over a huge thin numeral (the "FDB 45 / SPEED 45" language).
         if (preview_active_) {
+            const char* cap = "";
             char buf[32];
-            if (cmd_ == Cmd::Rotate || cmd_ == Cmd::Rotate3D)
-                std::snprintf(buf, sizeof(buf), "%+.1f\xC2\xB0", cmd_value_);
-            else if (cmd_ == Cmd::Scale || cmd_ == Cmd::Scale1D)
-                std::snprintf(buf, sizeof(buf), "x%.3f", cmd_value_);
-            else
-                std::snprintf(buf, sizeof(buf), "%.3f", cmd_value_);
-            dl->AddText(ui_.mono_big(), 24.0f, ImVec2(p.x + 14, p.y + 10), u32(ORANGE), buf);
+            switch (cmd_) {
+                case Cmd::Rotate:
+                case Cmd::Rotate3D:
+                    cap = "DEG";
+                    std::snprintf(buf, sizeof(buf), "%+.1f", cmd_value_);
+                    break;
+                case Cmd::Scale:
+                case Cmd::Scale1D:
+                    cap = "FACTOR";
+                    std::snprintf(buf, sizeof(buf), "%.3f", cmd_value_);
+                    break;
+                case Cmd::PushPull:
+                    cap = "PUSHPULL";
+                    std::snprintf(buf, sizeof(buf), "%+.2f", cmd_value_);
+                    break;
+                default:
+                    cap = (cmd_ == Cmd::Copy) ? "COPY" : "MOVE";
+                    std::snprintf(buf, sizeof(buf), "%.2f", cmd_value_);
+                    break;
+            }
+            ImVec2 rp(p.x + 18, p.y + 12);
+            dl->AddText(ImVec2(rp.x + 2, rp.y), u32(MUTE), cap);
+            dl->AddText(ui_.mono_big(), 42.0f, ImVec2(rp.x, rp.y + 14), u32(ORANGE), buf);
         }
     }
 }
