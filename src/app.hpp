@@ -14,6 +14,8 @@
 #include "ui.hpp"
 #include "vk_context.hpp"
 
+#include <atomic>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -45,7 +47,13 @@ private:
 
     void load_file(const std::string& path);
     void refit();
-    void refit_selection(); // frame the selection, or everything if none // C: frame the whole scene
+    void refit_selection(); // frame the selection, or everything if none
+    void select_all();
+    void invert_selection();
+    void copy_selection();
+    void paste_clipboard();
+    void open_file_dialog();
+    void poll_file_dialog(); // C: frame the whole scene
 
     // Re-derive GPU data from the EditMesh (render soup + feature edges) after
     // any geometry or topology change.
@@ -136,6 +144,10 @@ private:
 
     // --- selection -------------------------------------------------------------
     std::vector<uint32_t> sel_;           // ids; meaning depends on sel_kind_
+    std::vector<uint32_t> clip_solids_;   // ctrl+C buffer (object ids)
+    std::atomic<bool> dialog_active_{false}; // ctrl+O picker (background thread)
+    std::mutex dialog_mx_;
+    std::string dialog_path_;
     EditMode sel_kind_ = EditMode::Object;
     int hover_ = -1;
 

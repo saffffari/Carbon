@@ -116,6 +116,24 @@ int main() {
         CHECK(d.pos.size() == 8, "orphan verts dropped");
     }
 
+    // --- duplicate keeps objects separate (ctrl+C/V semantics) -----------------------
+    {
+        EditMesh d = em;
+        auto nv = d.duplicate_solids({0});
+        d.transform_verts(nv, glm::translate(glm::mat4(1.0f), glm::vec3(5, 0, 0)));
+        d.rebuild_topology();
+        CHECK(d.solid_count == 2, "one dup -> two solids");
+        auto nv2 = d.duplicate_solids({0, 1}); // copy BOTH
+        d.transform_verts(nv2, glm::translate(glm::mat4(1.0f), glm::vec3(0, 5, 0)));
+        d.rebuild_topology();
+        CHECK(d.solid_count == 4, "copying two objects yields two NEW objects, not one blob");
+        std::vector<uint32_t> tc(d.solid_count, 0);
+        for (uint32_t s : d.tri_solid) ++tc[s];
+        int alive = 0;
+        for (uint32_t n : tc) alive += (n > 0);
+        CHECK(alive == 4, "all four objects have geometry");
+    }
+
     // --- materials (preset ids ride every topology op) ------------------------------
     {
         CHECK(em.tri_material.size() == em.tris.size(), "from_mesh sizes tri_material");

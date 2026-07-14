@@ -193,6 +193,97 @@ void App::redo() {
     hint_ = "REDO";
 }
 
+// Enumerate every selectable id for the CURRENT edit mode, skipping hidden
+// and locked objects — the shared base for select-all and invert.
+static void all_ids(const photon::EditMesh& em, photon::EditMode mode,
+                    const std::vector<uint8_t>& hidden, const std::vector<uint8_t>& locked,
+                    const std::vector<uint32_t>& feature_verts,
+                    const std::vector<uint32_t>& vert_solid, std::vector<uint32_t>* out) {
+    using photon::EditMode;
+    auto blocked = [&](uint32_t s) {
+        return (s < hidden.size() && hidden[s]) || (s < locked.size() && locked[s]);
+    };
+    out->clear();
+    if (mode == EditMode::Object) {
+        std::vector<uint8_t> live(em.solid_count, 0);
+        for (uint32_t s : em.tri_solid)
+            if (s < live.size()) live[s] = 1;
+        for (uint32_t s = 0; s < em.solid_count; ++s)
+            if (live[s] && !blocked(s)) out->push_back(s);
+    } else if (mode == EditMode::Face) {
+        for (uint32_t f = 0; f < (uint32_t)em.faces.size(); ++f)
+            if (!blocked(em.faces[f].solid)) out->push_back(f);
+    } else if (mode == EditMode::Edge) {
+        for (uint32_t e = 0; e < (uint32_t)em.edges.size(); ++e) {
+            uint32_t t = (em.edges[e].t0 != photon::EditMesh::kNone) ? em.edges[e].t0
+                                                                     : em.edges[e].t1;
+            if (t < em.tri_solid.size() && !blocked(em.tri_solid[t])) out->push_back(e);
+        }
+    } else {
+        for (uint32_t v : feature_verts)
+            if (v < vert_solid.size() && !blocked(vert_solid[v])) out->push_back(v);
+    }
+}
+
+void App::select_all() {
+    if (cmd_ != Cmd::None || emesh_.empty()) return;
+    all_ids(emesh_, edit_mode_, solid_hidden_, solid_locked_, feature_verts_, vert_solid_,
+            &sel_);
+    sel_kind_ = edit_mode_;
+    hint_ = "SELECTED " + std::to_string(sel_.size());
+}
+
+void App::invert_selection() {
+    if (cmd_ != Cmd::None || emesh_.empty()) return;
+    std::vector<uint32_t> all;
+    all_ids(emesh_, edit_mode_, solid_hidden_, solid_locked_, feature_verts_, vert_solid_,
+            &all);
+    std::vector<uint32_t> cur = (sel_kind_ == edit_mode_) ? sel_ : std::vector<uint32_t>{};
+    std::sort(cur.begin(), cur.end());
+    sel_.clear();
+    for (uint32_t id : all)
+        if (!std::binary_search(cur.begin(), cur.end(), id)) sel_.push_back(id);
+    sel_kind_ = edit_mode_;
+    hint_ = "SELECTED " + std::to_string(sel_.size());
+}
+
+void App::copy_selection() {
+    if (sel_kind_ != EditMode::Object || sel_.empty()) {
+        hint_ = "CTRL+C: SELECT OBJECTS FIRST";
+        return;
+    }
+    clip_solids_ = sel_;
+    hint_ = "COPIED " + std::to_string(clip_solids_.size()) +
+            (clip_solids_.size() == 1 ? " OBJECT" : " OBJECTS");
+}
+
+void App::paste_clipboard() {
+    if (cmd_ != Cmd::None || clip_solids_.empty()) return;
+    // Drop ids whose object has since been deleted.
+    std::vector<uint8_t> live(emesh_.solid_count, 0);
+    for (uint32_t s : emesh_.tri_solid)
+        if (s < live.size()) live[s] = 1;
+    std::vector<uint32_t> src;
+    for (uint32_t s : clip_solids_)
+        if (s < live.size() && live[s]) src.push_back(s);
+    if (src.empty()) { hint_ = "PASTE: SOURCE OBJECTS GONE"; return; }
+
+    backup_ = emesh_;
+    push_undo();
+    uint32_t before = emesh_.solid_count;
+    emesh_.duplicate_solids(src);
+    emesh_.rebuild_topology();
+    rebuild_render_data();
+    // Pasted copies land in place, selected, gumball-ready to move away.
+    edit_mode_ = EditMode::Object;
+    sel_kind_ = EditMode::Object;
+    sel_.clear();
+    for (uint32_t s = before; s < emesh_.solid_count; ++s) sel_.push_back(s);
+    hover_ = -1;
+    hint_ = "PASTED " + std::to_string(sel_.size()) +
+            (sel_.size() == 1 ? " OBJECT" : " OBJECTS");
+}
+
 void App::delete_selection() {
     if (cmd_ != Cmd::None || sel_.empty()) return;
     if (sel_kind_ == EditMode::Object || sel_kind_ == EditMode::Face) {

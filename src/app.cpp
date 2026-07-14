@@ -8,6 +8,7 @@
 #include "step_loader.hpp"
 #include "theme.hpp"
 
+#include <thread>
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -258,6 +259,42 @@ void App::refit_selection() {
     camera_.fit(c, r * 1.15f, aspect); // slight margin so the target breathes
 }
 
+void App::open_file_dialog() {
+    if (dialog_active_.exchange(true)) return; // one picker at a time
+    std::thread([this] {
+        // kdialog (KDE) with a zenity fallback; both print the path on stdout.
+        const char* cmd =
+            system("command -v kdialog > /dev/null 2>&1") == 0
+                ? "kdialog --getopenfilename \"$HOME\" "
+                  "'3D models (*.step *.stp *.iges *.igs *.stl *.obj *.ply)' 2>/dev/null"
+                : "zenity --file-selection --title='OPEN' --file-filter='3D models | "
+                  "*.step *.stp *.iges *.igs *.stl *.obj *.ply' 2>/dev/null";
+        std::string path;
+        if (FILE* p = popen(cmd, "r")) {
+            char buf[4096];
+            if (fgets(buf, sizeof(buf), p)) path = buf;
+            pclose(p);
+        }
+        while (!path.empty() && (path.back() == '\n' || path.back() == '\r'))
+            path.pop_back();
+        {
+            std::lock_guard<std::mutex> lk(dialog_mx_);
+            dialog_path_ = path;
+        }
+        dialog_active_ = false;
+    }).detach();
+}
+
+void App::poll_file_dialog() {
+    if (dialog_active_) return;
+    std::string path;
+    {
+        std::lock_guard<std::mutex> lk(dialog_mx_);
+        path.swap(dialog_path_);
+    }
+    if (!path.empty()) load_file(path);
+}
+
 bool App::cursor_world_point(int fb_w, int fb_h, glm::vec3* out) {
     if (mesh_.empty() || fb_w <= 0 || fb_h <= 0) return false;
     double mx = 0, my = 0;
@@ -313,6 +350,7 @@ void App::main_loop() {
     double prev_t = glfwGetTime();
     while (!glfwWindowShouldClose(window_)) {
         glfwPollEvents();
+        poll_file_dialog();
 
         double now = glfwGetTime();
         float dt = (float)std::clamp(now - prev_t, 0.0, 0.1);
@@ -751,7 +789,24 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             else app->refit_selection();    // F: frame selection (all if none)
             break;
         case GLFW_KEY_O:
-            app->camera_.set_ortho(!app->camera_.ortho());
+            if (ctrl) app->open_file_dialog();
+            else app->camera_.set_ortho(!app->camera_.ortho());
+            break;
+        case GLFW_KEY_Y:
+            if (ctrl) app->redo(); // the other redo convention
+            break;
+        case GLFW_KEY_A:
+            if (ctrl) app->select_all();
+            break;
+        case GLFW_KEY_I:
+            if (ctrl) app->invert_selection();
+            break;
+        case GLFW_KEY_V:
+            if (ctrl) app->paste_clipboard();
+            break;
+        case GLFW_KEY_Q:
+        case GLFW_KEY_W:
+            if (ctrl) glfwSetWindowShouldClose(w, GLFW_TRUE);
             break;
         case GLFW_KEY_H:
             app->show_ui_ = !app->show_ui_;
@@ -765,13 +820,14 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
 
         // --- commands (Rhino nicknames from the 6Photon spec) -----------------
         case GLFW_KEY_M:
-            app->start_command(Cmd::Move);
+            if (!ctrl) app->start_command(Cmd::Move);
             break;
         case GLFW_KEY_C:
-            app->start_command(Cmd::Copy);
+            if (ctrl) app->copy_selection();
+            else app->start_command(Cmd::Copy);
             break;
         case GLFW_KEY_R:
-            app->start_command(alt ? Cmd::Rotate3D : Cmd::Rotate);
+            if (!ctrl) app->start_command(alt ? Cmd::Rotate3D : Cmd::Rotate);
             break;
         case GLFW_KEY_S:
             if (ctrl) {
@@ -805,7 +861,7 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             }
             break;
         case GLFW_KEY_P:
-            app->start_command(Cmd::PushPull);
+            if (!ctrl) app->start_command(Cmd::PushPull);
             break;
         case GLFW_KEY_ENTER:
         case GLFW_KEY_KP_ENTER:

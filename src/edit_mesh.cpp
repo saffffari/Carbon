@@ -524,9 +524,13 @@ std::vector<uint32_t> EditMesh::duplicate_solids(const std::vector<uint32_t>& so
     std::vector<glm::uvec3> new_tris;
     std::vector<uint8_t> new_mats; // copies keep their materials
     std::vector<uint32_t> new_solids;
-    uint32_t next_solid = solid_count; // each duplicated batch = a fresh object
+    // Each SOURCE solid gets its own fresh id — copying three objects yields
+    // three objects, not one fused blob.
+    std::vector<uint32_t> new_id(solid_count, kNone);
+    uint32_t next_solid = solid_count;
     for (const Face& f : faces) {
         if (f.solid >= take.size() || !take[f.solid]) continue;
+        if (new_id[f.solid] == kNone) new_id[f.solid] = next_solid++;
         for (uint32_t t : f.tris) {
             glm::uvec3 tr = tris[t];
             for (int k = 0; k < 3; ++k) {
@@ -543,7 +547,7 @@ std::vector<uint32_t> EditMesh::duplicate_solids(const std::vector<uint32_t>& so
             }
             new_tris.push_back(tr);
             new_mats.push_back(tri_material[t]);
-            new_solids.push_back(next_solid);
+            new_solids.push_back(new_id[f.solid]);
         }
     }
     tris.insert(tris.end(), new_tris.begin(), new_tris.end());
