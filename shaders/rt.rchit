@@ -1,25 +1,59 @@
 #version 460
 #extension GL_EXT_ray_tracing : require
 
-// Closest hit: report the surface (normal + albedo + distance); shading and
-// bouncing happen in the raygen loop.
+// Closest hit: resolve the surface (normal + material + imperfections +
+// distance); shading and bouncing happen in the raygen loop.
 layout(std430, binding = 2) readonly buffer Verts { float vtx[]; };
 layout(std430, binding = 3) readonly buffer Idx { uint idx[]; };
+// Packed imperfection maps: R = smudges, G = scratches, B = metal grain —
+// the same texture the raster path samples (mesh_renderer binding 1).
+layout(binding = 5) uniform sampler2D imperfections;
+
+layout(push_constant) uniform PC {
+    mat4 inv_viewproj;
+    vec4 cam_pos;
+    vec4 light_dir;
+    vec4 params; // w = scene radius (triplanar tile scale)
+} pc;
+
+// KEEP IN SYNC with src/materials.hpp (presets are fixed by design — this is
+// a verbatim copy of the table: sRGB albedo floats + metallic/rough/grain).
+const vec3 MAT_ALBEDO[8] = vec3[8](
+    vec3(0.78, 0.78, 0.80),  // DEFAULT
+    vec3(0.60, 0.60, 0.62),  // STEEL 304
+    vec3(0.62, 0.62, 0.65),  // STEEL 316L
+    vec3(0.91, 0.92, 0.92),  // ALUMINUM
+    vec3(0.95, 0.54, 0.43),  // COPPER
+    vec3(0.89, 0.72, 0.35),  // BRASS
+    vec3(0.05, 0.05, 0.055), // ANODIZED
+    vec3(0.36, 0.22, 0.12)); // WOOD
+const vec3 MAT_MRI[8] = vec3[8]( // metallic, roughness, imperfection strength
+    vec3(0.0,  0.55, 0.25),
+    vec3(1.0,  0.38, 0.45),
+    vec3(1.0,  0.22, 0.35),
+    vec3(1.0,  0.45, 1.00),
+    vec3(1.0,  0.28, 0.40),
+    vec3(1.0,  0.32, 0.40),
+    vec3(0.55, 0.50, 0.30),
+    vec3(0.0,  0.68, 0.25));
 
 struct Payload {
     vec3 albedo;
     vec3 nrm;   // interpolated shading normal (lobe orientation)
-    vec3 gnrm;  // geometric facet normal (ray-origin offsets — terminator guard)
+    vec3 gnrm;  // geometric facet normal (terminator-safe ray offsets)
     float t;
+    float metallic;
+    float roughness;
 };
 layout(location = 0) rayPayloadInEXT Payload pay;
 hitAttributeEXT vec2 bc;
 
 vec3 vnrm(uint i) { return vec3(vtx[7u * i + 3u], vtx[7u * i + 4u], vtx[7u * i + 5u]); }
 vec3 vpos(uint i) { return vec3(vtx[7u * i + 0u], vtx[7u * i + 1u], vtx[7u * i + 2u]); }
-vec3 vcol(uint i) {
-    uint p = floatBitsToUint(vtx[7u * i + 6u]);
-    return vec3(float(p & 0xffu), float((p >> 8) & 0xffu), float((p >> 16) & 0xffu)) / 255.0;
+
+// Exact sRGB EOTF — matches materials.hpp's material_srgb_to_linear.
+vec3 srgb_to_linear(vec3 c) {
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
 }
 
 void main() {
@@ -35,8 +69,31 @@ void main() {
     vec3 gn = normalize(cross(vpos(i1) - vpos(i0), vpos(i2) - vpos(i0)));
     if (dot(gn, gl_WorldRayDirectionEXT) > 0.0) gn = -gn;
 
-    pay.albedo = vcol(i0) * w.x + vcol(i1) * w.y + vcol(i2) * w.z;
+    // Material preset id rides the r channel of the packed vertex color;
+    // faces are material-uniform, so the first corner suffices.
+    uint mid = min(floatBitsToUint(vtx[7u * i0 + 6u]) & 0xffu, 7u);
+    vec3 albedo = srgb_to_linear(MAT_ALBEDO[mid]);
+    float metal = MAT_MRI[mid].x;
+    float rough = MAT_MRI[mid].y;
+
+    // Forced imperfection layer: triplanar at the hit point (same math as
+    // mesh.frag so SHADED and RENDERED agree).
+    vec3 wp = gl_WorldRayOriginEXT + gl_WorldRayDirectionEXT * gl_HitTEXT;
+    vec3 tw = pow(abs(n), vec3(4.0));
+    tw /= (tw.x + tw.y + tw.z);
+    float ts = 1.2 / max(pc.params.w, 1e-4);
+    vec3 imp = texture(imperfections, wp.yz * ts).rgb * tw.x
+             + texture(imperfections, wp.xz * ts).rgb * tw.y
+             + texture(imperfections, wp.xy * ts).rgb * tw.z;
+    rough = clamp(rough + (imp.r - 0.5) * 0.22 + imp.g * 0.18
+                  + (imp.b - 0.5) * 0.30 * MAT_MRI[mid].z, 0.04, 1.0);
+    albedo *= (1.0 + (imp.g - 0.5) * 0.10 * metal)   // scratches catch light on metal
+            * (1.0 + (imp.r - 0.5) * 0.06);          // faint smudge mottle on everything
+
+    pay.albedo = albedo;
     pay.nrm = n;
     pay.gnrm = gn;
     pay.t = gl_HitTEXT;
+    pay.metallic = metal;
+    pay.roughness = rough;
 }

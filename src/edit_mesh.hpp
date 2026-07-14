@@ -24,6 +24,11 @@ struct EditMesh {
     // --- geometry -----------------------------------------------------------
     std::vector<glm::vec3> pos;      // welded vertex positions
     std::vector<glm::uvec3> tris;    // triangles (indices into pos)
+    // Material preset per tri (index into materials.hpp; 0 = DEFAULT). ALWAYS
+    // sized == tris.size(); every topology op keeps it in sync. Assigned only
+    // through the per-face/per-solid helpers so a logical face stays uniform
+    // (to_render_mesh shares corners within a face).
+    std::vector<uint8_t> tri_material;
 
     // --- topology (derived by rebuild_topology) ------------------------------
     std::vector<uint32_t> tri_face;  // tri -> logical face id
@@ -99,6 +104,12 @@ struct EditMesh {
     // --- edits (geometry only; caller re-derives render data) ----------------
     void transform_verts(const std::vector<uint32_t>& verts, const glm::mat4& M);
     void recompute_bounds();
+
+    // Assign a material preset (materials.hpp index) to whole faces / solids.
+    // Face/solid granularity only — per-tri assignment would split render
+    // corners mid-face.
+    void set_material_faces(const std::vector<uint32_t>& face_ids, uint8_t m);
+    void set_material_solids(const std::vector<uint32_t>& solid_ids, uint8_t m);
 
     // PushPull topology prep: split the face's boundary verts away from its
     // neighbors and stitch zero-height side walls. Returns the verts that move

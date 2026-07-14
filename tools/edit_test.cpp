@@ -110,6 +110,58 @@ int main() {
         CHECK(d.pos.size() == 8, "orphan verts dropped");
     }
 
+    // --- materials (preset ids ride every topology op) ------------------------------
+    {
+        CHECK(em.tri_material.size() == em.tris.size(), "from_mesh sizes tri_material");
+        bool all_default = true;
+        for (uint8_t m : em.tri_material) all_default &= (m == 0);
+        CHECK(all_default, "from_mesh starts everything DEFAULT");
+
+        // Pushpull: walls inherit the pulled face's material.
+        uint32_t top = EditMesh::kNone;
+        for (uint32_t f = 0; f < em.faces.size(); ++f)
+            if (em.faces[f].normal.z > 0.9f) top = f;
+        EditMesh pm = em;
+        pm.set_material_faces({top}, 4); // COPPER
+        auto moving = pm.pushpull_prepare(top);
+        CHECK(pm.tri_material.size() == pm.tris.size(), "pushpull keeps tri_material sized");
+        int copper = 0;
+        for (uint8_t m : pm.tri_material) copper += (m == 4);
+        CHECK(copper == 10, "top (2) + walls (8) carry the face material");
+
+        pm.transform_verts(moving, glm::translate(glm::mat4(1.0f), glm::vec3(0, 0, 1)));
+        pm.rebuild_topology();
+        CHECK(pm.tri_material.size() == pm.tris.size(), "bake keeps tri_material sized");
+        bool uniform = true; // faces must stay material-uniform (render corners)
+        for (const auto& f : pm.faces)
+            for (uint32_t t : f.tris)
+                uniform &= (pm.tri_material[t] == pm.tri_material[f.tris[0]]);
+        CHECK(uniform, "rebuild harmonizes materials per face");
+        uint32_t top2 = EditMesh::kNone;
+        for (uint32_t f = 0; f < pm.faces.size(); ++f)
+            if (pm.faces[f].normal.z > 0.9f) top2 = f;
+        CHECK(top2 != EditMesh::kNone && pm.tri_material[pm.faces[top2].tris[0]] == 4,
+              "pulled face keeps its material after bake");
+
+        // Duplicate copies materials; delete filters them in sync.
+        EditMesh d = em;
+        d.set_material_solids({0}, 5); // BRASS
+        auto nv = d.duplicate_solids({0});
+        CHECK(d.tri_material.size() == d.tris.size(), "duplicate keeps tri_material sized");
+        bool copied = true;
+        for (uint8_t m : d.tri_material) copied &= (m == 5);
+        CHECK(copied, "duplicate copies the source materials");
+        d.transform_verts(nv, glm::translate(glm::mat4(1.0f), glm::vec3(5, 0, 0)));
+        d.rebuild_topology();
+        d.set_material_solids({0}, 2); // original -> STEEL 316L, copy stays BRASS
+        d.delete_solids({0});
+        d.rebuild_topology();
+        CHECK(d.tri_material.size() == d.tris.size(), "delete keeps tri_material sized");
+        bool survived = true;
+        for (uint8_t m : d.tri_material) survived &= (m == 5);
+        CHECK(survived, "surviving solid keeps its material through compaction");
+    }
+
     // --- raycast -------------------------------------------------------------------
     {
         EditMesh::RayHit rh;

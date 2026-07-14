@@ -1,6 +1,7 @@
 #include "ui.hpp"
 
 #include "hdri.hpp"
+#include "materials.hpp"
 #include "theme.hpp"
 #include "vk_util.hpp"
 
@@ -414,7 +415,7 @@ void Ui::sidebar(SidebarState& s, bool* open) {
     // Object tree.
     ImGui::TextDisabled("OBJECTS");
     {
-        float reserve = 318.0f; // environment section + stats below
+        float reserve = 460.0f; // material + environment sections + stats below
         float h = std::max(80.0f, ImGui::GetContentRegionAvail().y - reserve);
         ImGui::BeginChild("##objtree", ImVec2(0, h), ImGuiChildFlags_None);
         for (int i = 0; i < (int)s.solids.size(); ++i) {
@@ -461,6 +462,31 @@ void Ui::sidebar(SidebarState& s, bool* open) {
         }
         ImGui::EndChild();
     }
+    ImGui::Separator();
+
+    // Materials — fixed presets only, by design (materials.hpp). A swatch of
+    // the albedo + the name per button; no parameters, nothing to tweak.
+    // Applies to the selection (face/object mode), or everything if none.
+    ImGui::TextDisabled("MATERIAL");
+    {
+        float bw = (ImGui::GetContentRegionAvail().x - 4.0f) / 2.0f;
+        for (int i = 0; i < kMaterialCount; ++i) {
+            if (i % 2) ImGui::SameLine(0, 4.0f);
+            ImGui::PushID(2000 + i);
+            ImVec2 p = ImGui::GetCursorScreenPos();
+            if (ImGui::Button("##mat", ImVec2(bw, 0))) s.clicked_material = i;
+            ImVec2 bs = ImGui::GetItemRectSize();
+            const glm::vec3& a = kMaterials[i].albedo;
+            ImU32 sw = ImGui::ColorConvertFloat4ToU32(
+                ImVec4(srgb_to_linear(a.x), srgb_to_linear(a.y), srgb_to_linear(a.z), 1.0f));
+            float my = p.y + bs.y * 0.5f;
+            dl->AddRectFilled(ImVec2(p.x + 6, my - 4), ImVec2(p.x + 14, my + 4), sw);
+            dl->AddText(ImVec2(p.x + 19, p.y + (bs.y - ImGui::GetFontSize()) * 0.5f),
+                        u32(MUTE), kMaterials[i].name);
+            ImGui::PopID();
+        }
+    }
+    ImGui::Dummy(ImVec2(0, 4));
     ImGui::Separator();
 
     // Environment (easyhdri picker): two-up thumbnail grid + scroll, so any

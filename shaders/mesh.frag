@@ -1,15 +1,21 @@
 #version 450
 
 layout(location = 0) in vec3 v_normal;
-layout(location = 1) in vec3 v_color;
+layout(location = 1) in vec3 v_color; // r = material preset id / 255 (materials.hpp)
 layout(location = 2) in float v_clip;
 layout(location = 3) in vec3 v_world;
 layout(location = 0) out vec4 frag_color;
 
 layout(set = 0, binding = 0) uniform Env {
-    vec4 sh[9];   // irradiance SH of the active HDRI (cosine-convolved)
-    vec4 params;  // x = IBL on, y = intensity, z = rotation about +Z (rad)
+    vec4 sh[9];         // irradiance SH of the active HDRI (cosine-convolved)
+    vec4 params;        // x = IBL on, y = intensity, z = rotation about +Z (rad), w = scene radius
+    vec4 mat_albedo[8]; // preset albedo, LINEAR rgb (materials.hpp)
+    vec4 mat_mr[8];     // x = metallic, y = roughness, z = imperfection strength
 } env;
+
+// Packed imperfection maps: R = smudges, G = scratches, B = metal grain.
+// EVERY material runs through this layer — no clean-room CG look.
+layout(set = 0, binding = 1) uniform sampler2D imperfections;
 
 layout(push_constant) uniform PC {
     mat4 mvp;
@@ -18,6 +24,22 @@ layout(push_constant) uniform PC {
     vec4 eye_mode;  // xyz = world-space eye, w = mode (0 lit, 1 contour)
     mat4 preview;   // (vertex stage)
 } pc;
+
+const float PI = 3.14159265;
+
+// Irradiance SH evaluated at (already env-rotated) direction n.
+vec3 sh_irradiance(vec3 n) {
+    vec3 irr = env.sh[0].rgb * 0.282095
+             + env.sh[1].rgb * (0.488603 * n.y)
+             + env.sh[2].rgb * (0.488603 * n.z)
+             + env.sh[3].rgb * (0.488603 * n.x)
+             + env.sh[4].rgb * (1.092548 * n.x * n.y)
+             + env.sh[5].rgb * (1.092548 * n.y * n.z)
+             + env.sh[6].rgb * (0.315392 * (3.0 * n.z * n.z - 1.0))
+             + env.sh[7].rgb * (1.092548 * n.x * n.z)
+             + env.sh[8].rgb * (0.546274 * (n.x * n.x - n.y * n.y));
+    return max(irr, vec3(0.0));
+}
 
 void main() {
     if (v_clip > 0.5) discard; // ceiling clip
@@ -45,34 +67,65 @@ void main() {
     vec3 V = normalize(pc.eye_mode.xyz - v_world);
     if (dot(N, V) < 0.0) N = -N;
 
+    // --- material preset (id rides v_color.r; table mirrors materials.hpp) --
+    int mid = clamp(int(round(v_color.r * 255.0)), 0, 7);
+    vec3 albedo = env.mat_albedo[mid].rgb;
+    float metal = env.mat_mr[mid].x;
+    float rough = env.mat_mr[mid].y;
+
+    // --- forced imperfection layer: triplanar smudges/scratches/grain -------
+    vec3 tw = pow(abs(N), vec3(4.0));
+    tw /= (tw.x + tw.y + tw.z);
+    float ts = 1.2 / max(env.params.w, 1e-4); // world-space tile scale
+    vec3 imp = texture(imperfections, v_world.yz * ts).rgb * tw.x
+             + texture(imperfections, v_world.xz * ts).rgb * tw.y
+             + texture(imperfections, v_world.xy * ts).rgb * tw.z;
+    rough = clamp(rough + (imp.r - 0.5) * 0.22 + imp.g * 0.18
+                  + (imp.b - 0.5) * 0.30 * env.mat_mr[mid].z, 0.04, 1.0);
+    albedo *= (1.0 + (imp.g - 0.5) * 0.10 * metal)   // scratches catch light on metal
+            * (1.0 + (imp.r - 0.5) * 0.06);          // faint smudge mottle on everything
+
     float ambient = pc.params.x;
     float intensity = pc.params.y;
 
+    float ndl = max(dot(N, L), 0.0);
+    float ndv = clamp(dot(N, V), 0.0, 1.0);
+    vec3 F0 = mix(vec3(0.04), albedo, metal);
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);
+    // GGX-ish key highlight: tightens with smoothness, tinted by Fresnel.
+    vec3 H = normalize(L + V);
+    float spec_pow = exp2(10.0 * (1.0 - rough));
+    vec3 key_spec = F * pow(max(dot(N, H), 0.0), spec_pow) * ndl * intensity *
+                    (0.25 + spec_pow * 0.02);
+
     vec3 lit;
     if (env.params.x > 0.5) {
-        // --- HDRI diffuse IBL: irradiance SH evaluated at the (rotated) normal.
+        // --- HDRI IBL: diffuse SH at the normal, crude prefiltered specular
+        // from the SH at the reflected direction (both env-rotated). The SH is
+        // far too blurry to read as a reflection on its own, so amplify its
+        // variance around the DC (mean-preserving contrast) — metals get the
+        // bright-panel / dark-floor gradient that sells the material.
         float ca = cos(env.params.z), sa = sin(env.params.z);
         vec3 n = vec3(ca * N.x + sa * N.y, -sa * N.x + ca * N.y, N.z);
-        vec3 irr = env.sh[0].rgb * 0.282095
-                 + env.sh[1].rgb * (0.488603 * n.y)
-                 + env.sh[2].rgb * (0.488603 * n.z)
-                 + env.sh[3].rgb * (0.488603 * n.x)
-                 + env.sh[4].rgb * (1.092548 * n.x * n.y)
-                 + env.sh[5].rgb * (1.092548 * n.y * n.z)
-                 + env.sh[6].rgb * (0.315392 * (3.0 * n.z * n.z - 1.0))
-                 + env.sh[7].rgb * (1.092548 * n.x * n.z)
-                 + env.sh[8].rgb * (0.546274 * (n.x * n.x - n.y * n.y));
-        irr = max(irr, vec3(0.0));
+        vec3 R = reflect(-V, N);
+        vec3 r = vec3(ca * R.x + sa * R.y, -sa * R.x + ca * R.y, R.z);
+        vec3 diff = albedo * (1.0 - metal) * (sh_irradiance(n) / PI) * env.params.y;
+        // Linear variance boost around the scalar DC: smooth (no ridge
+        // sharpening), and metals get real darks + brights instead of the
+        // uniformly-lit clay look the raw SH blur produces.
+        float dc = max(dot(env.sh[0].rgb, vec3(0.2126, 0.7152, 0.0722)) * 0.282095 / PI, 1e-4);
+        vec3 se = max(vec3(dc) + (sh_irradiance(r) / PI - dc) * (1.0 + 2.2 * metal), vec3(0.0));
+        vec3 spec = F * se * env.params.y * (1.0 - rough * 0.8) * (1.0 - 0.15 * metal);
         // A modest key light keeps face separation crisp on top of the soft IBL.
-        float ndl = max(dot(N, L), 0.0);
-        lit = v_color * (irr / 3.14159265 * env.params.y + ndl * 0.25 * intensity);
+        vec3 key = albedo * (1.0 - metal) * ndl * 0.25 * intensity + key_spec;
+        lit = diff + spec + key;
     } else {
         // Fallback: directional + hemispherical fill (no HDRI loaded).
-        float ndl = max(dot(N, L), 0.0);
         float wrap = ndl * 0.8 + 0.2;
         float hemi = 0.5 + 0.5 * N.z;
         vec3 fill = mix(vec3(0.10, 0.11, 0.13), vec3(0.020, 0.020, 0.024), hemi) * intensity;
-        lit = v_color * (ambient + wrap * intensity * 0.85) + fill;
+        lit = albedo * (1.0 - metal * 0.7) * (ambient + wrap * intensity * 0.85) +
+              fill * mix(vec3(1.0), F, metal) + key_spec;
     }
     float alpha = (pc.params.w > 0.0) ? pc.params.w : 1.0;
     frag_color = vec4(lit, alpha);

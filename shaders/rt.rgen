@@ -2,9 +2,10 @@
 #extension GL_EXT_ray_tracing : require
 
 // Progressive path tracer: one sample per pixel per frame, jittered + seeded by
-// the frame index; AccumPass averages frames while the view is still. Diffuse
-// bounces with cosine sampling; radiance comes entirely from the HDRI (sampled
-// on miss), which is exactly the studio-render look the shaded mode fakes.
+// the frame index; AccumPass averages frames while the view is still. Dielectric
+// bounces are cosine diffuse, conductors are roughness-blurred tinted mirrors
+// (material presets resolved in rchit); radiance comes entirely from the HDRI
+// (sampled on miss), which is exactly the studio-render look the shaded mode fakes.
 layout(binding = 0) uniform accelerationStructureEXT topLevelAS;
 layout(binding = 1, rgba16f) uniform image2D outImage;
 layout(binding = 4) uniform sampler2D envMap; // equirect radiance
@@ -19,8 +20,9 @@ layout(push_constant) uniform PC {
 struct Payload {
     vec3 albedo;
     vec3 nrm;   // shading normal, faced toward the ray origin
-    vec3 gnrm;  // geometric facet normal (terminator-safe offsets)
     float t;    // hit distance; < 0 = miss
+    float metallic;  // material preset params (rchit resolves the table +
+    float roughness; // imperfection layer at the hit point)
 };
 layout(location = 0) rayPayloadEXT Payload pay;
 
@@ -87,12 +89,21 @@ void main() {
                 break;
             }
             // Terminator guard: offset along the GEOMETRIC normal (a shading-
-            // normal offset can start the next ray underneath the neighboring
-            // facet on curved surfaces, leaking paths into the solid) and keep
-            // sampled directions above the actual facet plane.
+            // normal offset can start the next ray under the neighboring facet
+            // on curved surfaces) and keep directions above the facet plane.
             origin = origin + dir * pay.t + pay.gnrm * eps;
-            throughput *= pay.albedo;
-            dir = cosine_sample(pay.nrm, rng);
+            if (pay.metallic > 0.5) {
+                // Conductor: tinted mirror; roughness lerps toward a cosine
+                // lobe (rough^2 keeps polished metals crisp).
+                vec3 spec = reflect(dir, pay.nrm);
+                float k = pay.roughness * pay.roughness;
+                dir = normalize(mix(spec, cosine_sample(pay.nrm, rng), k));
+                throughput *= pay.albedo;
+            } else {
+                // Dielectric: cosine diffuse over the non-metal albedo.
+                throughput *= pay.albedo * (1.0 - pay.metallic);
+                dir = cosine_sample(pay.nrm, rng);
+            }
             float below = dot(dir, pay.gnrm);
             if (below < 0.0) dir = normalize(dir - 2.0 * below * pay.gnrm);
 

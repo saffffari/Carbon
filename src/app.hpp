@@ -32,8 +32,10 @@ class App {
 public:
     // autoshot: render a few frames, save one PNG, then exit (headless smoke test).
     // start_mode: initial display mode (for --mode smoke tests); -1 = default.
+    // mat_all: assign this material preset to everything on load (--mat smoke
+    // tests; -1 = leave DEFAULT).
     void run(const std::string& initial_file, bool autoshot = false, int start_mode = -1,
-             const std::string& start_env = "", int start_emode = -1);
+             const std::string& start_env = "", int start_emode = -1, int mat_all = -1);
 
 private:
     void init_window();
@@ -163,6 +165,7 @@ private:
     bool light_object_ = true; // mean albedo is light -> edges draw in dark ink
 
     bool autoshot_ = false;
+    int mat_all_ = -1; // --mat N: preset applied to everything on load
     bool screenshot_pending_ = false;
     uint64_t frame_no_ = 0;
     float fps_ema_ = 60.0f;

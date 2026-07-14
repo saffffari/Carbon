@@ -17,10 +17,15 @@ struct MeshPush {
 
 // Environment uniform consumed by mesh.frag (set 0, binding 0). sh[] is the
 // cosine-convolved irradiance SH of the active HDRI; params.x = IBL on,
-// params.y = intensity, params.z = rotation about +Z (radians).
+// params.y = intensity, params.z = rotation about +Z (radians), params.w =
+// scene radius (triplanar imperfection tile scale). mat_* mirror the preset
+// table in materials.hpp: albedo.rgb LINEAR; mr = metallic, roughness,
+// imperfection strength. std140-safe (vec4 arrays only).
 struct EnvUbo {
     glm::vec4 sh[9];
     glm::vec4 params;
+    glm::vec4 mat_albedo[8];
+    glm::vec4 mat_mr[8];
 };
 
 // Rasterizes a triangle mesh with simple Lambert/half-Lambert shading into the
@@ -50,6 +55,11 @@ public:
     }
     VkBuffer vbo() const { return vbo_; }
 
+    // Packed imperfection maps (R = smudges, G = scratches, B = metal grain),
+    // built once in init; the path tracer binds the same texture.
+    VkImageView imperfection_view() const { return imp_view_; }
+    VkSampler imperfection_sampler() const { return imp_sampler_; }
+
 private:
     VkPipeline create_pipeline(VkContext& ctx, Pipe variant);
     void destroy_buffers();
@@ -69,6 +79,11 @@ private:
     VkDescriptorSet dset_ = VK_NULL_HANDLE;
     VkBuffer ubo_ = VK_NULL_HANDLE;
     VmaAllocation ubo_alloc_ = nullptr;
+
+    VkImage imp_image_ = VK_NULL_HANDLE; // combined imperfection maps (RGBA8)
+    VmaAllocation imp_alloc_ = nullptr;
+    VkImageView imp_view_ = VK_NULL_HANDLE;
+    VkSampler imp_sampler_ = VK_NULL_HANDLE;
 
     VkBuffer vbo_ = VK_NULL_HANDLE;
     VmaAllocation vbo_alloc_ = nullptr;

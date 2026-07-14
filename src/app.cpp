@@ -1,6 +1,7 @@
 #include "app.hpp"
 
 #include "exporter.hpp"
+#include "materials.hpp"
 #include "mesh_loader.hpp"
 #include "ply_writer.hpp"
 #include "screenshot.hpp"
@@ -18,10 +19,11 @@
 namespace photon {
 
 void App::run(const std::string& initial_file, bool autoshot, int start_mode,
-              const std::string& start_env, int start_emode) {
+              const std::string& start_env, int start_emode, int mat_all) {
     autoshot_ = autoshot;
     if (start_mode >= 0 && start_mode <= 3) display_ = (DisplayMode)start_mode;
     if (start_emode >= 0 && start_emode <= 3) edit_mode_ = (EditMode)start_emode;
+    if (mat_all >= 0 && mat_all < kMaterialCount) mat_all_ = mat_all;
     init_window();
     ctx_.init(window_);
     mesh_renderer_.init(ctx_);
@@ -110,6 +112,11 @@ void App::load_file(const std::string& path) {
     undo_stack_.clear();
     redo_stack_.clear();
     emesh_ = std::move(loaded);
+    if (mat_all_ >= 0) { // --mat N: whole-scene preset for headless smoke tests
+        std::vector<uint32_t> all(emesh_.solid_count);
+        for (uint32_t s = 0; s < emesh_.solid_count; ++s) all[s] = s;
+        emesh_.set_material_solids(all, (uint8_t)mat_all_);
+    }
     rebuild_render_data();
     current_path_ = path;
     file_name_ = std::filesystem::path(path).filename().string();
@@ -136,14 +143,16 @@ void App::rebuild_render_data() {
     feature_verts_ = emesh_.feature_verts();
     // Edge ink must CONTRAST the fill: white-ish parts get dark technical
     // lines, dark parts get white ones (wireframe on the void stays white).
+    // Vertex color now carries the material id, so sample preset albedos.
     {
         double lum = 0.0;
-        size_t n = std::min<size_t>(mesh_.verts.size(), 4096);
+        size_t n = std::min<size_t>(emesh_.tris.size(), 4096);
         for (size_t i = 0; i < n; ++i) {
-            const auto& c = mesh_.verts[i].color;
-            lum += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+            const glm::vec3& a =
+                kMaterials[std::min<int>(emesh_.tri_material[i], kMaterialCount - 1)].albedo;
+            lum += 0.2126 * a.x + 0.7152 * a.y + 0.0722 * a.z;
         }
-        light_object_ = n == 0 || (lum / (255.0 * n)) > 0.45;
+        light_object_ = n == 0 || (lum / (double)n) > 0.45;
     }
     snap_.rebuild(emesh_);
     if (rt_ok_ && !mesh_.empty()) rt_.upload(ctx_, mesh_);
@@ -295,6 +304,24 @@ void App::main_loop() {
                     sel_.assign(1, id);
                 }
             }
+            // Material swatch: apply the preset to the face/object selection,
+            // or to everything when nothing is selected.
+            if (sb.clicked_material >= 0 && cmd_ == Cmd::None && !emesh_.empty()) {
+                uint8_t m = (uint8_t)sb.clicked_material;
+                backup_ = emesh_;
+                push_undo();
+                if (sel_kind_ == EditMode::Face && !sel_.empty()) {
+                    emesh_.set_material_faces(sel_, m);
+                } else if (sel_kind_ == EditMode::Object && !sel_.empty()) {
+                    emesh_.set_material_solids(sel_, m);
+                } else {
+                    std::vector<uint32_t> all(emesh_.solid_count);
+                    for (uint32_t si = 0; si < emesh_.solid_count; ++si) all[si] = si;
+                    emesh_.set_material_solids(all, m);
+                }
+                rebuild_render_data();
+                hint_ = std::string("MATERIAL ") + kMaterials[m].name;
+            }
         }
 
         draw_editor_overlay();
@@ -325,6 +352,12 @@ void App::main_loop() {
             if (const HdriEntry* he = hdri_.active_entry()) {
                 for (int i = 0; i < 9; ++i) env.sh[i] = glm::vec4(he->sh[i], 0.0f);
                 env.params = glm::vec4(1.0f, env_gain_, glm::radians(env_rot_deg_), 0.0f);
+            }
+            env.params.w = scene_radius_; // triplanar imperfection tile scale
+            for (int i = 0; i < kMaterialCount; ++i) {
+                env.mat_albedo[i] = glm::vec4(material_albedo_linear(i), 0.0f);
+                env.mat_mr[i] = glm::vec4(kMaterials[i].metallic, kMaterials[i].roughness,
+                                          kMaterials[i].imperfection, 0.0f);
             }
             mesh_renderer_.update_env(frame.cmd, env);
         }
@@ -377,7 +410,8 @@ void App::main_loop() {
             rp.light_dir = glm::vec4(glm::radians(env_rot_deg_), 0.0f, 0.0f, 0.0f);
             rp.params = glm::vec4((float)(frame_no_ % 100000), he ? env_gain_ : 0.0f,
                                   1.0f, scene_radius_); // env background ON in render mode
-            rt_.render(ctx_, frame, rp, he ? he->view : VK_NULL_HANDLE, hdri_.sampler());
+            rt_.render(ctx_, frame, rp, he ? he->view : VK_NULL_HANDLE, hdri_.sampler(),
+                       mesh_renderer_.imperfection_view(), mesh_renderer_.imperfection_sampler());
             accum_.run(ctx_, frame, accum_count_, reset);
         } else {
             accum_count_ = 0;
@@ -570,7 +604,17 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
                     bool ok = false;
                     if (shift) {
                         out = edited_path(app->current_path_, ".ply");
-                        ok = save_ply(out, app->mesh_, &err);
+                        // Render verts carry material ids in color.r — swap in
+                        // the preset albedos so the PLY holds real colors.
+                        Mesh pm = app->mesh_;
+                        for (auto& v : pm.verts) {
+                            const glm::vec3& a =
+                                kMaterials[std::min<int>(v.color.r, kMaterialCount - 1)].albedo;
+                            v.color = {(uint8_t)(a.x * 255.0f + 0.5f),
+                                       (uint8_t)(a.y * 255.0f + 0.5f),
+                                       (uint8_t)(a.z * 255.0f + 0.5f), 255};
+                        }
+                        ok = save_ply(out, pm, &err);
                     } else {
                         out = edited_path(app->current_path_, ".stl");
                         ok = save_stl(out, app->emesh_, &err);
