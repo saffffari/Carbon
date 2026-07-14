@@ -1,9 +1,13 @@
 #version 460
 #extension GL_EXT_ray_tracing : require
 
-// Primary miss: black background, matching the raster pipeline's clear color.
-layout(location = 0) rayPayloadInEXT vec3 radiance;
+struct Payload {
+    vec3 albedo;
+    vec3 nrm;
+    float t;
+};
+layout(location = 0) rayPayloadInEXT Payload pay;
 
 void main() {
-    radiance = vec3(0.0);
+    pay.t = -1.0; // escaped; raygen gathers the environment
 }

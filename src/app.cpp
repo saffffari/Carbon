@@ -23,6 +23,9 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode) {
     mesh_renderer_.init(ctx_);
     lines_.init(ctx_);
     ssao_.init(ctx_);
+    rt_ok_ = ctx_.rt_supported() && rt_.init(ctx_);
+    if (!rt_ok_) std::printf("[6photon] hardware RT unavailable — RENDERED falls back to shaded\n");
+    accum_.init(ctx_);
     tonemap_.init(ctx_);
     ui_.init(ctx_, window_);
 
@@ -45,6 +48,7 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode) {
     camera_.snap();
 
     if (!initial_file.empty()) load_file(initial_file);
+    if (autoshot_) camera_.snap(); // headless capture: no easing, let accumulation build
 
     main_loop();
     cleanup();
@@ -122,6 +126,8 @@ void App::rebuild_render_data() {
     lines_.upload(ctx_, emesh_.feature_edge_lines(preview_active_ ? &moving_flags_ : nullptr));
     feature_verts_ = emesh_.feature_verts();
     snap_.rebuild(emesh_);
+    if (rt_ok_ && !mesh_.empty()) rt_.upload(ctx_, mesh_);
+    ++geometry_rev_;
 }
 
 void App::refit() {
@@ -268,9 +274,47 @@ void App::main_loop() {
         push.eye_mode = glm::vec4(camera_.position(), 0.0f);
         push.preview = preview_;
 
+        // RENDERED mode: hardware path trace + progressive accumulation. Any
+        // change (view, geometry, env, size, edit preview) restarts the sum.
+        const bool pt_active = (display_ == DisplayMode::PathTraced) && rt_ok_ &&
+                               have_mesh && !preview_active_;
+        if (pt_active) {
+            const HdriEntry* he = hdri_.active_entry();
+            // Epsilon view compare: the camera eases asymptotically, so exact
+            // mat4 equality would reset the accumulator forever.
+            float vp_delta = 0.0f;
+            for (int ci = 0; ci < 4; ++ci)
+                for (int ri = 0; ri < 4; ++ri)
+                    vp_delta = std::max(vp_delta, std::fabs(vp[ci][ri] - prev_pt_vp_[ci][ri]));
+            bool reset = accum_count_ == 0 || prev_geom_rev_ != geometry_rev_ ||
+                         vp_delta > 1e-5f || prev_env_ != hdri_.active() ||
+                         prev_env_gain_ != env_gain_ || prev_env_rot_ != env_rot_deg_ ||
+                         prev_pt_w_ != (uint32_t)fbw || prev_pt_h_ != (uint32_t)fbh;
+            prev_geom_rev_ = geometry_rev_;
+            prev_pt_vp_ = vp;
+            prev_env_ = hdri_.active();
+            prev_env_gain_ = env_gain_;
+            prev_env_rot_ = env_rot_deg_;
+            prev_pt_w_ = (uint32_t)fbw;
+            prev_pt_h_ = (uint32_t)fbh;
+            accum_count_ = reset ? 1 : accum_count_ + 1;
+
+            RtPush rp{};
+            rp.inv_viewproj = glm::inverse(vp);
+            rp.cam_pos = glm::vec4(camera_.position(), 4.0f); // 4 spp per frame
+            rp.light_dir = glm::vec4(glm::radians(env_rot_deg_), 0.0f, 0.0f, 0.0f);
+            rp.params = glm::vec4((float)(frame_no_ % 100000), he ? env_gain_ : 0.0f,
+                                  1.0f, scene_radius_); // env background ON in render mode
+            rt_.render(ctx_, frame, rp, he ? he->view : VK_NULL_HANDLE, hdri_.sampler());
+            accum_.run(ctx_, frame, accum_count_, reset);
+        } else {
+            accum_count_ = 0;
+        }
+
         // Pass 1: fills (AO'd afterwards). Lines wait for the overlay pass so
         // the ink stays clean over the occluded surfaces.
         bool want_ssao = false;
+        if (!pt_active) {
         ctx_.begin_hdr_rendering(frame, bg);
         if (have_mesh) {
             switch (display_) {
@@ -333,6 +377,7 @@ void App::main_loop() {
             }
         }
         ctx_.end_hdr_rendering(frame);
+        } // !pt_active
 
         ctx_.begin_swapchain_rendering(frame, black);
         tonemap_.draw(frame, ctx_.hdr_view(), grade_);

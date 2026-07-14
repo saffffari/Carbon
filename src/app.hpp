@@ -4,7 +4,9 @@
 #include "hdri.hpp"
 #include "line_renderer.hpp"
 #include "mesh.hpp"
+#include "accum_pass.hpp"
 #include "mesh_renderer.hpp"
+#include "rt.hpp"
 #include "post.hpp"
 #include "snap.hpp"
 #include "ssao.hpp"
@@ -80,6 +82,9 @@ private:
     LineRenderer lines_;
     SsaoPass ssao_;
     HdriLibrary hdri_;
+    RtPass rt_;
+    AccumPass accum_;
+    bool rt_ok_ = false;
     TonemapPass tonemap_;
     Ui ui_;
     Camera camera_;
@@ -118,6 +123,15 @@ private:
     bool click_shift_ = false;
     glm::mat4 last_vp_{1.0f};
     glm::vec2 last_viewport_{1.0f, 1.0f};
+
+    // Path-trace accumulation: restart the average on ANY visible change.
+    uint32_t accum_count_ = 0;
+    uint64_t geometry_rev_ = 0;
+    uint64_t prev_geom_rev_ = ~0ull;
+    glm::mat4 prev_pt_vp_{0.0f};
+    int prev_env_ = -1;
+    float prev_env_gain_ = -1.0f, prev_env_rot_ = -1.0f;
+    uint32_t prev_pt_w_ = 0, prev_pt_h_ = 0;
 
     DisplayMode display_ = DisplayMode::Shaded;
     EditMode edit_mode_ = EditMode::Object;

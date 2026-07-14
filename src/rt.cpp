@@ -117,15 +117,16 @@ void RtPass::destroy_buffer(Buffer& b) {
 }
 
 void RtPass::create_pipeline() {
-    // Descriptor set 0: TLAS, output image, vertex SSBO, index SSBO.
-    VkDescriptorSetLayoutBinding binds[4]{};
+    // Descriptor set 0: TLAS, output image, vertex SSBO, index SSBO, env map.
+    VkDescriptorSetLayoutBinding binds[5]{};
     binds[0] = {0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1,
                 VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR, nullptr};
     binds[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR, nullptr};
     binds[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR, nullptr};
     binds[3] = {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR, nullptr};
+    binds[4] = {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR, nullptr};
     VkDescriptorSetLayoutCreateInfo dci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dci.bindingCount = 4;
+    dci.bindingCount = 5;
     dci.pBindings = binds;
     VK_CHECK(vkCreateDescriptorSetLayout(device_, &dci, nullptr, &dsl_));
 
@@ -191,14 +192,15 @@ void RtPass::create_pipeline() {
     vkDestroyShaderModule(device_, rmiss_shadow, nullptr);
     vkDestroyShaderModule(device_, rchit, nullptr);
 
-    VkDescriptorPoolSize sizes[3] = {
+    VkDescriptorPoolSize sizes[4] = {
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VkContext::FRAMES_IN_FLIGHT},
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VkContext::FRAMES_IN_FLIGHT},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * VkContext::FRAMES_IN_FLIGHT},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VkContext::FRAMES_IN_FLIGHT},
     };
     VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pci.maxSets = VkContext::FRAMES_IN_FLIGHT;
-    pci.poolSizeCount = 3;
+    pci.poolSizeCount = 4;
     pci.pPoolSizes = sizes;
     VK_CHECK(vkCreateDescriptorPool(device_, &pci, nullptr, &pool_));
     for (int i = 0; i < VkContext::FRAMES_IN_FLIGHT; ++i) {
@@ -376,7 +378,8 @@ void RtPass::upload(VkContext& ctx, const Mesh& mesh) {
     std::printf("[photon] RT: built BLAS+TLAS (%u tris)\n", triCount);
 }
 
-void RtPass::render(VkContext& ctx, const FrameContext& f, const RtPush& push) {
+void RtPass::render(VkContext& ctx, const FrameContext& f, const RtPush& push,
+                    VkImageView env_view, VkSampler env_sampler) {
     if (!ready()) return;
     VkImage hdr = ctx.hdr_image();
     VkDescriptorSet set = sets_[f.frame_index];
@@ -392,7 +395,8 @@ void RtPass::render(VkContext& ctx, const FrameContext& f, const RtPush& push) {
     imgInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
     VkDescriptorBufferInfo vInfo{vbo_.buf, 0, VK_WHOLE_SIZE};
     VkDescriptorBufferInfo iInfo{ibo_.buf, 0, VK_WHOLE_SIZE};
-    VkWriteDescriptorSet w[4]{};
+    VkDescriptorImageInfo envInfo{env_sampler, env_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet w[5]{};
     w[0] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w[0].pNext = &asInfo;
     w[0].dstSet = set;
@@ -417,7 +421,13 @@ void RtPass::render(VkContext& ctx, const FrameContext& f, const RtPush& push) {
     w[3].descriptorCount = 1;
     w[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     w[3].pBufferInfo = &iInfo;
-    vkUpdateDescriptorSets(device_, 4, w, 0, nullptr);
+    w[4] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    w[4].dstSet = set;
+    w[4].dstBinding = 4;
+    w[4].descriptorCount = 1;
+    w[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    w[4].pImageInfo = &envInfo;
+    vkUpdateDescriptorSets(device_, 5, w, 0, nullptr);
 
     // HDR -> GENERAL for the storage write. UNDEFINED is fine: rgen writes every
     // pixel (rmiss for background, rchit for hits), so nothing needs preserving.

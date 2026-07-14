@@ -13,19 +13,20 @@ struct Mesh;
 struct RtPush {
     glm::mat4 inv_viewproj; // clip -> world, to spawn primary rays
     glm::vec4 cam_pos;      // xyz = eye
-    glm::vec4 light_dir;    // xyz = direction TO the light
-    glm::vec4 params;       // x = ambient, y = light intensity, z = shadows on (>0.5)
+    glm::vec4 light_dir;    // x = env rotation (radians)
+    glm::vec4 params;       // x = frame idx, y = env gain, z = env bg on, w = scene radius
 };
 
-// Hardware ray-tracing pass: builds a BLAS/TLAS from a triangle mesh and renders
-// it with a real rgen / rmiss / rchit pipeline + shader binding table (NOT ray
-// query), writing the result into the per-frame HDR target (which then flows
-// through the existing bloom + tonemap). Mesh-only for this first slice.
+// Hardware path tracer: BLAS/TLAS from the render mesh, a real rgen / rmiss /
+// rchit pipeline + SBT. rgen runs a progressive diffuse path trace lit by the
+// active HDRI (env sampler at binding 4); one jittered sample per frame lands
+// in the HDR target and AccumPass averages while the view holds still.
 class RtPass {
 public:
     bool init(VkContext& ctx);                     // load fn ptrs + pipeline/SBT; false if RT unusable
     void upload(VkContext& ctx, const Mesh& mesh); // (re)build vertex/index buffers + BLAS + TLAS
-    void render(VkContext& ctx, const FrameContext& f, const RtPush& push); // trace into HDR
+    void render(VkContext& ctx, const FrameContext& f, const RtPush& push,
+                VkImageView env_view, VkSampler env_sampler); // trace one sample into HDR
     void shutdown(VkContext& ctx);
     bool ready() const { return pipeline_ != VK_NULL_HANDLE && tlas_ != VK_NULL_HANDLE; }
 
