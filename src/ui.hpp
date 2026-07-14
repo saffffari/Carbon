@@ -1,6 +1,8 @@
 #pragma once
 #include "vk_context.hpp"
 
+#include <glm/glm.hpp>
+
 #include <imgui.h>
 
 #include <cstdint>
@@ -36,6 +38,7 @@ struct HudState {
     // Command line: current input buffer + last status/hint line.
     const char* command_hint = ""; // e.g. "PUSHPULL 14.50" while a command runs
     bool ortho = false;
+    std::string env_name; // active HDRI stem ("" = none)
 };
 
 // Dear ImGui shell: owns ImGui init/shutdown + descriptor pool, applies the
@@ -51,6 +54,10 @@ public:
 
     // Draw the HUD strips. Call between begin_frame and end_frame.
     void hud(const HudState& s);
+
+    // easyhdri-style environment picker (thumbnail grid + rotate/gain).
+    // Draw between begin_frame/end_frame while *open.
+    void env_panel(class HdriLibrary& lib, bool* open, float* rot_deg, float* gain);
 
     bool wants_mouse() const { return ImGui::GetIO().WantCaptureMouse; }
     bool wants_keyboard() const { return ImGui::GetIO().WantCaptureKeyboard; }

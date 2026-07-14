@@ -15,6 +15,48 @@ void MeshRenderer::init(VkContext& ctx) {
     allocator_ = ctx.allocator();
     color_format_ = ctx.hdr_format(); // meshes render into the HDR target
     depth_format_ = ctx.depth_format();
+
+    // Environment UBO + its descriptor set (shared by all pipeline variants).
+    {
+        VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        bci.size = sizeof(EnvUbo);
+        bci.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        VmaAllocationCreateInfo aci{};
+        aci.usage = VMA_MEMORY_USAGE_AUTO;
+        VK_CHECK(vmaCreateBuffer(allocator_, &bci, &aci, &ubo_, &ubo_alloc_, nullptr));
+
+        VkDescriptorSetLayoutBinding b{};
+        b.binding = 0;
+        b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        b.descriptorCount = 1;
+        b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        VkDescriptorSetLayoutCreateInfo slci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        slci.bindingCount = 1;
+        slci.pBindings = &b;
+        VK_CHECK(vkCreateDescriptorSetLayout(device_, &slci, nullptr, &dsl_));
+
+        VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1};
+        VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        pci.maxSets = 1;
+        pci.poolSizeCount = 1;
+        pci.pPoolSizes = &ps;
+        VK_CHECK(vkCreateDescriptorPool(device_, &pci, nullptr, &dpool_));
+        VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        ai.descriptorPool = dpool_;
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &dsl_;
+        VK_CHECK(vkAllocateDescriptorSets(device_, &ai, &dset_));
+
+        VkDescriptorBufferInfo bi{ubo_, 0, sizeof(EnvUbo)};
+        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        w.dstSet = dset_;
+        w.dstBinding = 0;
+        w.descriptorCount = 1;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        w.pBufferInfo = &bi;
+        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+    }
+
     pipeline_ = create_pipeline(ctx, Pipe::Lit);
     pipeline_ghost_ = create_pipeline(ctx, Pipe::Ghost);
     pipeline_depth_ = create_pipeline(ctx, Pipe::DepthOnly);
@@ -115,6 +157,8 @@ VkPipeline MeshRenderer::create_pipeline(VkContext& ctx, Pipe variant) {
         pcr.size = sizeof(MeshPush);
 
         VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        plci.setLayoutCount = 1;
+        plci.pSetLayouts = &dsl_;
         plci.pushConstantRangeCount = 1;
         plci.pPushConstantRanges = &pcr;
         VK_CHECK(vkCreatePipelineLayout(device_, &plci, nullptr, &layout_));
@@ -213,11 +257,26 @@ void MeshRenderer::upload(VkContext& ctx, const Mesh& mesh) {
                 mesh.verts.size(), mesh.triangle_count(), (vbytes + ibytes) / 1e6);
 }
 
+void MeshRenderer::update_env(VkCommandBuffer cmd, const EnvUbo& env) {
+    vkCmdUpdateBuffer(cmd, ubo_, 0, sizeof(EnvUbo), &env);
+    VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    mb.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    mb.dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT;
+    VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    di.memoryBarrierCount = 1;
+    di.pMemoryBarriers = &mb;
+    vkCmdPipelineBarrier2(cmd, &di);
+}
+
 void MeshRenderer::draw(VkCommandBuffer cmd, const MeshPush& push, Pipe pipe) {
     if (!ready()) return;
     VkPipeline p = (pipe == Pipe::Ghost) ? pipeline_ghost_
                  : (pipe == Pipe::DepthOnly) ? pipeline_depth_ : pipeline_;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &dset_, 0,
+                            nullptr);
     VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &vbo_, &offset);
     vkCmdBindIndexBuffer(cmd, ibo_, 0, VK_INDEX_TYPE_UINT32);
@@ -235,6 +294,12 @@ void MeshRenderer::shutdown(VkContext& ctx) {
     if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
     if (pipeline_ghost_) vkDestroyPipeline(device_, pipeline_ghost_, nullptr);
     if (pipeline_depth_) vkDestroyPipeline(device_, pipeline_depth_, nullptr);
+    if (dpool_) vkDestroyDescriptorPool(device_, dpool_, nullptr);
+    if (dsl_) vkDestroyDescriptorSetLayout(device_, dsl_, nullptr);
+    if (ubo_) vmaDestroyBuffer(allocator_, ubo_, ubo_alloc_);
+    dpool_ = VK_NULL_HANDLE;
+    dsl_ = VK_NULL_HANDLE;
+    ubo_ = VK_NULL_HANDLE;
     if (layout_) vkDestroyPipelineLayout(device_, layout_, nullptr);
     pipeline_ = VK_NULL_HANDLE;
     pipeline_ghost_ = VK_NULL_HANDLE;

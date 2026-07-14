@@ -1,5 +1,6 @@
 #include "ui.hpp"
 
+#include "hdri.hpp"
 #include "theme.hpp"
 #include "vk_util.hpp"
 
@@ -280,9 +281,39 @@ void Ui::hud(const HudState& s) {
             std::snprintf(buf, sizeof(buf), "%zu TRI", s.tri_count);
         right_chunk(buf, MUTE);
     }
+    if (!s.env_name.empty()) right_chunk(s.env_name.c_str(), MUTE);
     right_chunk(s.snap_on ? "SNAP ON" : "SNAP OFF", s.snap_on ? GREEN : MUTE);
     if (s.ortho) right_chunk("ORTHO", MUTE);
     right_chunk(display_mode_name(s.display), INK);
+}
+
+void Ui::env_panel(HdriLibrary& lib, bool* open, float* rot_deg, float* gain) {
+    using namespace theme;
+    if (!*open) return;
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 176, 42), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(164, 0), ImGuiCond_Always);
+    if (ImGui::Begin("ENVIRONMENT", open,
+                     ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
+        for (int i = 0; i < (int)lib.entries().size(); ++i) {
+            const HdriEntry& e = lib.entries()[i];
+            bool active = (i == lib.active());
+            ImGui::PushID(i);
+            if (active) ImGui::PushStyleColor(ImGuiCol_Border, lin(ORANGE));
+            if (ImGui::ImageButton("thumb", (ImTextureID)e.thumb_id, ImVec2(128, 64)))
+                lib.set_active(i);
+            if (active) ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", e.name.c_str());
+            ImGui::PopID();
+        }
+        ImGui::PushItemWidth(-1);
+        ImGui::TextUnformatted("ROTATE");
+        ImGui::SliderFloat("##rot", rot_deg, 0.0f, 360.0f, "%.0f");
+        ImGui::TextUnformatted("GAIN");
+        ImGui::SliderFloat("##gain", gain, 0.0f, 3.0f, "%.2f");
+        ImGui::PopItemWidth();
+    }
+    ImGui::End();
 }
 
 void Ui::shutdown(VkContext& ctx) {

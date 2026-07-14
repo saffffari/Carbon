@@ -1,6 +1,7 @@
 #pragma once
 #include "camera.hpp"
 #include "edit_mesh.hpp"
+#include "hdri.hpp"
 #include "line_renderer.hpp"
 #include "mesh.hpp"
 #include "mesh_renderer.hpp"
@@ -55,6 +56,7 @@ private:
     MeshRenderer mesh_renderer_;
     LineRenderer lines_;
     SsaoPass ssao_;
+    HdriLibrary hdri_;
     TonemapPass tonemap_;
     Ui ui_;
     Camera camera_;
@@ -67,6 +69,9 @@ private:
     EditMode edit_mode_ = EditMode::Object;
     bool snap_on_ = true; // snapping is ON by default — the whole point
     GradeParams grade_;
+    bool show_env_panel_ = false;
+    float env_rot_deg_ = 0.0f;
+    float env_gain_ = 1.0f;
 
     std::string current_path_; // full path of the open file
     std::string file_name_;    // stem, for the HUD

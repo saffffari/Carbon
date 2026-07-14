@@ -6,6 +6,11 @@ layout(location = 2) in float v_clip;
 layout(location = 3) in vec3 v_world;
 layout(location = 0) out vec4 frag_color;
 
+layout(set = 0, binding = 0) uniform Env {
+    vec4 sh[9];   // irradiance SH of the active HDRI (cosine-convolved)
+    vec4 params;  // x = IBL on, y = intensity, z = rotation about +Z (rad)
+} env;
+
 layout(push_constant) uniform PC {
     mat4 mvp;
     vec4 light_dir; // xyz = world-space direction TO the light
@@ -34,25 +39,40 @@ void main() {
     }
 
     vec3 L = normalize(pc.light_dir.xyz);
-    // Two-sided: face the normal toward the light hemisphere so back faces (from
-    // CULL_MODE_NONE or inconsistent winding) still shade as solid surfaces.
-    if (dot(N, L) < 0.0) N = -N;
+    // Two-sided: face the normal toward the viewer's hemisphere so back faces
+    // (CULL_MODE_NONE / inconsistent winding) still shade as solid surfaces.
+    vec3 V = normalize(pc.eye_mode.xyz - v_world);
+    if (dot(N, V) < 0.0) N = -N;
 
     float ambient = pc.params.x;
     float intensity = pc.params.y;
 
-    // Mostly-directional lambert with a soft wrap floor: crisper face separation
-    // than pure half-Lambert (a CAD part should read as distinct planes).
-    float ndl = max(dot(N, L), 0.0);
-    float wrap = ndl * 0.8 + 0.2;
-    float diffuse = wrap * intensity * 0.85;
-
-    // A faint hemispherical sky/ground fill so unlit faces don't go pure ambient-flat.
-    float hemi = 0.5 + 0.5 * N.z; // Z-up world
-    vec3 fill = mix(vec3(0.10, 0.11, 0.13), vec3(0.020, 0.020, 0.024), hemi) * intensity;
-
-    // Linear HDR out: the pipeline tonemaps downstream — do NOT tonemap here.
-    vec3 lit = v_color * (ambient + diffuse) + fill;
+    vec3 lit;
+    if (env.params.x > 0.5) {
+        // --- HDRI diffuse IBL: irradiance SH evaluated at the (rotated) normal.
+        float ca = cos(env.params.z), sa = sin(env.params.z);
+        vec3 n = vec3(ca * N.x + sa * N.y, -sa * N.x + ca * N.y, N.z);
+        vec3 irr = env.sh[0].rgb * 0.282095
+                 + env.sh[1].rgb * (0.488603 * n.y)
+                 + env.sh[2].rgb * (0.488603 * n.z)
+                 + env.sh[3].rgb * (0.488603 * n.x)
+                 + env.sh[4].rgb * (1.092548 * n.x * n.y)
+                 + env.sh[5].rgb * (1.092548 * n.y * n.z)
+                 + env.sh[6].rgb * (0.315392 * (3.0 * n.z * n.z - 1.0))
+                 + env.sh[7].rgb * (1.092548 * n.x * n.z)
+                 + env.sh[8].rgb * (0.546274 * (n.x * n.x - n.y * n.y));
+        irr = max(irr, vec3(0.0));
+        // A modest key light keeps face separation crisp on top of the soft IBL.
+        float ndl = max(dot(N, L), 0.0);
+        lit = v_color * (irr / 3.14159265 * env.params.y + ndl * 0.25 * intensity);
+    } else {
+        // Fallback: directional + hemispherical fill (no HDRI loaded).
+        float ndl = max(dot(N, L), 0.0);
+        float wrap = ndl * 0.8 + 0.2;
+        float hemi = 0.5 + 0.5 * N.z;
+        vec3 fill = mix(vec3(0.10, 0.11, 0.13), vec3(0.020, 0.020, 0.024), hemi) * intensity;
+        lit = v_color * (ambient + wrap * intensity * 0.85) + fill;
+    }
     float alpha = (pc.params.w > 0.0) ? pc.params.w : 1.0;
     frag_color = vec4(lit, alpha);
 }

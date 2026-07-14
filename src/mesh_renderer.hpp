@@ -14,6 +14,14 @@ struct MeshPush {
     glm::vec4 eye_mode;  // xyz = world-space eye, w = mode (0 lit, 1 contour)
 };
 
+// Environment uniform consumed by mesh.frag (set 0, binding 0). sh[] is the
+// cosine-convolved irradiance SH of the active HDRI; params.x = IBL on,
+// params.y = intensity, params.z = rotation about +Z (radians).
+struct EnvUbo {
+    glm::vec4 sh[9];
+    glm::vec4 params;
+};
+
 // Rasterizes a triangle mesh with simple Lambert/half-Lambert shading into the
 // HDR target. Follows PointRenderer exactly: init builds the pipeline+layout,
 // upload makes device-local VBO+IBO via a staging copy, draw binds + indexed-draws.
@@ -31,6 +39,10 @@ public:
     // SSAO in ghosted mode).
     enum class Pipe { Lit, Ghost, DepthOnly };
     void draw(VkCommandBuffer cmd, const MeshPush& push, Pipe pipe = Pipe::Lit);
+
+    // Record an update of the environment UBO. Call OUTSIDE any render pass
+    // (right after begin_frame); cheap enough to run every frame.
+    void update_env(VkCommandBuffer cmd, const EnvUbo& env);
 
     bool ready() const {
         return pipeline_ != VK_NULL_HANDLE && index_count_ > 0;
@@ -50,6 +62,12 @@ private:
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ghost_ = VK_NULL_HANDLE;
     VkPipeline pipeline_depth_ = VK_NULL_HANDLE;
+
+    VkDescriptorSetLayout dsl_ = VK_NULL_HANDLE;
+    VkDescriptorPool dpool_ = VK_NULL_HANDLE;
+    VkDescriptorSet dset_ = VK_NULL_HANDLE;
+    VkBuffer ubo_ = VK_NULL_HANDLE;
+    VmaAllocation ubo_alloc_ = nullptr;
 
     VkBuffer vbo_ = VK_NULL_HANDLE;
     VmaAllocation vbo_alloc_ = nullptr;

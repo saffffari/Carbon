@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 
 namespace photon {
@@ -23,6 +24,17 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode) {
     ssao_.init(ctx_);
     tonemap_.init(ctx_);
     ui_.init(ctx_, window_);
+
+    // HDRI folders, easyhdri-style: ship a few CC0 studios, let the user drop
+    // more into ~/.config/6photon/hdri or point SIXP_HDRI_DIR anywhere.
+    hdri_.init(ctx_);
+    {
+        std::vector<std::string> dirs = {std::string(PHOTON_ASSET_DIR) + "/hdri"};
+        if (const char* home = std::getenv("HOME"))
+            dirs.push_back(std::string(home) + "/.config/6photon/hdri");
+        if (const char* d = std::getenv("SIXP_HDRI_DIR")) dirs.push_back(d);
+        hdri_.scan(ctx_, dirs);
+    }
 
     // Neutral technical grade: no vignette, gentle ACES so HDR highlights from
     // the HDRI passes roll off instead of clipping.
@@ -164,6 +176,7 @@ void App::main_loop() {
         if (!ctx_.begin_frame(frame)) continue;
 
         ui_.begin_frame();
+        ui_.env_panel(hdri_, &show_env_panel_, &env_rot_deg_, &env_gain_);
         HudState hud;
         hud.file_name = file_name_;
         hud.tri_count = mesh_.triangle_count();
@@ -172,7 +185,18 @@ void App::main_loop() {
         hud.snap_on = snap_on_;
         hud.fps = fps_ema_;
         hud.ortho = camera_.ortho();
+        if (const HdriEntry* he = hdri_.active_entry()) hud.env_name = he->name;
         ui_.hud(hud);
+
+        // Environment uniforms (outside any render pass).
+        {
+            EnvUbo env{};
+            if (const HdriEntry* he = hdri_.active_entry()) {
+                for (int i = 0; i < 9; ++i) env.sh[i] = glm::vec4(he->sh[i], 0.0f);
+                env.params = glm::vec4(1.0f, env_gain_, glm::radians(env_rot_deg_), 0.0f);
+            }
+            mesh_renderer_.update_env(frame.cmd, env);
+        }
 
         float aspect = (float)fbw / (float)fbh;
         glm::mat4 vp = camera_.proj(aspect) * camera_.view();
@@ -274,6 +298,7 @@ void App::main_loop() {
 
 void App::cleanup() {
     vkDeviceWaitIdle(ctx_.device());
+    hdri_.shutdown(ctx_); // ImGui thumbnail descriptors must go before ImGui does
     ui_.shutdown(ctx_);
     tonemap_.shutdown(ctx_);
     ssao_.shutdown(ctx_);
@@ -319,6 +344,9 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             break;
         case GLFW_KEY_O:
             app->camera_.set_ortho(!app->camera_.ortho());
+            break;
+        case GLFW_KEY_E:
+            app->show_env_panel_ = !app->show_env_panel_;
             break;
         case GLFW_KEY_F12:
             app->screenshot_pending_ = true;
