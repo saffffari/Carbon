@@ -1,6 +1,8 @@
 #include "mesh_renderer.hpp"
 #include "vk_util.hpp"
 
+#include <stb_image.h>
+
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -10,11 +12,122 @@
 
 namespace photon {
 
+namespace {
+
+// Upload pixel data into a new sampled 2D image (device-local, via staging) —
+// the make_texture pattern from hdri.cpp.
+void make_texture(VkContext& ctx, VmaAllocator allocator, const void* pixels,
+                  uint32_t w, uint32_t h, VkFormat format, size_t pixel_bytes,
+                  VkImage* out_img, VmaAllocation* out_alloc, VkImageView* out_view) {
+    const VkDeviceSize bytes = (VkDeviceSize)w * h * pixel_bytes;
+
+    VkBufferCreateInfo sci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    sci.size = bytes;
+    sci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    VmaAllocationCreateInfo sai{};
+    sai.usage = VMA_MEMORY_USAGE_AUTO;
+    sai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VkBuffer staging{};
+    VmaAllocation staging_alloc{};
+    VmaAllocationInfo staging_info{};
+    VK_CHECK(vmaCreateBuffer(allocator, &sci, &sai, &staging, &staging_alloc, &staging_info));
+    std::memcpy(staging_info.pMappedData, pixels, (size_t)bytes);
+    vmaFlushAllocation(allocator, staging_alloc, 0, bytes);
+
+    VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ici.imageType = VK_IMAGE_TYPE_2D;
+    ici.format = format;
+    ici.extent = {w, h, 1};
+    ici.mipLevels = 1;
+    ici.arrayLayers = 1;
+    ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    VmaAllocationCreateInfo aci{};
+    aci.usage = VMA_MEMORY_USAGE_AUTO;
+    VK_CHECK(vmaCreateImage(allocator, &ici, &aci, out_img, out_alloc, nullptr));
+
+    ctx.immediate_submit([&](VkCommandBuffer cmd) {
+        transition_image(cmd, *out_img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                         0, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        VkBufferImageCopy region{};
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = {w, h, 1};
+        vkCmdCopyBufferToImage(cmd, staging, *out_img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                               &region);
+        transition_image(cmd, *out_img, VK_IMAGE_ASPECT_COLOR_BIT,
+                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                         VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                             VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
+                         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    });
+    vmaDestroyBuffer(allocator, staging, staging_alloc);
+
+    VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vci.image = *out_img;
+    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vci.format = format;
+    vci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    VK_CHECK(vkCreateImageView(ctx.device(), &vci, nullptr, out_view));
+}
+
+} // namespace
+
 void MeshRenderer::init(VkContext& ctx) {
     device_ = ctx.device();
     allocator_ = ctx.allocator();
     color_format_ = ctx.hdr_format(); // meshes render into the HDR target
     depth_format_ = ctx.depth_format();
+
+    // Imperfection texture: pack smudges -> R, scratches -> G, metal grain -> B
+    // into one RGBA8 upload. EVERY material samples it (materials.hpp — the
+    // forced no-clean-room layer); the path tracer binds the same image.
+    {
+        const char* files[3] = {"/imperfections/smudges.png",
+                                "/imperfections/scratches.png",
+                                "/imperfections/metal_grain.png"};
+        stbi_uc* maps[3] = {nullptr, nullptr, nullptr};
+        int w = 0, h = 0;
+        bool ok = true;
+        for (int i = 0; i < 3 && ok; ++i) {
+            std::string path = std::string(PHOTON_ASSET_DIR) + files[i];
+            int iw = 0, ih = 0, comp = 0;
+            maps[i] = stbi_load(path.c_str(), &iw, &ih, &comp, 1);
+            if (!maps[i]) ok = false;
+            else if (i == 0) { w = iw; h = ih; }
+            else if (iw != w || ih != h) ok = false;
+        }
+        std::vector<uint8_t> rgba;
+        if (ok) {
+            rgba.resize((size_t)w * h * 4);
+            for (size_t p = 0; p < (size_t)w * h; ++p) {
+                rgba[4 * p + 0] = maps[0][p];
+                rgba[4 * p + 1] = maps[1][p];
+                rgba[4 * p + 2] = maps[2][p];
+                rgba[4 * p + 3] = 255;
+            }
+        } else {
+            std::fprintf(stderr, "[6photon] imperfection maps missing — flat materials\n");
+            w = h = 1;
+            rgba = {128, 0, 128, 255}; // neutral: zero smudge/scratch/grain shift
+        }
+        for (stbi_uc* m : maps)
+            if (m) stbi_image_free(m);
+        make_texture(ctx, allocator_, rgba.data(), (uint32_t)w, (uint32_t)h,
+                     VK_FORMAT_R8G8B8A8_UNORM, 4, &imp_image_, &imp_alloc_, &imp_view_);
+
+        VkSamplerCreateInfo smp{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        smp.magFilter = VK_FILTER_LINEAR;
+        smp.minFilter = VK_FILTER_LINEAR;
+        smp.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+        smp.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT; // triplanar world tiling
+        smp.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        smp.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        VK_CHECK(vkCreateSampler(device_, &smp, nullptr, &imp_sampler_));
+    }
 
     // Environment UBO + its descriptor set (shared by all pipeline variants).
     {
@@ -25,21 +138,26 @@ void MeshRenderer::init(VkContext& ctx) {
         aci.usage = VMA_MEMORY_USAGE_AUTO;
         VK_CHECK(vmaCreateBuffer(allocator_, &bci, &aci, &ubo_, &ubo_alloc_, nullptr));
 
-        VkDescriptorSetLayoutBinding b{};
-        b.binding = 0;
-        b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        b.descriptorCount = 1;
-        b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        VkDescriptorSetLayoutBinding b[2]{};
+        b[0].binding = 0;
+        b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        b[0].descriptorCount = 1;
+        b[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        b[1].binding = 1; // packed imperfection maps
+        b[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        b[1].descriptorCount = 1;
+        b[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         VkDescriptorSetLayoutCreateInfo slci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        slci.bindingCount = 1;
-        slci.pBindings = &b;
+        slci.bindingCount = 2;
+        slci.pBindings = b;
         VK_CHECK(vkCreateDescriptorSetLayout(device_, &slci, nullptr, &dsl_));
 
-        VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1};
+        VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
+                                      {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1}};
         VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         pci.maxSets = 1;
-        pci.poolSizeCount = 1;
-        pci.pPoolSizes = &ps;
+        pci.poolSizeCount = 2;
+        pci.pPoolSizes = ps;
         VK_CHECK(vkCreateDescriptorPool(device_, &pci, nullptr, &dpool_));
         VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         ai.descriptorPool = dpool_;
@@ -48,13 +166,21 @@ void MeshRenderer::init(VkContext& ctx) {
         VK_CHECK(vkAllocateDescriptorSets(device_, &ai, &dset_));
 
         VkDescriptorBufferInfo bi{ubo_, 0, sizeof(EnvUbo)};
-        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        w.dstSet = dset_;
-        w.dstBinding = 0;
-        w.descriptorCount = 1;
-        w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        w.pBufferInfo = &bi;
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        VkDescriptorImageInfo ii{imp_sampler_, imp_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet w[2]{};
+        w[0] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        w[0].dstSet = dset_;
+        w[0].dstBinding = 0;
+        w[0].descriptorCount = 1;
+        w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        w[0].pBufferInfo = &bi;
+        w[1] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        w[1].dstSet = dset_;
+        w[1].dstBinding = 1;
+        w[1].descriptorCount = 1;
+        w[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        w[1].pImageInfo = &ii;
+        vkUpdateDescriptorSets(device_, 2, w, 0, nullptr);
     }
 
     pipeline_ = create_pipeline(ctx, Pipe::Lit);
@@ -297,6 +423,12 @@ void MeshRenderer::shutdown(VkContext& ctx) {
     if (dpool_) vkDestroyDescriptorPool(device_, dpool_, nullptr);
     if (dsl_) vkDestroyDescriptorSetLayout(device_, dsl_, nullptr);
     if (ubo_) vmaDestroyBuffer(allocator_, ubo_, ubo_alloc_);
+    if (imp_sampler_) vkDestroySampler(device_, imp_sampler_, nullptr);
+    if (imp_view_) vkDestroyImageView(device_, imp_view_, nullptr);
+    if (imp_image_) vmaDestroyImage(allocator_, imp_image_, imp_alloc_);
+    imp_sampler_ = VK_NULL_HANDLE;
+    imp_view_ = VK_NULL_HANDLE;
+    imp_image_ = VK_NULL_HANDLE;
     dpool_ = VK_NULL_HANDLE;
     dsl_ = VK_NULL_HANDLE;
     ubo_ = VK_NULL_HANDLE;

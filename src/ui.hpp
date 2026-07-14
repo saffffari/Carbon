@@ -57,6 +57,9 @@ struct SidebarState {
 
     int clicked_solid = -1;
     bool clicked_shift = false;
+    // Material swatch click (materials.hpp preset id): app applies it to the
+    // selection (or everything) — presets only, nothing to edit.
+    int clicked_material = -1;
 };
 
 // Dear ImGui shell: owns ImGui init/shutdown + descriptor pool, applies the

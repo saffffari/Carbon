@@ -101,6 +101,7 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
         em.tris.push_back({a, b, c});
         if (seeded) seeds.push_back((*tri_face_seeds)[i / 3]);
     }
+    em.tri_material.assign(em.tris.size(), 0); // everything starts DEFAULT
 
     em.rebuild_topology(crease_deg, seeded ? &seeds : nullptr);
     return em;
@@ -110,6 +111,7 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
     faces.clear();
     edges.clear();
     tri_face.assign(tris.size(), kNone);
+    tri_material.resize(tris.size(), 0); // safety net for hand-built meshes
     solid_count = 0;
     recompute_bounds();
     if (tris.empty()) return;
@@ -186,6 +188,16 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
                 }
             }
         }
+    }
+
+    // A logical face must be material-uniform (to_render_mesh shares corners
+    // within a face; mixed tris would interpolate material ids). Region growing
+    // can merge differently-assigned tris across a smooth edge — harmonize to
+    // the face's first (lowest-index) tri.
+    for (const Face& f : faces) {
+        if (f.tris.empty()) continue;
+        const uint8_t m = tri_material[f.tris[0]];
+        for (uint32_t t : f.tris) tri_material[t] = m;
     }
 
     // Feature flag: boundary or a face transition.
@@ -271,7 +283,10 @@ Mesh EditMesh::to_render_mesh(std::vector<uint32_t>* out_tri_src,
             uint32_t ridx;
             if (it == corner.end()) {
                 ridx = (uint32_t)m.verts.size();
-                m.verts.push_back({pos[v[k]], glm::vec3(0.0f), {200, 200, 205, 255}});
+                // color.r = material preset id (faces are material-uniform, so
+                // corner sharing is safe); g/b spare; a = editor moving flag
+                // (255 = static — app flips it to 0 on dragged verts).
+                m.verts.push_back({pos[v[k]], glm::vec3(0.0f), {tri_material[t], 0, 0, 255}});
                 if (out_vert_src) out_vert_src->push_back(v[k]);
                 corner.emplace(key, ridx);
             } else {
@@ -435,9 +450,12 @@ std::vector<uint32_t> EditMesh::pushpull_prepare(uint32_t face) {
     // the pull goes along +normal; a pull along -normal flips them inside out,
     // which is fine — shading is two-sided and topology gets rebuilt on bake).
     uint32_t wall_face = (uint32_t)faces.size();
+    const uint8_t wall_mat = F.tris.empty() ? 0 : tri_material[F.tris[0]];
+    const uint32_t wall_solid = F.solid;   // read before emplace_back — it may
+    const glm::vec3 wall_normal = F.normal; // reallocate and dangle F
     faces.emplace_back();
-    faces.back().solid = F.solid;
-    faces.back().normal = F.normal;
+    faces.back().solid = wall_solid;
+    faces.back().normal = wall_normal;
     for (const BEdge& e : boundary) {
         uint32_t a = e.a, b = e.b, a2 = dup[e.a], b2 = dup[e.b];
         uint32_t t0 = (uint32_t)tris.size();
@@ -445,12 +463,15 @@ std::vector<uint32_t> EditMesh::pushpull_prepare(uint32_t face) {
         tris.push_back({a, b2, a2});
         tri_face.push_back(wall_face);
         tri_face.push_back(wall_face);
+        tri_material.push_back(wall_mat); // walls inherit the pulled face's look
+        tri_material.push_back(wall_mat);
         faces.back().tris.push_back(t0);
         faces.back().tris.push_back(t0 + 1);
     }
 
-    // Moving set = every vert the face's tris now reference.
-    for (uint32_t t : F.tris) {
+    // Moving set = every vert the face's tris now reference. (faces[face], not
+    // F: the emplace_back above may have reallocated the vector.)
+    for (uint32_t t : faces[face].tris) {
         moving.push_back(tris[t].x);
         moving.push_back(tris[t].y);
         moving.push_back(tris[t].z);
@@ -468,6 +489,7 @@ std::vector<uint32_t> EditMesh::duplicate_solids(const std::vector<uint32_t>& so
     std::unordered_map<uint32_t, uint32_t> vmap;
     std::vector<uint32_t> new_verts;
     std::vector<glm::uvec3> new_tris;
+    std::vector<uint8_t> new_mats; // copies keep their materials
     for (const Face& f : faces) {
         if (f.solid >= take.size() || !take[f.solid]) continue;
         for (uint32_t t : f.tris) {
@@ -485,18 +507,26 @@ std::vector<uint32_t> EditMesh::duplicate_solids(const std::vector<uint32_t>& so
                 }
             }
             new_tris.push_back(tr);
+            new_mats.push_back(tri_material[t]);
         }
     }
     tris.insert(tris.end(), new_tris.begin(), new_tris.end());
+    tri_material.insert(tri_material.end(), new_mats.begin(), new_mats.end());
     return new_verts;
 }
 
 namespace {
 // Rebuild pos/tris keeping only the tris whose keep flag is set; drops orphans.
+// tri_material is filtered in lockstep so it stays sized == tris.
 void compact(EditMesh& em, const std::vector<uint8_t>& keep_tri) {
+    em.tri_material.resize(em.tris.size(), 0); // guard hand-built meshes
     std::vector<glm::uvec3> kept;
+    std::vector<uint8_t> kept_mat;
     for (size_t t = 0; t < em.tris.size(); ++t)
-        if (keep_tri[t]) kept.push_back(em.tris[t]);
+        if (keep_tri[t]) {
+            kept.push_back(em.tris[t]);
+            kept_mat.push_back(em.tri_material[t]);
+        }
     std::vector<uint32_t> vmap(em.pos.size(), EditMesh::kNone);
     std::vector<glm::vec3> np;
     for (auto& tr : kept)
@@ -509,6 +539,7 @@ void compact(EditMesh& em, const std::vector<uint8_t>& keep_tri) {
         }
     em.pos = std::move(np);
     em.tris = std::move(kept);
+    em.tri_material = std::move(kept_mat);
 }
 } // namespace
 
@@ -549,6 +580,21 @@ void EditMesh::recompute_bounds() {
     }
     bmin = lo;
     bmax = hi;
+}
+
+void EditMesh::set_material_faces(const std::vector<uint32_t>& face_ids, uint8_t m) {
+    for (uint32_t f : face_ids)
+        if (f < faces.size())
+            for (uint32_t t : faces[f].tris) tri_material[t] = m;
+}
+
+void EditMesh::set_material_solids(const std::vector<uint32_t>& solid_ids, uint8_t m) {
+    std::vector<uint8_t> take(solid_count, 0);
+    for (uint32_t s : solid_ids)
+        if (s < solid_count) take[s] = 1;
+    for (const Face& f : faces)
+        if (f.solid < take.size() && take[f.solid])
+            for (uint32_t t : f.tris) tri_material[t] = m;
 }
 
 } // namespace photon

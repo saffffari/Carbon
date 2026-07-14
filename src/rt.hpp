@@ -18,15 +18,18 @@ struct RtPush {
 };
 
 // Hardware path tracer: BLAS/TLAS from the render mesh, a real rgen / rmiss /
-// rchit pipeline + SBT. rgen runs a progressive diffuse path trace lit by the
-// active HDRI (env sampler at binding 4); one jittered sample per frame lands
-// in the HDR target and AccumPass averages while the view holds still.
+// rchit pipeline + SBT. rgen runs a progressive path trace (cosine diffuse +
+// rough conductor bounces from the material presets) lit by the active HDRI
+// (env sampler at binding 4; imperfection maps at binding 5); one jittered
+// sample per frame lands in the HDR target and AccumPass averages while the
+// view holds still.
 class RtPass {
 public:
     bool init(VkContext& ctx);                     // load fn ptrs + pipeline/SBT; false if RT unusable
     void upload(VkContext& ctx, const Mesh& mesh); // (re)build vertex/index buffers + BLAS + TLAS
     void render(VkContext& ctx, const FrameContext& f, const RtPush& push,
-                VkImageView env_view, VkSampler env_sampler); // trace one sample into HDR
+                VkImageView env_view, VkSampler env_sampler,
+                VkImageView imp_view, VkSampler imp_sampler); // trace one sample into HDR
     void shutdown(VkContext& ctx);
     bool ready() const { return pipeline_ != VK_NULL_HANDLE && tlas_ != VK_NULL_HANDLE; }
 
