@@ -135,37 +135,40 @@ void Ui::apply_theme() {
     ImVec4 orange = lin(ORANGE);
     ImVec4 transp(0, 0, 0, 0);
 
+    // LINEWORK: fills stay transparent or near-void; structure comes from
+    // hairline strokes and ink text. Orange appears ONLY where something is
+    // SELECTED (plus the view cube, the one standing accent).
     ImVec4* c = s.Colors;
     c[ImGuiCol_Text] = lin(INK);
     c[ImGuiCol_TextDisabled] = lin(MUTE);
     c[ImGuiCol_TextSelectedBg] = ImVec4(orange.x, orange.y, orange.z, 0.25f);
     c[ImGuiCol_WindowBg] = lin(BG_WELL);
-    c[ImGuiCol_ChildBg] = lin(BG_WELL);
+    c[ImGuiCol_ChildBg] = transp;
     c[ImGuiCol_PopupBg] = lin(BG_WELL);
     c[ImGuiCol_MenuBarBg] = lin(BG_WELL);
     c[ImGuiCol_FrameBg] = lin(BG_CANVAS);
     c[ImGuiCol_FrameBgHovered] = lin(BG_RAISED);
     c[ImGuiCol_FrameBgActive] = lin(BG_HOVER);
-    c[ImGuiCol_Button] = lin(BG_RAISED);
-    c[ImGuiCol_ButtonHovered] = lin(BG_HOVER);
-    c[ImGuiCol_ButtonActive] = orange;
-    c[ImGuiCol_Header] = lin(BG_RAISED);
-    c[ImGuiCol_HeaderHovered] = lin(BG_HOVER);
-    c[ImGuiCol_HeaderActive] = lin(BG_HOVER);
+    c[ImGuiCol_Button] = transp;                 // outline buttons: border draws the shape
+    c[ImGuiCol_ButtonHovered] = ImVec4(lin(INK).x, lin(INK).y, lin(INK).z, 0.06f);
+    c[ImGuiCol_ButtonActive] = ImVec4(lin(INK).x, lin(INK).y, lin(INK).z, 0.12f);
+    c[ImGuiCol_Header] = transp;
+    c[ImGuiCol_HeaderHovered] = ImVec4(lin(INK).x, lin(INK).y, lin(INK).z, 0.06f);
+    c[ImGuiCol_HeaderActive] = ImVec4(lin(INK).x, lin(INK).y, lin(INK).z, 0.10f);
     c[ImGuiCol_TitleBg] = lin(BG_WELL);
     c[ImGuiCol_TitleBgActive] = lin(BG_WELL);
     c[ImGuiCol_Border] = lin(BG_RAISED);
     c[ImGuiCol_BorderShadow] = transp;
     c[ImGuiCol_Separator] = lin(BG_RAISED);
-    c[ImGuiCol_SeparatorHovered] = orange;
-    c[ImGuiCol_SeparatorActive] = orange;
-    c[ImGuiCol_CheckMark] = orange;
-    c[ImGuiCol_SliderGrab] = orange;
-    c[ImGuiCol_SliderGrabActive] = orange;
+    c[ImGuiCol_SeparatorHovered] = lin(MUTE);
+    c[ImGuiCol_SeparatorActive] = lin(INK);
+    c[ImGuiCol_CheckMark] = lin(INK);
+    c[ImGuiCol_SliderGrab] = lin(INK);           // instruments draw in ink, not accent
+    c[ImGuiCol_SliderGrabActive] = lin(INK);
     c[ImGuiCol_ScrollbarBg] = transp;
     c[ImGuiCol_ScrollbarGrab] = lin(BG_HOVER);
     c[ImGuiCol_ScrollbarGrabHovered] = lin(MUTE);
-    c[ImGuiCol_ScrollbarGrabActive] = orange;
+    c[ImGuiCol_ScrollbarGrabActive] = lin(INK);
     c[ImGuiCol_Tab] = lin(BG_WELL);
     c[ImGuiCol_TabHovered] = lin(BG_HOVER);
     c[ImGuiCol_TabActive] = lin(BG_RAISED);
@@ -315,7 +318,7 @@ void Ui::sidebar(SidebarState& s, bool* open) {
             if (i) ImGui::SameLine(0, 4.0f);
             bool active = ((int)*s.edit_mode == i);
             ImGui::PushStyleColor(ImGuiCol_Text, active ? lin(mc[i].col) : lin(MUTE));
-            ImGui::PushStyleColor(ImGuiCol_Button, active ? lin(BG_HOVER) : lin(BG_RAISED));
+            ImGui::PushStyleColor(ImGuiCol_Border, active ? lin(mc[i].col) : lin(BG_RAISED));
             if (ImGui::Button(mc[i].l, ImVec2(bw, 0))) *s.edit_mode = (EditMode)i;
             ImGui::PopStyleColor(2);
         }
@@ -331,7 +334,7 @@ void Ui::sidebar(SidebarState& s, bool* open) {
             if (i % 2) ImGui::SameLine(0, 4.0f);
             bool active = ((int)*s.display == i);
             ImGui::PushStyleColor(ImGuiCol_Text, active ? lin(INK) : lin(MUTE));
-            ImGui::PushStyleColor(ImGuiCol_Button, active ? lin(BG_HOVER) : lin(BG_RAISED));
+            ImGui::PushStyleColor(ImGuiCol_Border, active ? lin(INK) : lin(BG_RAISED));
             if (ImGui::Button(dm[i], ImVec2(bw, 0))) *s.display = (DisplayMode)i;
             ImGui::PopStyleColor(2);
         }
@@ -342,7 +345,7 @@ void Ui::sidebar(SidebarState& s, bool* open) {
     {
         bool on = *s.snap_on;
         ImGui::PushStyleColor(ImGuiCol_Text, on ? lin(GREEN) : lin(MUTE));
-        ImGui::PushStyleColor(ImGuiCol_Button, lin(BG_RAISED));
+        ImGui::PushStyleColor(ImGuiCol_Border, on ? lin(GREEN) : lin(BG_RAISED));
         if (ImGui::Button(on ? "SNAP ON" : "SNAP OFF", ImVec2(-1, 0))) *s.snap_on = !on;
         ImGui::PopStyleColor(2);
     }

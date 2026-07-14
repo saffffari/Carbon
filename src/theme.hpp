@@ -18,15 +18,18 @@ constexpr C rgb(int r, int g, int b, float a = 1.0f) {
     return {r / 255.0f, g / 255.0f, b / 255.0f, a};
 }
 
-inline constexpr C BG_CANVAS  = rgb(0x0b, 0x0b, 0x0e); // UI void (strips, wells)
+// NEUTRAL GREY monoramp — no blue cast anywhere. Matches the house palette
+// (iconer: #F2F2F2 ink on #0D0D0D). The interface is LINEWORK: hairline
+// strokes on ultra-dark (never pure black) surfaces; fills are the exception.
+inline constexpr C BG_CANVAS  = rgb(0x0d, 0x0d, 0x0d); // UI void ("5% black")
 // Viewport clear in LINEAR HDR, chosen so the ACES tonemap lands ~#0d0d0d on
-// screen ("5% black", the iconer house tone) instead of crushing to pure black.
+// screen instead of crushing to pure black.
 inline constexpr float BG_VIEWPORT_LINEAR = 0.019f;
-inline constexpr C BG_WELL    = rgb(0x16, 0x16, 0x1d); // UI wells / panels
-inline constexpr C BG_RAISED  = rgb(0x2f, 0x2f, 0x36); // grid, hairlines, inactive strokes
-inline constexpr C BG_HOVER   = rgb(0x48, 0x48, 0x50); // raised / hover
-inline constexpr C MUTE       = rgb(0x79, 0x79, 0x82); // secondary text
-inline constexpr C INK        = rgb(0xf6, 0xf4, 0xf4); // lines, text, object mode
+inline constexpr C BG_WELL    = rgb(0x12, 0x12, 0x12); // UI wells / panels
+inline constexpr C BG_RAISED  = rgb(0x2c, 0x2c, 0x2c); // grid, hairlines, inactive strokes
+inline constexpr C BG_HOVER   = rgb(0x3f, 0x3f, 0x3f); // raised / hover
+inline constexpr C MUTE       = rgb(0x7a, 0x7a, 0x7a); // secondary text
+inline constexpr C INK        = rgb(0xf2, 0xf2, 0xf2); // lines, text, object mode
 inline constexpr C ORANGE     = rgb(0xff, 0x66, 0x00); // selection + face mode (TE orange)
 inline constexpr C BLUE       = rgb(0x2f, 0x8f, 0xdd); // snap glyphs, point mode
 inline constexpr C GREEN      = rgb(0x24, 0xbd, 0x7e); // edge mode, positive status

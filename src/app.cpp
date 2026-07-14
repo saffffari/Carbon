@@ -200,9 +200,8 @@ void App::update_camera_nav(int fb_w, int fb_h) {
 
 void App::main_loop() {
     using namespace theme;
-    // HDR clear -> ~#0d0d0d after ACES ("5% black", never pure black).
-    const float bg[4] = {BG_VIEWPORT_LINEAR, BG_VIEWPORT_LINEAR,
-                         BG_VIEWPORT_LINEAR * 1.06f, 1.0f};
+    // HDR clear -> ~#0d0d0d after ACES ("5% black", never pure black, dead neutral).
+    const float bg[4] = {BG_VIEWPORT_LINEAR, BG_VIEWPORT_LINEAR, BG_VIEWPORT_LINEAR, 1.0f};
     const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
     double prev_t = glfwGetTime();
