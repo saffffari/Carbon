@@ -30,6 +30,13 @@ struct EditMesh {
     // (to_render_mesh shares corners within a face).
     std::vector<uint8_t> tri_material;
 
+    // PERSISTENT object identity: tri -> object id. Seeded from the B-rep
+    // solid structure for STEP (one CAD solid = one object even when the
+    // tessellation has unwelded seams) or from connectivity on first build
+    // for mesh imports — then maintained through every edit, so objects
+    // never re-derive (and never fracture) after a topology rebuild.
+    std::vector<uint32_t> tri_solid;
+
     // --- topology (derived by rebuild_topology) ------------------------------
     std::vector<uint32_t> tri_face;  // tri -> logical face id
     struct Face {
@@ -59,13 +66,15 @@ struct EditMesh {
     // crease-angle region growing.
     static EditMesh from_mesh(const Mesh& soup, float rel_weld_eps = 1e-6f,
                               float crease_deg = 30.0f,
-                              const std::vector<uint32_t>* tri_face_seeds = nullptr);
+                              const std::vector<uint32_t>* tri_face_seeds = nullptr,
+                              const std::vector<uint32_t>* tri_solid_seeds = nullptr);
 
     // Recompute faces/edges/solids/bounds from pos+tris. If seed_face_ids is
     // non-null (size == tris.size(), from a STEP tessellation) logical faces
     // follow it verbatim; otherwise faces grow across smooth edges.
     void rebuild_topology(float crease_deg = 30.0f,
-                          const std::vector<uint32_t>* seed_face_ids = nullptr);
+                          const std::vector<uint32_t>* seed_face_ids = nullptr,
+                          const std::vector<uint32_t>* seed_solid_ids = nullptr);
 
     // Derive the drawable soup: verts duplicated per (vertex, face) with
     // normals smoothed WITHIN a logical face and hard across faces.

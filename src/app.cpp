@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 
 namespace photon {
 
@@ -57,6 +58,7 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode,
 
     camera_.set_view_preset(ViewPreset::Iso);
     camera_.snap();
+    load_settings();
 
     if (!initial_file.empty()) load_file(initial_file);
     if (autoshot_) camera_.snap(); // headless capture: no easing, let accumulation build
@@ -127,6 +129,10 @@ void App::load_file(const std::string& path) {
     camera_.set_scene_scale(scene_radius_);
     rebuild_grid();
     refit();
+    if (std::getenv("SIXP_SELECT0")) { // headless testing: pre-select object 0
+        sel_.assign(1, 0);
+        sel_kind_ = EditMode::Object;
+    }
     std::printf("[6photon] %s: %zu verts / %zu tris -> %zu faces, %u solids\n",
                 path.c_str(), emesh_.pos.size(), emesh_.tris.size(),
                 emesh_.faces.size(), emesh_.solid_count);
@@ -183,6 +189,7 @@ void App::rebuild_grid() {
                  : (raw / mag <= 5.0f) ? 5.0f * mag : 10.0f * mag;
     int n = (int)std::ceil(span / step);
     float ext = n * step;
+    grid_step_ = step;
 
     std::vector<glm::vec4> v;
     for (int i = -n; i <= n; ++i) {
@@ -320,6 +327,7 @@ void App::main_loop() {
                 uint32_t tris = 0;
                 for (const auto& f : emesh_.faces)
                     if (f.solid == si) tris += (uint32_t)f.tris.size();
+                if (tris == 0) continue; // stable ids: deleted objects leave gaps
                 char lbl[32];
                 std::snprintf(lbl, sizeof(lbl), "OBJECT %u", si + 1);
                 row.label = lbl;
@@ -332,10 +340,11 @@ void App::main_loop() {
             sb.edit_mode = &edit_mode_;
             sb.display = &display_;
             sb.snap_on = &snap_on_;
+            sb.gumball_on = &show_gumball_;
             sb.hdri = &hdri_;
             sb.env_rot_deg = &env_rot_deg_;
             sb.env_gain = &env_gain_;
-            ui_.sidebar(sb, &show_ui_);
+            ui_.sidebar(sb, &show_ui_, &sidebar_w_px_);
             if (edit_mode_ != mode_before && cmd_ == Cmd::None) {
                 sel_.clear();
                 hover_ = -1;
@@ -602,7 +611,37 @@ void App::main_loop() {
     }
 }
 
+static std::string settings_path() {
+    const char* home = std::getenv("HOME");
+    return std::string(home ? home : ".") + "/.config/6photon/settings";
+}
+
+void App::load_settings() {
+    std::ifstream f(settings_path());
+    std::string k;
+    float v;
+    while (f >> k >> v) {
+        if (k == "sidebar_w") sidebar_w_px_ = v;
+        else if (k == "show_grid") show_grid_ = v > 0.5f;
+        else if (k == "show_gumball") show_gumball_ = v > 0.5f;
+        else if (k == "env_rot") env_rot_deg_ = v;
+        else if (k == "env_gain") env_gain_ = v;
+    }
+}
+
+void App::save_settings() {
+    std::filesystem::create_directories(
+        std::filesystem::path(settings_path()).parent_path());
+    std::ofstream f(settings_path(), std::ios::trunc);
+    f << "sidebar_w " << sidebar_w_px_ << "\n"
+      << "show_grid " << (show_grid_ ? 1 : 0) << "\n"
+      << "show_gumball " << (show_gumball_ ? 1 : 0) << "\n"
+      << "env_rot " << env_rot_deg_ << "\n"
+      << "env_gain " << env_gain_ << "\n";
+}
+
 void App::cleanup() {
+    save_settings();
     vkDeviceWaitIdle(ctx_.device());
     hdri_.shutdown(ctx_); // ImGui thumbnail descriptors must go before ImGui does
     ui_.shutdown(ctx_);
@@ -732,6 +771,13 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
         case GLFW_KEY_ESCAPE:
             if (app->cmd_ != Cmd::None) {
                 app->cancel_command(true);
+            } else if (app->gum_.kind != 0) {
+                app->gum_ = GumballDrag{};   // drop the gumball drag
+                app->cancel_command(true);   // restore + clear preview flags
+            } else if (app->marquee_ || app->lmb_down_) {
+                app->marquee_ = false;       // abandon an in-flight marquee
+                app->marquee_finalize_ = false;
+                app->lmb_down_ = false;
             } else {
                 app->sel_.clear();
                 app->hint_.clear();
@@ -758,11 +804,14 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
                 double mx = 0, my = 0;
                 glfwGetCursorPos(w, &mx, &my);
                 app->lmb_down_ = true;
+                app->gum_try_ = true; // gumball gets first claim on this press
                 app->marquee_ = false;
                 app->marquee_a_ = app->marquee_b_ = glm::vec2((float)mx, (float)my);
             }
         } else {
-            if (app->marquee_) {
+            if (app->gum_.kind != 0) {
+                app->gum_release_ = true; // gumball drag commits on release
+            } else if (app->marquee_) {
                 app->marquee_finalize_ = true; // classified next update_editor
                 app->click_shift_ = shift;
             } else if (app->lmb_down_) {

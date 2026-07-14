@@ -56,7 +56,7 @@ private:
     void start_command(Cmd c);
     void advance_command();                   // click / enter progresses the stage
     void cancel_command(bool restore);
-    void commit_edit(const glm::mat4& M);
+    void commit_edit(const glm::mat4& M, bool keep_selection = false);
     void apply_numeric();
     void begin_drag_flags();
     void push_undo();
@@ -90,6 +90,33 @@ private:
     uint32_t grid_axis_y_first_ = 0;
     bool show_grid_ = true;
     void rebuild_grid();
+    float sidebar_w_px_ = 0.0f; // 0 = default (1/4 window); persisted
+    bool show_gumball_ = true;  // persisted
+    float grid_step_ = 1.0f;    // minor grid pitch (gumball snap quantum)
+
+    // --- gumball: always-on transform gizmo riding the selection -------------
+    struct GumballDrag {
+        int kind = 0;            // 0 none, 1 move, 2 rotate, 3 scale
+        int axis = 0;            // 0 X, 1 Y, 2 Z
+        float grab_s = 0.0f;     // move: axis param at grab
+        float grab_ang = 0.0f;   // rotate: cursor screen angle at grab
+        float accum = 0.0f;      // rotate: accumulated angle
+        float sign = 1.0f;       // rotate: screen-CCW orientation vs axis
+        float grab_px = 1.0f;    // scale: cursor distance at grab
+    };
+    GumballDrag gum_;
+    glm::vec3 gum_center_{0.0f};
+    bool gum_valid_ = false;
+    bool gum_try_ = false;      // LMB pressed: attempt a grab this frame
+    bool gum_release_ = false;  // LMB released while dragging
+    float gum_value_ = 0.0f;    // live readout
+    void update_gumball();      // center + drag update + grab/release handling
+    int gumball_hit(const glm::vec2& px) const; // kind*4+axis, or -1
+    void draw_gumball(struct ImDrawList* dl);
+
+    // Tiny key=value settings at ~/.config/6photon/settings.
+    void load_settings();
+    void save_settings();
     SsaoPass ssao_;
     HdriLibrary hdri_;
     RtPass rt_;

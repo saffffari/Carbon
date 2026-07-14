@@ -288,7 +288,7 @@ void App::cancel_command(bool restore) {
     rebuild_render_data();
 }
 
-void App::commit_edit(const glm::mat4& M) {
+void App::commit_edit(const glm::mat4& M, bool keep_selection) {
     push_undo(); // backup_ = pre-command mesh
     emesh_.transform_verts(cmd_verts_, M);
     emesh_.rebuild_topology();
@@ -300,8 +300,10 @@ void App::commit_edit(const glm::mat4& M) {
     cmd_verts_.clear();
     numbuf_.clear();
     hint_.clear();
-    sel_.clear();
-    hover_ = -1;
+    if (!keep_selection) {
+        sel_.clear();
+        hover_ = -1;
+    }
     scene_radius_ = std::max(emesh_.radius(), 1e-4f);
     camera_.set_scene_scale(scene_radius_);
     rebuild_render_data();
@@ -410,6 +412,248 @@ void App::advance_command() {
             break;
         default:
             break;
+    }
+}
+
+
+// ============================ GUMBALL =======================================
+// Always-on transform gizmo at the selection centroid: move arrows, rotate
+// circles, scale squares, world-aligned, screen-constant size. Drags are
+// SNAPPY by default — move quantizes to a tenth of the grid pitch, rotation
+// to 5 degrees, scale to 0.05 — hold Shift for free motion. Rides the same
+// preview machinery as the modal commands.
+namespace {
+constexpr float kGumR = 88.0f;      // gizmo radius in px
+constexpr float kGumHitPx = 8.0f;
+const theme::C kAxisCol[3] = {theme::RED, theme::GREEN, theme::BLUE};
+
+glm::vec3 axis_dir(int a) {
+    return glm::vec3(a == 0 ? 1.0f : 0.0f, a == 1 ? 1.0f : 0.0f, a == 2 ? 1.0f : 0.0f);
+}
+} // namespace
+
+void App::update_gumball() {
+    // Centroid of the selection (preview-space while dragging).
+    gum_valid_ = false;
+    if (!show_gumball_ || emesh_.empty() || sel_.empty() || cmd_ != Cmd::None) {
+        if (gum_.kind == 0) return;
+    }
+    if (gum_.kind == 0) {
+        std::vector<uint32_t> verts;
+        selection_verts(&verts);
+        if (verts.empty()) return;
+        glm::vec3 c(0.0f);
+        for (uint32_t v : verts) c += emesh_.pos[v];
+        gum_center_ = c / (float)verts.size();
+        gum_valid_ = true;
+    } else {
+        gum_valid_ = true; // dragging: keep the gizmo alive on the grab center
+    }
+
+    const bool shift = glfwGetKey(window_, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                       glfwGetKey(window_, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+
+    // --- grab attempt (LMB pressed this frame) --------------------------------
+    if (gum_try_) {
+        gum_try_ = false;
+        if (gum_valid_ && gum_.kind == 0 && !ui_.wants_mouse()) {
+            double mx = 0, my = 0;
+            glfwGetCursorPos(window_, &mx, &my);
+            int hit = gumball_hit(glm::vec2((float)mx, (float)my));
+            if (hit >= 0) {
+                lmb_down_ = false; // no marquee / click-select from this press
+                selection_verts(&cmd_verts_);
+                backup_ = emesh_;
+                begin_drag_flags();
+                gum_.kind = hit / 4;
+                gum_.axis = hit % 4;
+                gum_value_ = 0.0f;
+                glm::vec3 d = axis_dir(gum_.axis);
+                glm::vec2 cpx;
+                project_px(last_vp_, last_viewport_, gum_center_, &cpx);
+                if (gum_.kind == 1) {
+                    float s = 0.0f;
+                    glm::vec3 ro, rd;
+                    cursor_ray(&ro, &rd);
+                    glm::vec3 w0 = ro - gum_center_;
+                    float b = glm::dot(d, rd), c = glm::dot(rd, rd);
+                    float dd = glm::dot(d, w0), ee = glm::dot(rd, w0);
+                    float den = c - b * b;
+                    s = (std::fabs(den) > 1e-9f) ? (b * ee - dd) / den : 0.0f;
+                    gum_.grab_s = s;
+                } else if (gum_.kind == 2) {
+                    gum_.grab_ang = std::atan2((float)my - cpx.y, (float)mx - cpx.x);
+                    gum_.accum = 0.0f;
+                    glm::vec3 to_eye = glm::normalize(camera_.position() - gum_center_);
+                    gum_.sign = (glm::dot(d, to_eye) >= 0.0f) ? 1.0f : -1.0f;
+                } else {
+                    gum_.grab_px = std::max(1.0f, glm::length(glm::vec2((float)mx, (float)my) - cpx));
+                }
+            }
+        }
+    }
+
+    // --- live drag --------------------------------------------------------------
+    if (gum_.kind != 0) {
+        double mx = 0, my = 0;
+        glfwGetCursorPos(window_, &mx, &my);
+        glm::vec3 d = axis_dir(gum_.axis);
+        glm::vec2 cpx;
+        project_px(last_vp_, last_viewport_, gum_center_, &cpx);
+        if (gum_.kind == 1) {
+            glm::vec3 ro, rd;
+            cursor_ray(&ro, &rd);
+            glm::vec3 w0 = ro - gum_center_;
+            float b = glm::dot(d, rd), c = glm::dot(rd, rd);
+            float dd = glm::dot(d, w0), ee = glm::dot(rd, w0);
+            float den = c - b * b;
+            float s = (std::fabs(den) > 1e-9f) ? (b * ee - dd) / den : gum_.grab_s;
+            float delta = s - gum_.grab_s;
+            if (!shift) { // snappy: tenth of the grid pitch
+                float q = grid_step_ * 0.1f;
+                delta = std::round(delta / q) * q;
+            }
+            gum_value_ = delta;
+            preview_ = glm::translate(glm::mat4(1.0f), d * delta);
+        } else if (gum_.kind == 2) {
+            float a1 = std::atan2((float)my - cpx.y, (float)mx - cpx.x);
+            float da = a1 - gum_.grab_ang;
+            while (da > 3.14159265f) da -= 6.2831853f;
+            while (da < -3.14159265f) da += 6.2831853f;
+            gum_.grab_ang = a1;
+            gum_.accum += da * gum_.sign;
+            float ang = gum_.accum;
+            if (!shift) { // snappy: 5-degree detents
+                const float q = glm::radians(5.0f);
+                ang = std::round(ang / q) * q;
+            }
+            gum_value_ = glm::degrees(ang);
+            preview_ = glm::translate(glm::mat4(1.0f), gum_center_) *
+                       glm::rotate(glm::mat4(1.0f), ang, d) *
+                       glm::translate(glm::mat4(1.0f), -gum_center_);
+        } else {
+            float now = std::max(1.0f, glm::length(glm::vec2((float)mx, (float)my) - cpx));
+            float f = now / gum_.grab_px;
+            if (!shift) f = std::round(f * 20.0f) / 20.0f; // 0.05 detents
+            gum_value_ = f;
+            glm::mat3 outer = glm::outerProduct(d, d);
+            glm::mat3 sm = glm::mat3(1.0f) + (f - 1.0f) * outer;
+            glm::mat4 M(sm);
+            M[3] = glm::vec4(gum_center_ - sm * gum_center_, 1.0f);
+            preview_ = M;
+        }
+    }
+
+    // --- release ------------------------------------------------------------------
+    if (gum_release_) {
+        gum_release_ = false;
+        if (gum_.kind != 0) {
+            bool moved = (gum_.kind == 1 && std::fabs(gum_value_) > 1e-6f) ||
+                         (gum_.kind == 2 && std::fabs(gum_value_) > 1e-4f) ||
+                         (gum_.kind == 3 && std::fabs(gum_value_ - 1.0f) > 1e-6f);
+            glm::mat4 M = preview_;
+            gum_ = GumballDrag{};
+            if (moved) commit_edit(M, /*keep_selection=*/true);
+            else cancel_command(true); // nothing happened: quietly restore
+        }
+    }
+}
+
+int App::gumball_hit(const glm::vec2& px) const {
+    if (!gum_valid_) return -1;
+    glm::vec2 cpx;
+    if (!project_px(last_vp_, last_viewport_, gum_center_, &cpx)) return -1;
+
+    auto proj = [&](const glm::vec3& p, glm::vec2* out) {
+        return project_px(last_vp_, last_viewport_, p, out);
+    };
+    // World size per pixel at the gizmo center.
+    glm::vec2 rpx;
+    glm::vec3 cam_right = glm::vec3(glm::inverse(camera_.view())[0]);
+    if (!proj(gum_center_ + cam_right, &rpx)) return -1;
+    float per_px = 1.0f / std::max(1e-4f, glm::length(rpx - cpx));
+    float R = kGumR * per_px;
+
+    int best = -1;
+    float best_d = kGumHitPx;
+    for (int a = 0; a < 3; ++a) {
+        glm::vec3 d = axis_dir(a);
+        glm::vec2 a0, a1, sq;
+        if (proj(gum_center_ + d * (0.30f * R), &a0) && proj(gum_center_ + d * R, &a1)) {
+            glm::vec2 ab = a1 - a0;
+            float len2 = glm::dot(ab, ab);
+            float t = (len2 > 1e-6f) ? std::clamp(glm::dot(px - a0, ab) / len2, 0.0f, 1.0f) : 0.0f;
+            float dist = glm::length(a0 + ab * t - px);
+            if (dist < best_d) { best_d = dist; best = 1 * 4 + a; }
+        }
+        if (proj(gum_center_ + d * (1.30f * R), &sq)) {
+            float dist = glm::length(sq - px);
+            if (dist < best_d) { best_d = dist; best = 3 * 4 + a; }
+        }
+        // Rotation circle: sample the polyline.
+        glm::vec3 u = axis_dir((a + 1) % 3), v = axis_dir((a + 2) % 3);
+        for (int i = 0; i < 48; ++i) {
+            float t0 = (float)i / 48.0f * 6.2831853f;
+            glm::vec2 pp;
+            if (!proj(gum_center_ + (u * std::cos(t0) + v * std::sin(t0)) * (0.72f * R), &pp))
+                continue;
+            float dist = glm::length(pp - px);
+            if (dist < best_d) { best_d = dist; best = 2 * 4 + a; }
+        }
+    }
+    return best;
+}
+
+void App::draw_gumball(ImDrawList* dl) {
+    using namespace theme;
+    if (!gum_valid_ || !show_gumball_) return;
+    glm::vec3 C = gum_center_;
+    if (gum_.kind != 0) C = glm::vec3(preview_ * glm::vec4(gum_center_, 1.0f));
+
+    glm::vec2 cpx, rpx;
+    if (!project_px(last_vp_, last_viewport_, C, &cpx)) return;
+    glm::vec3 cam_right = glm::vec3(glm::inverse(camera_.view())[0]);
+    if (!project_px(last_vp_, last_viewport_, C + cam_right, &rpx)) return;
+    float per_px = 1.0f / std::max(1e-4f, glm::length(rpx - cpx));
+    float R = kGumR * per_px;
+
+    for (int a = 0; a < 3; ++a) {
+        glm::vec3 d = axis_dir(a);
+        bool held = (gum_.kind != 0 && gum_.axis == a);
+        ImU32 col = u32(held ? ORANGE : kAxisCol[a]);
+        glm::vec2 a0, a1, sq;
+        bool ok0 = project_px(last_vp_, last_viewport_, C + d * (0.30f * R), &a0);
+        bool ok1 = project_px(last_vp_, last_viewport_, C + d * R, &a1);
+        if (ok0 && ok1) {
+            dl->AddLine(ImVec2(a0.x, a0.y), ImVec2(a1.x, a1.y), col, 2.0f);
+            // Arrowhead: two short strokes angled back from the tip.
+            glm::vec2 dir = glm::normalize(a1 - a0);
+            glm::vec2 n(-dir.y, dir.x);
+            ImVec2 tip(a1.x, a1.y);
+            dl->AddLine(tip, ImVec2(a1.x - dir.x * 9 + n.x * 5, a1.y - dir.y * 9 + n.y * 5), col, 2.0f);
+            dl->AddLine(tip, ImVec2(a1.x - dir.x * 9 - n.x * 5, a1.y - dir.y * 9 - n.y * 5), col, 2.0f);
+        }
+        if (project_px(last_vp_, last_viewport_, C + d * (1.30f * R), &sq))
+            dl->AddRectFilled(ImVec2(sq.x - 4, sq.y - 4), ImVec2(sq.x + 4, sq.y + 4), col);
+        // Rotation circle (thin, translucent unless held).
+        glm::vec3 u = axis_dir((a + 1) % 3), v = axis_dir((a + 2) % 3);
+        ImU32 ccol = held ? col
+                          : ImGui::ColorConvertFloat4ToU32(ImVec4(
+                                lin(kAxisCol[a]).x, lin(kAxisCol[a]).y, lin(kAxisCol[a]).z, 0.45f));
+        glm::vec2 prev;
+        bool have_prev = false;
+        for (int i = 0; i <= 48; ++i) {
+            float t0 = (float)i / 48.0f * 6.2831853f;
+            glm::vec2 pp;
+            if (project_px(last_vp_, last_viewport_,
+                           C + (u * std::cos(t0) + v * std::sin(t0)) * (0.72f * R), &pp)) {
+                if (have_prev) dl->AddLine(ImVec2(prev.x, prev.y), ImVec2(pp.x, pp.y), ccol, 1.3f);
+                prev = pp;
+                have_prev = true;
+            } else {
+                have_prev = false;
+            }
+        }
     }
 }
 
@@ -576,6 +820,8 @@ void App::update_editor(int fb_w, int fb_h) {
             if (!marquee_ && glm::length(marquee_b_ - marquee_a_) > 5.0f) marquee_ = true;
         }
     }
+
+    update_gumball();
 
     if (marquee_finalize_) {
         marquee_finalize_ = false;
@@ -771,6 +1017,18 @@ void App::draw_editor_overlay() {
         }
     }
 
+    if (cmd_ == Cmd::None) draw_gumball(dl);
+    if (gum_.kind != 0) {
+        double mx = 0, my = 0;
+        glfwGetCursorPos(window_, &mx, &my);
+        const char* cap = (gum_.kind == 1) ? "MOVE" : (gum_.kind == 2) ? "DEG" : "FACTOR";
+        char buf[32];
+        if (gum_.kind == 3) std::snprintf(buf, sizeof(buf), "%.2f", gum_value_);
+        else std::snprintf(buf, sizeof(buf), "%+.2f", gum_value_);
+        dl->AddText(ImVec2((float)mx + 20, (float)my + 12), u32(MUTE), cap);
+        dl->AddText(ui_.mono_big(), 42.0f, ImVec2((float)mx + 18, (float)my + 26), u32(ORANGE), buf);
+    }
+
     // --- marquee rectangle --------------------------------------------------------
     if (marquee_) {
         const bool crossing = marquee_b_.x < marquee_a_.x;
@@ -835,7 +1093,7 @@ void App::draw_editor_overlay() {
 
         // Readout near the cursor while dragging — OP-1 style: a small muted
         // caption over a huge thin numeral (the "FDB 45 / SPEED 45" language).
-        if (preview_active_) {
+        if (preview_active_ && cmd_ != Cmd::None) {
             const char* cap = "";
             char buf[32];
             switch (cmd_) {

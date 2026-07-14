@@ -106,7 +106,13 @@ int main() {
 
         d.delete_solids({0});
         d.rebuild_topology();
-        CHECK(d.solid_count == 1, "deleting one solid leaves one");
+        // Object ids are STABLE: deleting id 0 leaves id 1 alive (the id space
+        // does not renumber — hide/lock/parent references must survive).
+        int alive = 0;
+        std::vector<uint32_t> tri_count(d.solid_count, 0);
+        for (uint32_t s : d.tri_solid) ++tri_count[s];
+        for (uint32_t n : tri_count) alive += (n > 0);
+        CHECK(alive == 1, "deleting one solid leaves one alive");
         CHECK(d.pos.size() == 8, "orphan verts dropped");
     }
 

@@ -47,7 +47,8 @@ float EditMesh::tri_area(uint32_t t) const {
 }
 
 EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_deg,
-                             const std::vector<uint32_t>* tri_face_seeds) {
+                             const std::vector<uint32_t>* tri_face_seeds,
+                             const std::vector<uint32_t>* tri_solid_seeds) {
     EditMesh em;
     if (soup.empty()) return em;
 
@@ -92,7 +93,9 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
 
     em.tris.reserve(soup.indices.size() / 3);
     std::vector<uint32_t> seeds; // filtered in sync with degenerate-tri drops
+    std::vector<uint32_t> sseeds;
     const bool seeded = tri_face_seeds && tri_face_seeds->size() == soup.indices.size() / 3;
+    const bool sseeded = tri_solid_seeds && tri_solid_seeds->size() == soup.indices.size() / 3;
     for (size_t i = 0; i + 2 < soup.indices.size(); i += 3) {
         uint32_t a = remap[soup.indices[i]];
         uint32_t b = remap[soup.indices[i + 1]];
@@ -100,14 +103,18 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
         if (a == b || b == c || a == c) continue; // collapsed by welding
         em.tris.push_back({a, b, c});
         if (seeded) seeds.push_back((*tri_face_seeds)[i / 3]);
+        if (sseeded) sseeds.push_back((*tri_solid_seeds)[i / 3]);
     }
     em.tri_material.assign(em.tris.size(), 0); // everything starts DEFAULT
 
-    em.rebuild_topology(crease_deg, seeded ? &seeds : nullptr);
+    em.rebuild_topology(crease_deg, seeded ? &seeds : nullptr,
+                        sseeded ? &sseeds : nullptr);
     return em;
 }
 
-void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* seed_face_ids) {
+void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* seed_face_ids,
+                                const std::vector<uint32_t>* seed_solid_ids) {
+    if (seed_solid_ids && seed_solid_ids->size() == tris.size()) tri_solid = *seed_solid_ids;
     faces.clear();
     edges.clear();
     tri_face.assign(tris.size(), kNone);
@@ -228,13 +235,17 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
             }
     }
 
-    // --- solids: connected components over ANY shared edge --------------------
-    {
-        std::vector<uint32_t> tri_solid(tris.size(), kNone);
+    // --- objects ---------------------------------------------------------------
+    // Persistent identity when we have it; otherwise derive connected
+    // components over shared edges ONCE and remember them. Never re-derived,
+    // so objects can't fracture when an edit splits a connectivity island.
+    if (tri_solid.size() != tris.size()) {
+        tri_solid.assign(tris.size(), kNone);
         std::vector<uint32_t> stack;
+        uint32_t next = 0;
         for (uint32_t t = 0; t < (uint32_t)tris.size(); ++t) {
             if (tri_solid[t] != kNone) continue;
-            uint32_t sid = solid_count++;
+            uint32_t sid = next++;
             stack.push_back(t);
             tri_solid[t] = sid;
             while (!stack.empty()) {
@@ -250,9 +261,14 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
                 }
             }
         }
-        for (Face& f : faces)
-            if (!f.tris.empty()) f.solid = tri_solid[f.tris[0]];
     }
+    for (uint32_t id : tri_solid) solid_count = std::max(solid_count, id + 1);
+    for (Face& f : faces)
+        if (!f.tris.empty()) f.solid = tri_solid[f.tris[0]];
+    // A logical face spanning two objects (possible with seeded faces on messy
+    // tessellations) follows its first tri; harmonize so selection stays sane.
+    for (const Face& f : faces)
+        for (uint32_t t : f.tris) tri_solid[t] = f.solid;
 }
 
 Mesh EditMesh::to_render_mesh(std::vector<uint32_t>* out_tri_src,
@@ -483,6 +499,9 @@ std::vector<uint32_t> EditMesh::pushpull_prepare(uint32_t face) {
         faces.back().tris.push_back(t0 + 1);
     }
 
+    // Walls belong to the same object as the pulled face.
+    if (tri_solid.size() < tris.size()) tri_solid.resize(tris.size(), F.solid);
+
     // Moving set = every vert the face's tris now reference. (faces[face], not
     // F: the emplace_back above may have reallocated the vector.)
     for (uint32_t t : faces[face].tris) {
@@ -504,6 +523,8 @@ std::vector<uint32_t> EditMesh::duplicate_solids(const std::vector<uint32_t>& so
     std::vector<uint32_t> new_verts;
     std::vector<glm::uvec3> new_tris;
     std::vector<uint8_t> new_mats; // copies keep their materials
+    std::vector<uint32_t> new_solids;
+    uint32_t next_solid = solid_count; // each duplicated batch = a fresh object
     for (const Face& f : faces) {
         if (f.solid >= take.size() || !take[f.solid]) continue;
         for (uint32_t t : f.tris) {
@@ -522,10 +543,12 @@ std::vector<uint32_t> EditMesh::duplicate_solids(const std::vector<uint32_t>& so
             }
             new_tris.push_back(tr);
             new_mats.push_back(tri_material[t]);
+            new_solids.push_back(next_solid);
         }
     }
     tris.insert(tris.end(), new_tris.begin(), new_tris.end());
     tri_material.insert(tri_material.end(), new_mats.begin(), new_mats.end());
+    tri_solid.insert(tri_solid.end(), new_solids.begin(), new_solids.end());
     return new_verts;
 }
 
@@ -536,10 +559,12 @@ void compact(EditMesh& em, const std::vector<uint8_t>& keep_tri) {
     em.tri_material.resize(em.tris.size(), 0); // guard hand-built meshes
     std::vector<glm::uvec3> kept;
     std::vector<uint8_t> kept_mat;
+    std::vector<uint32_t> kept_solid;
     for (size_t t = 0; t < em.tris.size(); ++t)
         if (keep_tri[t]) {
             kept.push_back(em.tris[t]);
             kept_mat.push_back(em.tri_material[t]);
+            kept_solid.push_back(em.tri_solid.size() == em.tris.size() ? em.tri_solid[t] : 0);
         }
     std::vector<uint32_t> vmap(em.pos.size(), EditMesh::kNone);
     std::vector<glm::vec3> np;
@@ -554,6 +579,7 @@ void compact(EditMesh& em, const std::vector<uint8_t>& keep_tri) {
     em.pos = std::move(np);
     em.tris = std::move(kept);
     em.tri_material = std::move(kept_mat);
+    em.tri_solid = std::move(kept_solid);
 }
 } // namespace
 

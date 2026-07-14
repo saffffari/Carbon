@@ -277,7 +277,7 @@ bool Ui::knob(const char* label, float* v, float vmin, float vmax, theme::C col,
     return changed;
 }
 
-void Ui::sidebar(SidebarState& s, bool* open) {
+void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     using namespace theme;
     ImGuiIO& io = ImGui::GetIO();
     if (!*open) {
@@ -305,7 +305,9 @@ void Ui::sidebar(SidebarState& s, bool* open) {
         ImGui::PopStyleVar();
         return;
     }
-    const float W = std::max(0.25f * io.DisplaySize.x, 240.0f);
+    if (*width_px <= 0.0f) *width_px = 0.25f * io.DisplaySize.x; // first run default
+    *width_px = std::clamp(*width_px, 220.0f, io.DisplaySize.x * 0.5f);
+    const float W = *width_px;
     sidebar_w_ = W;
     ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(W, io.DisplaySize.y), ImGuiCond_Always);
@@ -421,11 +423,21 @@ void Ui::sidebar(SidebarState& s, bool* open) {
 
     // Snap toggle.
     {
+        float half = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
         bool on = *s.snap_on;
         ImGui::PushStyleColor(ImGuiCol_Text, on ? lin(GREEN) : lin(MUTE));
         ImGui::PushStyleColor(ImGuiCol_Border, on ? lin(GREEN) : lin(BG_RAISED));
-        if (ImGui::Button(on ? "SNAP ON" : "SNAP OFF", ImVec2(-1, 0))) *s.snap_on = !on;
+        if (ImGui::Button(on ? "SNAP ON" : "SNAP OFF", ImVec2(half, 0))) *s.snap_on = !on;
         ImGui::PopStyleColor(2);
+        if (s.gumball_on) {
+            ImGui::SameLine(0, 4.0f);
+            bool gb = *s.gumball_on;
+            ImGui::PushStyleColor(ImGuiCol_Text, gb ? lin(ORANGE) : lin(MUTE));
+            ImGui::PushStyleColor(ImGuiCol_Border, gb ? lin(ORANGE) : lin(BG_RAISED));
+            if (ImGui::Button(gb ? "GUMBALL ON" : "GUMBALL OFF", ImVec2(half, 0)))
+                *s.gumball_on = !gb;
+            ImGui::PopStyleColor(2);
+        }
     }
     ImGui::Dummy(ImVec2(0, 6));
     ImGui::Separator();
@@ -568,6 +580,20 @@ void Ui::sidebar(SidebarState& s, bool* open) {
         std::snprintf(buf, sizeof(buf), "%.0FFPS", s.fps);
         chunk(buf, MUTE);
     }
+
+    // Resize grip: the right edge drags (remembered across sessions).
+    ImGui::SetNextWindowPos(ImVec2(W - 4.0f, 0), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(8.0f, io.DisplaySize.y), ImGuiCond_Always);
+    ImGui::Begin("##sidebar_grip", nullptr,
+                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
+                     ImGuiWindowFlags_NoScrollbar);
+    ImGui::SetCursorScreenPos(ImVec2(W - 4.0f, 0));
+    ImGui::InvisibleButton("##grip", ImVec2(8.0f, io.DisplaySize.y));
+    if (ImGui::IsItemHovered() || ImGui::IsItemActive())
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+    if (ImGui::IsItemActive()) *width_px += ImGui::GetIO().MouseDelta.x;
+    ImGui::End();
     ImGui::End();
 }
 

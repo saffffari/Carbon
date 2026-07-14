@@ -26,6 +26,8 @@ bool file_is_step(const std::string& path) {
 #include <STEPControl_Reader.hxx>
 #include <TopAbs_Orientation.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopExp.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Face.hxx>
@@ -80,12 +82,28 @@ bool load_step(const std::string& path, EditMesh* out, std::string* err) {
     const double deflection = diag * 1.2e-3;
     BRepMesh_IncrementalMesh mesher(shape, deflection, Standard_False, 0.35, Standard_True);
 
+    // Face -> owning B-rep SOLID: one CAD solid = one 6photon object, even if
+    // the tessellation has unwelded seams (T-junctions) that would fracture a
+    // connectivity-based grouping. Faces outside any solid become one group.
+    TopTools_IndexedMapOfShape solid_map;
+    TopExp::MapShapes(shape, TopAbs_SOLID, solid_map);
+    auto solid_of_face = [&](const TopoDS_Shape& f) -> uint32_t {
+        for (int si = 1; si <= solid_map.Extent(); ++si) {
+            TopTools_IndexedMapOfShape faces_of;
+            TopExp::MapShapes(solid_map(si), TopAbs_FACE, faces_of);
+            if (faces_of.Contains(f)) return (uint32_t)si - 1;
+        }
+        return (uint32_t)solid_map.Extent(); // free faces bucket
+    };
+
     // Gather all face triangulations into one soup with per-tri B-rep face ids.
     Mesh soup;
     std::vector<uint32_t> tri_fid;
+    std::vector<uint32_t> tri_sid;
     uint32_t fid = 0;
     for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
         const TopoDS_Face& face = TopoDS::Face(ex.Current());
+        const uint32_t sid = solid_of_face(face);
         TopLoc_Location loc;
         Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
         if (tri.IsNull()) continue;
@@ -108,6 +126,7 @@ bool load_step(const std::string& path, EditMesh* out, std::string* err) {
             soup.indices.push_back(base + 1);
             soup.indices.push_back(base + 2);
             tri_fid.push_back(fid);
+            tri_sid.push_back(sid);
         }
         ++fid;
     }
@@ -120,7 +139,7 @@ bool load_step(const std::string& path, EditMesh* out, std::string* err) {
 
     // Weld across faces (tessellation nodes match along shared B-rep edges to
     // within the deflection) and keep the exact face ids.
-    *out = EditMesh::from_mesh(soup, 1e-5f, 30.0f, &tri_fid);
+    *out = EditMesh::from_mesh(soup, 1e-5f, 30.0f, &tri_fid, &tri_sid);
     if (out->empty()) {
         if (err) *err = "welding produced an empty mesh";
         return false;

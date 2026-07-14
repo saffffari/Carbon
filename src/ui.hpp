@@ -56,6 +56,7 @@ struct SidebarState {
     EditMode* edit_mode = nullptr;
     DisplayMode* display = nullptr;
     bool* snap_on = nullptr;
+    bool* gumball_on = nullptr;
     class HdriLibrary* hdri = nullptr;
     float* env_rot_deg = nullptr;
     float* env_gain = nullptr;
@@ -85,7 +86,8 @@ public:
     // Left sidebar: all of the GUI. Call between begin_frame and end_frame.
     // `*open` drives (and is driven by) the disclosure chevron: true draws the
     // sidebar, false draws the floating reopen tab on the left edge.
-    void sidebar(SidebarState& s, bool* open);
+    // width_px is caller-owned (persisted); the right edge drags to resize.
+    void sidebar(SidebarState& s, bool* open, float* width_px);
 
     // OP-1 style rotary encoder (kitbashed from the cluster screen's dial
     // pots: colored dot + needle, four muted tick dashes). Vertical drag
