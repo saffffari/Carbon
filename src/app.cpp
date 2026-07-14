@@ -18,9 +18,10 @@
 namespace photon {
 
 void App::run(const std::string& initial_file, bool autoshot, int start_mode,
-              const std::string& start_env) {
+              const std::string& start_env, int start_emode) {
     autoshot_ = autoshot;
     if (start_mode >= 0 && start_mode <= 3) display_ = (DisplayMode)start_mode;
+    if (start_emode >= 0 && start_emode <= 3) edit_mode_ = (EditMode)start_emode;
     init_window();
     ctx_.init(window_);
     mesh_renderer_.init(ctx_);
@@ -390,10 +391,13 @@ void App::main_loop() {
         if (have_mesh) {
             switch (display_) {
                 case DisplayMode::Wireframe: {
-                    // View-dependent contour band; feature edges come in pass 2.
+                    // TECHNICAL wireframe: contour band for curved silhouettes,
+                    // then a depth prepass so pass 2 can split VISIBLE edges
+                    // (solid ink) from HIDDEN ones (faint) — Rhino-style.
                     MeshPush cp = push;
                     cp.eye_mode.w = 1.0f;
                     mesh_renderer_.draw(frame.cmd, cp, MeshRenderer::Pipe::Lit);
+                    mesh_renderer_.draw(frame.cmd, push, MeshRenderer::Pipe::DepthOnly);
                     break;
                 }
                 case DisplayMode::Ghosted: {
@@ -433,8 +437,12 @@ void App::main_loop() {
             lp.preview = preview_;
             switch (display_) {
                 case DisplayMode::Wireframe:
-                    lp.color = glm::vec4(ink_lin * 2.0f, 1.0f);
+                    // Hidden edges first, whisper-faint and depth-free; then
+                    // visible edges solid, depth-tested against the prepass.
+                    lp.color = glm::vec4(ink_lin * 1.0f, 0.10f);
                     lines_.draw(frame.cmd, lp, false);
+                    lp.color = glm::vec4(ink_lin * 2.2f, 1.0f);
+                    lines_.draw(frame.cmd, lp, true);
                     break;
                 case DisplayMode::Ghosted:
                     if (light_object_) {

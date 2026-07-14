@@ -406,6 +406,43 @@ void App::advance_command() {
     }
 }
 
+void App::update_occlusion() {
+    // Feature-vert visibility via CPU ray casts toward the eye. Small models
+    // refresh every frame; big ones only when the camera settles (stale flags
+    // while orbiting are invisible in practice).
+    if (emesh_.empty()) return;
+    bool view_changed = false;
+    for (int ci = 0; ci < 4 && !view_changed; ++ci)
+        for (int ri = 0; ri < 4; ++ri)
+            if (std::fabs(last_vp_[ci][ri] - occl_vp_[ci][ri]) > 1e-6f) {
+                view_changed = true;
+                break;
+            }
+    bool geo_changed = occl_rev_ != geometry_rev_;
+    if (!view_changed && !geo_changed && vert_occluded_.size() == emesh_.pos.size()) return;
+    const bool big = feature_verts_.size() * emesh_.tris.size() > 200000000ull;
+    if (big && view_changed && !camera_.settling() && !geo_changed &&
+        vert_occluded_.size() == emesh_.pos.size())
+        return; // keep stale flags on huge models until the orbit lands
+
+    vert_occluded_.assign(emesh_.pos.size(), 0);
+    glm::vec3 eye = camera_.position();
+    for (uint32_t v : feature_verts_) {
+        glm::vec3 p = emesh_.pos[v];
+        if (preview_active_ && v < moving_flags_.size() && moving_flags_[v])
+            p = glm::vec3(preview_ * glm::vec4(p, 1.0f));
+        glm::vec3 d = p - eye;
+        float dist = glm::length(d);
+        if (dist < 1e-9f) continue;
+        d /= dist;
+        EditMesh::RayHit rh;
+        if (emesh_.raycast(eye, d, &rh) && rh.t < dist - 1e-3f * scene_radius_)
+            vert_occluded_[v] = 1;
+    }
+    occl_vp_ = last_vp_;
+    occl_rev_ = geometry_rev_;
+}
+
 void App::update_editor(int fb_w, int fb_h) {
     if (emesh_.empty()) return;
     (void)fb_w;
@@ -522,6 +559,7 @@ void App::update_editor(int fb_w, int fb_h) {
             hover_ = pick(edit_mode_);
         else
             hover_ = -1;
+        if (edit_mode_ == EditMode::Point || edit_mode_ == EditMode::Edge) update_occlusion();
 
         // Marquee tracking: a held LMB that travels arms the rectangle.
         if (lmb_down_) {
@@ -706,14 +744,19 @@ void App::draw_editor_overlay() {
         }
     }
 
-    // Point mode: show every grabbable corner faintly (like control points).
+    // Point mode: show every grabbable corner (like control points) — visible
+    // ones solid, occluded ones a whisper so they never read as misaligned.
     if (edit_mode_ == EditMode::Point && feature_verts_.size() < 20000) {
-        const ImU32 c = ImGui::ColorConvertFloat4ToU32(
-            ImVec4(lin(BLUE).x, lin(BLUE).y, lin(BLUE).z, 0.55f));
+        const ImU32 c_vis = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(lin(BLUE).x, lin(BLUE).y, lin(BLUE).z, 0.65f));
+        const ImU32 c_hid = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(lin(BLUE).x, lin(BLUE).y, lin(BLUE).z, 0.12f));
         for (uint32_t v : feature_verts_) {
             glm::vec2 px;
-            if (world_px(vert_pos(v), &px))
-                dl->AddCircleFilled(ImVec2(px.x, px.y), 2.2f, c, 8);
+            if (world_px(vert_pos(v), &px)) {
+                bool hid = v < vert_occluded_.size() && vert_occluded_[v];
+                dl->AddCircleFilled(ImVec2(px.x, px.y), 2.2f, hid ? c_hid : c_vis, 8);
+            }
         }
     }
 

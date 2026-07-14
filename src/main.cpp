@@ -12,9 +12,17 @@ int main(int argc, char** argv) {
     std::string env;
     bool autoshot = false;
     int mode = -1;
+    int emode = -1;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--shot") == 0) autoshot = true;
         else if (std::strcmp(argv[i], "--env") == 0 && i + 1 < argc) env = argv[++i];
+        else if (std::strcmp(argv[i], "--emode") == 0 && i + 1 < argc) {
+            const char* e = argv[++i];
+            if (std::strcmp(e, "obj") == 0) emode = 0;
+            else if (std::strcmp(e, "pnt") == 0) emode = 1;
+            else if (std::strcmp(e, "edg") == 0) emode = 2;
+            else if (std::strcmp(e, "face") == 0) emode = 3;
+        }
         else if (std::strcmp(argv[i], "--mode") == 0 && i + 1 < argc) {
             const char* m = argv[++i];
             if (std::strcmp(m, "wire") == 0) mode = 0;
@@ -24,6 +32,6 @@ int main(int argc, char** argv) {
         } else if (initial_file.empty()) initial_file = argv[i];
     }
     photon::App app;
-    app.run(initial_file, autoshot, mode, env);
+    app.run(initial_file, autoshot, mode, env, emode);
     return 0;
 }
