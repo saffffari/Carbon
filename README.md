@@ -39,6 +39,12 @@ and MIME defaults so STEP/STL files open in 6photon from your file manager.
 
 ## Controls
 
+The left sidebar owns a quarter of the window (240px minimum): identity, the
+command line, edit/display modes, snap, the object tree, environment, and a
+status readout (display · snap · ortho · tris · fps). Its `<` chevron (or `H`)
+collapses it to a tiny tab on the left edge — the model stays optically
+centered in whatever viewport space remains, collapsed or not.
+
 | Input | Action |
 |---|---|
 | RMB / MMB drag | orbit (double-RMB re-pivots under cursor) |
@@ -59,7 +65,7 @@ and MIME defaults so STEP/STL files open in 6photon from your file manager.
 | `Esc` | cancel command / clear selection · `Del` delete |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | undo / redo |
 | `Ctrl+S` / `Ctrl+Shift+S` | export `<stem>-edit.stl` / `.ply` |
-| `H` | hide/show all chrome (sidebar + footer) |
+| `H` | collapse/expand the sidebar (same as the `<` / `>` chevron) |
 | `F12` | screenshot to `progress/` |
 
 Snapping is **always on**: END > MID > CEN > on-edge > on-face > plane,

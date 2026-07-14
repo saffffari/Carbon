@@ -143,7 +143,7 @@ private:
     EditMode edit_mode_ = EditMode::Object;
     bool snap_on_ = true; // snapping is ON by default — the whole point
     GradeParams grade_;
-    bool show_ui_ = true; // H hides all chrome (pure viewer)
+    bool show_ui_ = true; // H (or the chevron) collapses the sidebar to an edge tab
     float env_rot_deg_ = 0.0f;
     float env_gain_ = 1.0f;
 

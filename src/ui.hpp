@@ -25,26 +25,15 @@ inline const char* display_mode_name(DisplayMode m) {
     return "?";
 }
 
-// Footer telemetry (auto-hide command strip along the bottom edge).
-struct HudState {
-    std::string file_name;      // stem of the open file ("" = nothing loaded)
-    size_t tri_count = 0;
-    EditMode edit_mode = EditMode::Object;
-    DisplayMode display = DisplayMode::Shaded;
-    bool snap_on = true;
-    float fps = 0.0f;
-    // Command line: current input buffer + last status/hint line.
-    const char* command_hint = ""; // e.g. "PUSHPULL 14.50" while a command runs
-    bool ortho = false;
-    std::string env_name; // active HDRI stem ("" = none)
-};
-
 // Everything the sidebar shows/edits in one frame. Pointer fields are
 // live-edited app state; `clicked_solid` reports an object-tree click.
 struct SidebarState {
     std::string file_name;
     size_t tri_count = 0;
     float fps = 0.0f;
+    // Command line: last status/hint line, e.g. "PUSHPULL 14.50" mid-command.
+    std::string command_hint; // "" = idle prompt
+    bool ortho = false;
     std::vector<std::pair<std::string, uint32_t>> solids; // label, tri count
     const std::vector<uint32_t>* selected_solids = nullptr;
 
@@ -61,7 +50,8 @@ struct SidebarState {
 
 // Dear ImGui shell: owns ImGui init/shutdown + descriptor pool, applies the
 // OP-1 theme (theme.hpp), and draws the chrome: the left sidebar (identity,
-// modes, object tree, environment) and the auto-hide footer command strip.
+// command line, modes, object tree, environment, status) or — collapsed — a
+// tiny reopen tab on the window's left edge.
 class Ui {
 public:
     void init(VkContext& ctx, GLFWwindow* window);
@@ -71,11 +61,10 @@ public:
     void end_frame(VkCommandBuffer cmd); // ImGui::Render + draw-data submit
 
     // Left sidebar: all of the GUI. Call between begin_frame and end_frame.
-    void sidebar(SidebarState& s, bool visible);
-    float sidebar_width() const { return sidebar_w_; }
-
-    // Auto-hide footer (command line + status). Draw only while visible.
-    void footer(const HudState& s, bool visible);
+    // `*open` drives (and is driven by) the disclosure chevron: true draws the
+    // sidebar, false draws the floating reopen tab on the left edge.
+    void sidebar(SidebarState& s, bool* open);
+    float sidebar_width() const { return sidebar_w_; } // 0 while collapsed
 
     // The space-invader orientation cube (top-right). az/el describe the live
     // camera pose; returns a clicked ViewPreset 0..5, -2 for iso reset (RMB),

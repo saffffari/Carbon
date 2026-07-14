@@ -100,6 +100,12 @@ public:
 
     float fov_y() const { return fov_; }
 
+    // Horizontal NDC shift baked into proj() (+x moves the image right) — used
+    // to center the model in the viewport area right of the sidebar. Because it
+    // lives inside the projection, everything derived from inverse(proj*view)
+    // (picking, snapping, SSAO, path tracing) stays consistent for free.
+    void set_ndc_shift(float sx) { ndc_shift_x_ = sx; }
+
     // Orthographic projection toggle (true ortho — parallel rays, no perspective
     // divergence on pan). The frustum is sized to match the perspective framing at
     // the pivot, so toggling doesn't jump the scale.
@@ -166,6 +172,7 @@ private:
     bool ortho_ = false; // orthographic projection (vs perspective)
     float near_ = 0.01f;
     float far_ = 2000.0f;
+    float ndc_shift_x_ = 0.0f; // post-projection NDC x offset (sidebar framing)
 
     // Scene radius (set via set_scene_scale); scales the dolly floor so zoom can't stick.
     float scene_scale_ = 1.0f;

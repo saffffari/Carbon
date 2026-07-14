@@ -204,6 +204,17 @@ void VkContext::init(GLFWwindow* window, bool prefer_integrated) {
     VK_CHECK(vkCreateFence(device_, &ifci, nullptr, &imm_fence_));
 }
 
+// Present mode names for the swapchain log line (the low-value core enum).
+static const char* present_mode_name(VkPresentModeKHR m) {
+    switch (m) {
+        case VK_PRESENT_MODE_IMMEDIATE_KHR:    return "IMMEDIATE";
+        case VK_PRESENT_MODE_MAILBOX_KHR:      return "MAILBOX";
+        case VK_PRESENT_MODE_FIFO_KHR:         return "FIFO";
+        case VK_PRESENT_MODE_FIFO_RELAXED_KHR: return "FIFO_RELAXED";
+        default:                               return "?";
+    }
+}
+
 bool VkContext::create_swapchain() {
     // On Wayland the surface's currentExtent is 0xFFFFFFFF ("you choose"), so we
     // MUST tell vk-bootstrap the size or it falls back to a tiny extent. Use the
@@ -213,11 +224,14 @@ bool VkContext::create_swapchain() {
     if (fbw <= 0) fbw = 1600;
     if (fbh <= 0) fbh = 900;
 
+    // MAILBOX (when the driver offers it) replaces queued frames instead of
+    // blocking on them — lowest input latency without tearing. vk-bootstrap
+    // falls back to FIFO automatically where it's unavailable.
     vkb::SwapchainBuilder scb{vkb_device_};
     auto ret = scb.set_old_swapchain(swapchain_)
                    .set_desired_format(VkSurfaceFormatKHR{VK_FORMAT_B8G8R8A8_SRGB,
                                                           VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
-                   .set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR)
+                   .set_desired_present_mode(VK_PRESENT_MODE_MAILBOX_KHR)
                    .set_desired_extent((uint32_t)fbw, (uint32_t)fbh)
                    .add_image_usage_flags(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                                           VK_IMAGE_USAGE_TRANSFER_DST_BIT |
@@ -233,6 +247,9 @@ bool VkContext::create_swapchain() {
     }
     vkb::Swapchain old = swapchain_;
     swapchain_ = ret.value();
+    // Log the mode we actually got (first build + whenever a rebuild changes it).
+    if (old.swapchain == VK_NULL_HANDLE || old.present_mode != swapchain_.present_mode)
+        std::printf("[photon] present mode: %s\n", present_mode_name(swapchain_.present_mode));
     if (old.swapchain != VK_NULL_HANDLE) {
         old.destroy_image_views(views_);
         vkb::destroy_swapchain(old);

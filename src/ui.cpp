@@ -214,46 +214,35 @@ float tracked_width(const char* txt, float extra = 1.5f) {
 
 } // namespace
 
-void Ui::footer(const HudState& s, bool visible) {
+void Ui::sidebar(SidebarState& s, bool* open) {
     using namespace theme;
-    if (!visible) return;
     ImGuiIO& io = ImGui::GetIO();
-    const float W = io.DisplaySize.x;
-    const float H = io.DisplaySize.y;
-    const float bot_h = 28.0f;
-
-    ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    float by = H - bot_h;
-    dl->AddRectFilled(ImVec2(0, by), ImVec2(W, H), u32(BG_WELL));
-    dl->AddLine(ImVec2(0, by), ImVec2(W, by), u32(BG_RAISED), 1.0f);
-    float bty = by + (bot_h - ImGui::GetFontSize()) * 0.5f;
-
-    tracked_text(dl, ImVec2(12, bty), u32(MUTE), ">");
-    if (s.command_hint && s.command_hint[0])
-        tracked_text(dl, ImVec2(26, bty), u32(ORANGE), s.command_hint);
-
-    char buf[64];
-    float rx = W - 12;
-    auto right_chunk = [&](const char* txt, C col) {
-        rx -= tracked_width(txt);
-        tracked_text(dl, ImVec2(rx, bty), u32(col), txt);
-        rx -= 18;
-    };
-    std::snprintf(buf, sizeof(buf), "%.0FFPS", s.fps);
-    right_chunk(buf, MUTE);
-    right_chunk(s.snap_on ? "SNAP ON" : "SNAP OFF", s.snap_on ? GREEN : MUTE);
-    if (s.ortho) right_chunk("ORTHO", MUTE);
-    right_chunk(display_mode_name(s.display), INK);
-}
-
-void Ui::sidebar(SidebarState& s, bool visible) {
-    using namespace theme;
-    if (!visible) {
+    if (!*open) {
         sidebar_w_ = 0.0f;
+        // Collapsed: a tiny reopen tab hugging the window's left edge — the one
+        // piece of chrome that never hides, so the sidebar is always one click
+        // away (H toggles the same flag).
+        const float tw = 16.0f, th = 48.0f;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
+        ImGui::SetNextWindowPos(ImVec2(0, (io.DisplaySize.y - th) * 0.5f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(tw, th), ImGuiCond_Always);
+        ImGui::Begin("##sidebartab", nullptr,
+                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
+                         ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoFocusOnAppearing);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 p = ImGui::GetWindowPos();
+        dl->AddRectFilled(p, ImVec2(p.x + tw, p.y + th), u32(BG_WELL));
+        dl->AddRect(p, ImVec2(p.x + tw, p.y + th), u32(BG_RAISED), 0.0f, 0, 1.0f);
+        ImVec2 gs = ImGui::CalcTextSize(">");
+        dl->AddText(ImVec2(p.x + (tw - gs.x) * 0.5f, p.y + (th - gs.y) * 0.5f), u32(MUTE), ">");
+        ImGui::SetCursorScreenPos(p);
+        if (ImGui::InvisibleButton("##opentab", ImVec2(tw, th))) *open = true;
+        ImGui::End();
+        ImGui::PopStyleVar();
         return;
     }
-    ImGuiIO& io = ImGui::GetIO();
-    const float W = 248.0f;
+    const float W = std::max(0.25f * io.DisplaySize.x, 240.0f);
     sidebar_w_ = W;
     ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(W, io.DisplaySize.y), ImGuiCond_Always);
@@ -263,16 +252,56 @@ void Ui::sidebar(SidebarState& s, bool visible) {
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    // Identity block.
+    // Identity block + disclosure chevron (top-right corner collapses).
     {
         ImVec2 p = ImGui::GetCursorScreenPos();
         tracked_text(dl, p, u32(INK), "6PHOTON");
+        {
+            ImVec2 keep = ImGui::GetCursorScreenPos();
+            ImGui::SetCursorScreenPos(ImVec2(W - 26.0f, 6.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, lin(MUTE));
+            ImGui::PushStyleColor(ImGuiCol_Button, lin(BG_WELL));
+            if (ImGui::Button("<", ImVec2(18, 18))) *open = false;
+            ImGui::PopStyleColor(2);
+            ImGui::SetCursorScreenPos(keep);
+        }
         ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() + 2));
         if (!s.file_name.empty()) {
             p = ImGui::GetCursorScreenPos();
             tracked_text(dl, p, u32(MUTE), s.file_name.c_str());
             ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() + 4));
         }
+        ImGui::Separator();
+    }
+
+    // Command line — the footer's old job, permanently visible. Two text lines
+    // stay reserved so the layout doesn't jump when hints appear; long hints
+    // wrap once onto the second line and clip.
+    {
+        ImGui::TextDisabled("COMMAND");
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        const float line_h = ImGui::GetFontSize() + 3.0f;
+        if (!s.command_hint.empty()) {
+            ImFont* f = ImGui::GetFont();
+            float size = ImGui::GetFontSize();
+            const float xmax = p.x + ImGui::GetContentRegionAvail().x;
+            char one[2] = {0, 0};
+            float x = p.x, y = p.y;
+            for (const char* q = s.command_hint.c_str(); *q; ++q) {
+                one[0] = *q;
+                float adv = f->CalcTextSizeA(size, FLT_MAX, 0.0f, one).x + 1.5f;
+                if (x + adv > xmax) {
+                    if (y > p.y) break; // already on line two: clip the rest
+                    x = p.x;
+                    y += line_h;
+                }
+                dl->AddText(f, size, ImVec2(x, y), u32(ORANGE), one);
+                x += adv;
+            }
+        } else {
+            tracked_text(dl, p, u32(MUTE), ">");
+        }
+        ImGui::Dummy(ImVec2(0, line_h * 2.0f));
         ImGui::Separator();
     }
 
@@ -378,17 +407,27 @@ void Ui::sidebar(SidebarState& s, bool visible) {
         ImGui::PopItemWidth();
     }
 
-    // Stats, pinned to the bottom.
+    // Stats, pinned to the bottom: display · snap · ortho · tris · fps.
     {
         float y = io.DisplaySize.y - ImGui::GetFontSize() - 10.0f;
-        char buf[64];
+        float x = 10.0f;
+        auto chunk = [&](const char* txt, C col) {
+            tracked_text(dl, ImVec2(x, y), u32(col), txt);
+            x += tracked_width(txt) + 12.0f;
+        };
+        chunk(display_mode_name(*s.display), INK);
+        chunk(*s.snap_on ? "SNAP ON" : "SNAP OFF", *s.snap_on ? GREEN : MUTE);
+        if (s.ortho) chunk("ORTHO", MUTE);
+        char buf[32];
         if (s.tri_count >= 1000000)
-            std::snprintf(buf, sizeof(buf), "%.1FM TRI   %.0FFPS", s.tri_count / 1e6, s.fps);
+            std::snprintf(buf, sizeof(buf), "%.1FM TRI", s.tri_count / 1e6);
         else if (s.tri_count >= 1000)
-            std::snprintf(buf, sizeof(buf), "%.1FK TRI   %.0FFPS", s.tri_count / 1e3, s.fps);
+            std::snprintf(buf, sizeof(buf), "%.1FK TRI", s.tri_count / 1e3);
         else
-            std::snprintf(buf, sizeof(buf), "%zu TRI   %.0FFPS", s.tri_count, s.fps);
-        tracked_text(dl, ImVec2(10, y), u32(MUTE), buf);
+            std::snprintf(buf, sizeof(buf), "%zu TRI", s.tri_count);
+        chunk(buf, MUTE);
+        std::snprintf(buf, sizeof(buf), "%.0FFPS", s.fps);
+        chunk(buf, MUTE);
     }
     ImGui::End();
 }

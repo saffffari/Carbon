@@ -221,6 +221,16 @@ void App::main_loop() {
         update_camera_nav(fbw, fbh);
         camera_.update(dt);
 
+        // Center the model in the open area right of the sidebar: shift NDC x
+        // by the sidebar's fraction of the window (0 while collapsed). Picking,
+        // snapping, SSAO and the path tracer all derive from inverse(proj*view),
+        // so they follow automatically.
+        {
+            int ww = 0, wh = 0;
+            glfwGetWindowSize(window_, &ww, &wh);
+            camera_.set_ndc_shift(ui_.sidebar_width() / (float)std::max(ww, 1));
+        }
+
         float aspect = (float)fbw / (float)fbh;
         last_vp_ = camera_.proj(aspect) * camera_.view();
         // Editor screen-space math lives in LOGICAL window coordinates — the
@@ -238,13 +248,16 @@ void App::main_loop() {
 
         ui_.begin_frame();
 
-        // Sidebar: all of the GUI (modes, display, snap, object tree, env).
+        // Sidebar: all of the GUI (command line, modes, display, snap, object
+        // tree, env, status) — or, when collapsed, just the reopen tab.
         {
             EditMode mode_before = edit_mode_;
             SidebarState sb;
             sb.file_name = file_name_;
             sb.tri_count = mesh_.triangle_count();
             sb.fps = fps_ema_;
+            sb.command_hint = hint_;
+            sb.ortho = camera_.ortho();
             for (uint32_t si = 0; si < emesh_.solid_count; ++si) {
                 uint32_t tris = 0;
                 for (const auto& f : emesh_.faces)
@@ -260,7 +273,7 @@ void App::main_loop() {
             sb.hdri = &hdri_;
             sb.env_rot_deg = &env_rot_deg_;
             sb.env_gain = &env_gain_;
-            ui_.sidebar(sb, show_ui_);
+            ui_.sidebar(sb, &show_ui_);
             if (edit_mode_ != mode_before && cmd_ == Cmd::None) {
                 sel_.clear();
                 hover_ = -1;
@@ -280,21 +293,6 @@ void App::main_loop() {
             }
         }
 
-        // Footer: auto-hide command strip — appears when the cursor visits the
-        // bottom edge or whenever a command wants to talk to you.
-        {
-            double cmx = 0, cmy = 0;
-            glfwGetCursorPos(window_, &cmx, &cmy);
-            bool near_bottom = cmy > (double)last_viewport_.y - 48.0;
-            bool vis = show_ui_ && (near_bottom || cmd_ != Cmd::None || !hint_.empty());
-            HudState hud;
-            hud.display = display_;
-            hud.snap_on = snap_on_;
-            hud.fps = fps_ema_;
-            hud.ortho = camera_.ortho();
-            hud.command_hint = hint_.c_str();
-            ui_.footer(hud, vis);
-        }
         draw_editor_overlay();
 
         // Orientation cube (top-right): faces snap to ortho views, RMB on the

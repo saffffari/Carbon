@@ -82,15 +82,18 @@ glm::mat4 Camera::view() const {
 glm::mat4 Camera::proj(float aspect) const {
     // GLM_FORCE_DEPTH_ZERO_TO_ONE is set, so this yields Vulkan [0,1] depth.
     // Y is flipped via a negative-height viewport at draw time (not here).
+    // The NDC x shift (sidebar framing) is applied POST-projection so both
+    // branches — and every consumer of inverse(proj*view) — agree on it.
+    glm::mat4 shift = glm::translate(glm::mat4(1.0f), glm::vec3(ndc_shift_x_, 0.0f, 0.0f));
     if (ortho_) {
         // Half-height of the ortho box = the perspective half-height at the pivot
         // distance, so switching projection keeps the framing (and zoom keeps working
         // via c_distance_). Same near/far so the depth range still brackets the scene.
         float h = c_distance_ * std::tan(fov_ * 0.5f);
         float w = h * aspect;
-        return glm::ortho(-w, w, -h, h, near_, far_);
+        return shift * glm::ortho(-w, w, -h, h, near_, far_);
     }
-    return glm::perspective(fov_, aspect, near_, far_);
+    return shift * glm::perspective(fov_, aspect, near_, far_);
 }
 
 void Camera::relevel(glm::quat& q) const {
