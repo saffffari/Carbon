@@ -239,8 +239,10 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
     }
 }
 
-Mesh EditMesh::to_render_mesh(std::vector<uint32_t>* out_tri_src) const {
+Mesh EditMesh::to_render_mesh(std::vector<uint32_t>* out_tri_src,
+                              std::vector<uint32_t>* out_vert_src) const {
     Mesh m;
+    if (out_vert_src) out_vert_src->clear();
     if (empty()) return m;
 
     // Per (vertex, face) corner: normals accumulate area-weighted within the
@@ -266,6 +268,7 @@ Mesh EditMesh::to_render_mesh(std::vector<uint32_t>* out_tri_src) const {
             if (it == corner.end()) {
                 ridx = (uint32_t)m.verts.size();
                 m.verts.push_back({pos[v[k]], glm::vec3(0.0f), {200, 200, 205, 255}});
+                if (out_vert_src) out_vert_src->push_back(v[k]);
                 corner.emplace(key, ridx);
             } else {
                 ridx = it->second;
@@ -285,12 +288,15 @@ Mesh EditMesh::to_render_mesh(std::vector<uint32_t>* out_tri_src) const {
     return m;
 }
 
-std::vector<glm::vec3> EditMesh::feature_edge_lines() const {
-    std::vector<glm::vec3> lines;
+std::vector<glm::vec4> EditMesh::feature_edge_lines(const std::vector<uint8_t>* moving) const {
+    std::vector<glm::vec4> lines;
+    auto flag = [&](uint32_t v) {
+        return (moving && v < moving->size() && (*moving)[v]) ? 1.0f : 0.0f;
+    };
     for (const Edge& e : edges)
         if (e.feature) {
-            lines.push_back(pos[e.v0]);
-            lines.push_back(pos[e.v1]);
+            lines.push_back(glm::vec4(pos[e.v0], flag(e.v0)));
+            lines.push_back(glm::vec4(pos[e.v1], flag(e.v1)));
         }
     return lines;
 }
@@ -321,6 +327,204 @@ std::vector<uint32_t> EditMesh::solid_verts(uint32_t solid) const {
     std::sort(out.begin(), out.end());
     out.erase(std::unique(out.begin(), out.end()), out.end());
     return out;
+}
+
+bool EditMesh::raycast(const glm::vec3& ro, const glm::vec3& rd, RayHit* out) const {
+    // Moller-Trumbore over every triangle; keep the nearest front hit.
+    float best = std::numeric_limits<float>::max();
+    uint32_t best_tri = kNone;
+    for (uint32_t t = 0; t < (uint32_t)tris.size(); ++t) {
+        const glm::uvec3& tr = tris[t];
+        const glm::vec3& a = pos[tr.x];
+        glm::vec3 e1 = pos[tr.y] - a, e2 = pos[tr.z] - a;
+        glm::vec3 pv = glm::cross(rd, e2);
+        float det = glm::dot(e1, pv);
+        if (std::fabs(det) < 1e-12f) continue;
+        float inv = 1.0f / det;
+        glm::vec3 tv = ro - a;
+        float u = glm::dot(tv, pv) * inv;
+        if (u < -1e-6f || u > 1.0f + 1e-6f) continue;
+        glm::vec3 qv = glm::cross(tv, e1);
+        float v = glm::dot(rd, qv) * inv;
+        if (v < -1e-6f || u + v > 1.0f + 1e-6f) continue;
+        float tt = glm::dot(e2, qv) * inv;
+        if (tt > 1e-6f && tt < best) {
+            best = tt;
+            best_tri = t;
+        }
+    }
+    if (best_tri == kNone) return false;
+    if (out) {
+        out->tri = best_tri;
+        out->t = best;
+        out->point = ro + rd * best;
+    }
+    return true;
+}
+
+std::vector<uint32_t> EditMesh::feature_verts() const {
+    std::vector<uint8_t> on(pos.size(), 0);
+    bool any = false;
+    for (const Edge& e : edges)
+        if (e.feature) {
+            on[e.v0] = on[e.v1] = 1;
+            any = true;
+        }
+    std::vector<uint32_t> out;
+    if (!any) {
+        out.resize(pos.size());
+        for (uint32_t i = 0; i < (uint32_t)pos.size(); ++i) out[i] = i;
+        return out;
+    }
+    for (uint32_t i = 0; i < (uint32_t)pos.size(); ++i)
+        if (on[i]) out.push_back(i);
+    return out;
+}
+
+std::vector<uint32_t> EditMesh::pushpull_prepare(uint32_t face) {
+    std::vector<uint32_t> moving;
+    if (face >= faces.size()) return moving;
+    Face& F = faces[face];
+    std::vector<uint8_t> in_face(tris.size(), 0);
+    for (uint32_t t : F.tris) in_face[t] = 1;
+
+    // Boundary edges of the face: one adjacent tri inside, the other not.
+    struct BEdge { uint32_t a, b; };            // ordered along the face winding
+    std::vector<BEdge> boundary;
+    std::unordered_map<uint64_t, int> edge_count; // undirected presence inside face
+    auto ekey = [](uint32_t a, uint32_t b) {
+        return ((uint64_t)std::min(a, b) << 32) | std::max(a, b);
+    };
+    for (uint32_t t : F.tris) {
+        const glm::uvec3& tr = tris[t];
+        const uint32_t v[3] = {tr.x, tr.y, tr.z};
+        for (int k = 0; k < 3; ++k) edge_count[ekey(v[k], v[(k + 1) % 3])]++;
+    }
+    for (uint32_t t : F.tris) {
+        const glm::uvec3& tr = tris[t];
+        const uint32_t v[3] = {tr.x, tr.y, tr.z};
+        for (int k = 0; k < 3; ++k) {
+            uint32_t a = v[k], b = v[(k + 1) % 3];
+            if (edge_count[ekey(a, b)] == 1) boundary.push_back({a, b}); // face-winding order
+        }
+    }
+
+    // Duplicate every boundary vertex; face tris switch to the duplicates so the
+    // originals stay glued to the neighbor faces.
+    std::unordered_map<uint32_t, uint32_t> dup;
+    for (const BEdge& e : boundary) {
+        for (uint32_t v : {e.a, e.b})
+            if (!dup.count(v)) {
+                dup[v] = (uint32_t)pos.size();
+                pos.push_back(pos[v]);
+            }
+    }
+    for (uint32_t t : F.tris) {
+        glm::uvec3& tr = tris[t];
+        for (int k = 0; k < 3; ++k) {
+            auto it = dup.find(tr[k]);
+            if (it != dup.end()) tr[k] = it->second;
+        }
+    }
+
+    // Side walls: (a, b) original edge -> quad a,b,b',a' (outward-facing when
+    // the pull goes along +normal; a pull along -normal flips them inside out,
+    // which is fine — shading is two-sided and topology gets rebuilt on bake).
+    uint32_t wall_face = (uint32_t)faces.size();
+    faces.emplace_back();
+    faces.back().solid = F.solid;
+    faces.back().normal = F.normal;
+    for (const BEdge& e : boundary) {
+        uint32_t a = e.a, b = e.b, a2 = dup[e.a], b2 = dup[e.b];
+        uint32_t t0 = (uint32_t)tris.size();
+        tris.push_back({a, b, b2});
+        tris.push_back({a, b2, a2});
+        tri_face.push_back(wall_face);
+        tri_face.push_back(wall_face);
+        faces.back().tris.push_back(t0);
+        faces.back().tris.push_back(t0 + 1);
+    }
+
+    // Moving set = every vert the face's tris now reference.
+    for (uint32_t t : F.tris) {
+        moving.push_back(tris[t].x);
+        moving.push_back(tris[t].y);
+        moving.push_back(tris[t].z);
+    }
+    std::sort(moving.begin(), moving.end());
+    moving.erase(std::unique(moving.begin(), moving.end()), moving.end());
+    return moving;
+}
+
+std::vector<uint32_t> EditMesh::duplicate_solids(const std::vector<uint32_t>& solids) {
+    std::vector<uint8_t> take(solid_count, 0);
+    for (uint32_t s : solids)
+        if (s < solid_count) take[s] = 1;
+
+    std::unordered_map<uint32_t, uint32_t> vmap;
+    std::vector<uint32_t> new_verts;
+    std::vector<glm::uvec3> new_tris;
+    for (const Face& f : faces) {
+        if (f.solid >= take.size() || !take[f.solid]) continue;
+        for (uint32_t t : f.tris) {
+            glm::uvec3 tr = tris[t];
+            for (int k = 0; k < 3; ++k) {
+                auto it = vmap.find(tr[k]);
+                if (it == vmap.end()) {
+                    uint32_t nv = (uint32_t)pos.size();
+                    pos.push_back(pos[tr[k]]);
+                    vmap.emplace(tr[k], nv);
+                    new_verts.push_back(nv);
+                    tr[k] = nv;
+                } else {
+                    tr[k] = it->second;
+                }
+            }
+            new_tris.push_back(tr);
+        }
+    }
+    tris.insert(tris.end(), new_tris.begin(), new_tris.end());
+    return new_verts;
+}
+
+namespace {
+// Rebuild pos/tris keeping only the tris whose keep flag is set; drops orphans.
+void compact(EditMesh& em, const std::vector<uint8_t>& keep_tri) {
+    std::vector<glm::uvec3> kept;
+    for (size_t t = 0; t < em.tris.size(); ++t)
+        if (keep_tri[t]) kept.push_back(em.tris[t]);
+    std::vector<uint32_t> vmap(em.pos.size(), EditMesh::kNone);
+    std::vector<glm::vec3> np;
+    for (auto& tr : kept)
+        for (int k = 0; k < 3; ++k) {
+            if (vmap[tr[k]] == EditMesh::kNone) {
+                vmap[tr[k]] = (uint32_t)np.size();
+                np.push_back(em.pos[tr[k]]);
+            }
+            tr[k] = vmap[tr[k]];
+        }
+    em.pos = std::move(np);
+    em.tris = std::move(kept);
+}
+} // namespace
+
+void EditMesh::delete_faces(const std::vector<uint32_t>& face_ids) {
+    std::vector<uint8_t> keep(tris.size(), 1);
+    for (uint32_t f : face_ids)
+        if (f < faces.size())
+            for (uint32_t t : faces[f].tris) keep[t] = 0;
+    compact(*this, keep);
+}
+
+void EditMesh::delete_solids(const std::vector<uint32_t>& solid_ids) {
+    std::vector<uint8_t> kill(solid_count, 0);
+    for (uint32_t s : solid_ids)
+        if (s < solid_count) kill[s] = 1;
+    std::vector<uint8_t> keep(tris.size(), 1);
+    for (const Face& f : faces)
+        if (f.solid < kill.size() && kill[f.solid])
+            for (uint32_t t : f.tris) keep[t] = 0;
+    compact(*this, keep);
 }
 
 void EditMesh::transform_verts(const std::vector<uint32_t>& verts, const glm::mat4& M) {

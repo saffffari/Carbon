@@ -6,6 +6,7 @@
 #include "mesh.hpp"
 #include "mesh_renderer.hpp"
 #include "post.hpp"
+#include "snap.hpp"
 #include "ssao.hpp"
 #include "ui.hpp"
 #include "vk_context.hpp"
@@ -16,6 +17,10 @@
 struct GLFWwindow;
 
 namespace photon {
+
+// Rhino-style modal commands. Nicknames: M move, C copy, R rotate, alt+R
+// rotate3d, S scale, alt+S scale1d, P pushpull.
+enum class Cmd { None, Move, Copy, Rotate, Rotate3D, Scale, Scale1D, PushPull };
 
 // The 6Photon application: one window, the Vulkan context, a mesh renderer, an
 // orbit camera, the OP-1 HUD, and the frame loop. A CLI arg or drag-and-drop
@@ -38,6 +43,24 @@ private:
     // Re-derive GPU data from the EditMesh (render soup + feature edges) after
     // any geometry or topology change.
     void rebuild_render_data();
+
+    // --- editor (editor.cpp) -------------------------------------------------
+    void update_editor(int fb_w, int fb_h);   // hover + snap + clicks + preview
+    void draw_editor_overlay();               // ImGui glyphs: selection, snaps, readout
+    void start_command(Cmd c);
+    void advance_command();                   // click / enter progresses the stage
+    void cancel_command(bool restore);
+    void commit_edit(const glm::mat4& M);
+    void apply_numeric();
+    void begin_drag_flags();
+    void push_undo();
+    void undo();
+    void redo();
+    void delete_selection();
+    void selection_verts(std::vector<uint32_t>* out) const;
+    void cursor_ray(glm::vec3* ro, glm::vec3* rd) const;
+    int pick(EditMode mode) const;            // id under cursor (-1 = none)
+    static void on_char(GLFWwindow*, unsigned int codepoint);
 
     // Navigation picks are serviced once per frame (a blocking depth read), not
     // in input callbacks — same contract as Photon's update_camera_nav.
@@ -64,6 +87,37 @@ private:
     EditMesh emesh_;                      // CAD source of truth
     Mesh mesh_;                           // derived render soup (uploaded)
     std::vector<uint32_t> render_tri_src_; // render tri -> EditMesh tri (picking)
+    std::vector<uint32_t> vert_src_;       // render vert -> EditMesh vert (flags)
+    std::vector<uint32_t> feature_verts_;  // grabbable corners (point mode)
+    SnapEngine snap_;
+
+    // --- selection -------------------------------------------------------------
+    std::vector<uint32_t> sel_;           // ids; meaning depends on sel_kind_
+    EditMode sel_kind_ = EditMode::Object;
+    int hover_ = -1;
+
+    // --- modal command state -----------------------------------------------------
+    Cmd cmd_ = Cmd::None;
+    int cmd_stage_ = 0;
+    glm::vec3 cmd_base_{0.0f};   // base/center/origin point
+    glm::vec3 cmd_dir_{0.0f};    // pushpull normal / live move direction
+    glm::vec3 cmd_axis_{0.0f, 0.0f, 1.0f}; // rotate/scale1d axis
+    glm::vec3 cmd_ref_{0.0f};    // rotate/scale reference point
+    float cmd_value_ = 0.0f;     // live readout (dist / deg / factor)
+    glm::mat4 preview_{1.0f};
+    bool preview_active_ = false;
+    std::vector<uint32_t> cmd_verts_;
+    std::vector<uint8_t> moving_flags_;   // per EditMesh vert
+    EditMesh backup_;                     // pre-command state (cancel + undo)
+    std::string numbuf_;                  // typed numeric entry
+    std::string hint_;                    // command line hint
+    SnapHit cur_snap_;
+    std::vector<EditMesh> undo_stack_, redo_stack_;
+
+    bool click_pending_ = false;
+    bool click_shift_ = false;
+    glm::mat4 last_vp_{1.0f};
+    glm::vec2 last_viewport_{1.0f, 1.0f};
 
     DisplayMode display_ = DisplayMode::Shaded;
     EditMode edit_mode_ = EditMode::Object;

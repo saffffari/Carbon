@@ -12,6 +12,7 @@ struct MeshPush {
     glm::vec4 light_dir; // xyz = world-space direction TO the light; w unused
     glm::vec4 params;    // x = ambient, y = light intensity, z = clip_y, w = alpha (ghosted)
     glm::vec4 eye_mode;  // xyz = world-space eye, w = mode (0 lit, 1 contour)
+    glm::mat4 preview{1.0f}; // live edit preview for verts flagged alpha==0
 };
 
 // Environment uniform consumed by mesh.frag (set 0, binding 0). sh[] is the

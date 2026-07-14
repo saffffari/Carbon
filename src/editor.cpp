@@ -1,0 +1,703 @@
+// The editing half of App: selection, the modal Rhino-style commands
+// (Move/Copy/Rotate/Rotate3D/Scale/Scale1D/PushPull), snapping glue, numeric
+// entry, undo, and the ImGui glyph overlay. Rendering-side preview happens in
+// the vertex shaders via moving-flags + the preview matrix (no re-uploads
+// while dragging).
+#include "app.hpp"
+
+#include "theme.hpp"
+
+#include <GLFW/glfw3.h>
+#include <glm/gtc/matrix_transform.hpp>
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace photon {
+
+namespace {
+
+constexpr float kPickTolPx = 12.0f;
+constexpr size_t kUndoCap = 32;
+
+bool project_px(const glm::mat4& vp, const glm::vec2& viewport, const glm::vec3& p,
+                glm::vec2* out) {
+    glm::vec4 c = vp * glm::vec4(p, 1.0f);
+    if (c.w <= 1e-6f) return false;
+    glm::vec3 ndc = glm::vec3(c) / c.w;
+    out->x = (ndc.x * 0.5f + 0.5f) * viewport.x;
+    out->y = (0.5f - ndc.y * 0.5f) * viewport.y;
+    return true;
+}
+
+// Scale about `o` along unit axis `a` by factor f: M = T(o) (I + (f-1) aa^T) T(-o).
+glm::mat4 scale_axis(const glm::vec3& o, const glm::vec3& a, float f) {
+    glm::mat3 outer = glm::outerProduct(a, a);
+    glm::mat3 s = glm::mat3(1.0f) + (f - 1.0f) * outer;
+    glm::mat4 M(s);
+    M[3] = glm::vec4(o - s * o, 1.0f);
+    return M;
+}
+
+glm::mat4 rotate_about(const glm::vec3& c, const glm::vec3& axis, float angle) {
+    return glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), angle, axis) *
+           glm::translate(glm::mat4(1.0f), -c);
+}
+
+// Signed angle from va to vb around unit axis n (vectors get projected onto
+// the plane perpendicular to n).
+float signed_angle(glm::vec3 va, glm::vec3 vb, const glm::vec3& n) {
+    va -= n * glm::dot(va, n);
+    vb -= n * glm::dot(vb, n);
+    float la = glm::length(va), lb = glm::length(vb);
+    if (la < 1e-9f || lb < 1e-9f) return 0.0f;
+    va /= la;
+    vb /= lb;
+    float a = std::atan2(glm::dot(glm::cross(va, vb), n), glm::dot(va, vb));
+    return a;
+}
+
+} // namespace
+
+void App::cursor_ray(glm::vec3* ro, glm::vec3* rd) const {
+    double mx = 0, my = 0;
+    glfwGetCursorPos(window_, &mx, &my);
+    int ww = 0, wh = 0;
+    glfwGetWindowSize(window_, &ww, &wh);
+    float nx = 2.0f * (float)mx / std::max(ww, 1) - 1.0f;
+    float ny = 1.0f - 2.0f * (float)my / std::max(wh, 1);
+    glm::mat4 inv = glm::inverse(last_vp_);
+    glm::vec4 pn = inv * glm::vec4(nx, ny, 0.0f, 1.0f);
+    glm::vec4 pf = inv * glm::vec4(nx, ny, 1.0f, 1.0f);
+    glm::vec3 a = glm::vec3(pn) / pn.w;
+    glm::vec3 b = glm::vec3(pf) / pf.w;
+    *ro = a;
+    *rd = glm::normalize(b - a);
+}
+
+int App::pick(EditMode mode) const {
+    if (emesh_.empty()) return -1;
+    double mx = 0, my = 0;
+    glfwGetCursorPos(window_, &mx, &my);
+    int ww = 0, wh = 0;
+    glfwGetWindowSize(window_, &ww, &wh);
+    glm::vec2 cur((float)mx * last_viewport_.x / std::max(ww, 1),
+                  (float)my * last_viewport_.y / std::max(wh, 1));
+
+    if (mode == EditMode::Object || mode == EditMode::Face) {
+        glm::vec3 ro, rd;
+        cursor_ray(&ro, &rd);
+        EditMesh::RayHit rh;
+        if (!emesh_.raycast(ro, rd, &rh)) return -1;
+        uint32_t face = emesh_.tri_face[rh.tri];
+        return (mode == EditMode::Face) ? (int)face : (int)emesh_.faces[face].solid;
+    }
+    if (mode == EditMode::Edge) {
+        int best = -1;
+        float best_d = kPickTolPx;
+        for (uint32_t e = 0; e < (uint32_t)emesh_.edges.size(); ++e) {
+            const EditMesh::Edge& ed = emesh_.edges[e];
+            if (!ed.feature) continue;
+            glm::vec2 pa, pb;
+            if (!project_px(last_vp_, last_viewport_, emesh_.pos[ed.v0], &pa)) continue;
+            if (!project_px(last_vp_, last_viewport_, emesh_.pos[ed.v1], &pb)) continue;
+            glm::vec2 ab = pb - pa;
+            float len2 = glm::dot(ab, ab);
+            if (len2 < 1e-6f) continue;
+            float t = std::clamp(glm::dot(cur - pa, ab) / len2, 0.0f, 1.0f);
+            float d = glm::length(pa + ab * t - cur);
+            if (d < best_d) {
+                best_d = d;
+                best = (int)e;
+            }
+        }
+        return best;
+    }
+    // Point mode: nearest feature vert.
+    int best = -1;
+    float best_d = kPickTolPx;
+    for (uint32_t v : feature_verts_) {
+        glm::vec2 px;
+        if (!project_px(last_vp_, last_viewport_, emesh_.pos[v], &px)) continue;
+        float d = glm::length(px - cur);
+        if (d < best_d) {
+            best_d = d;
+            best = (int)v;
+        }
+    }
+    return best;
+}
+
+void App::selection_verts(std::vector<uint32_t>* out) const {
+    out->clear();
+    switch (sel_kind_) {
+        case EditMode::Object:
+            for (uint32_t s : sel_) {
+                auto v = emesh_.solid_verts(s);
+                out->insert(out->end(), v.begin(), v.end());
+            }
+            break;
+        case EditMode::Face:
+            for (uint32_t f : sel_) {
+                auto v = emesh_.face_verts(f);
+                out->insert(out->end(), v.begin(), v.end());
+            }
+            break;
+        case EditMode::Edge:
+            for (uint32_t e : sel_)
+                if (e < emesh_.edges.size()) {
+                    out->push_back(emesh_.edges[e].v0);
+                    out->push_back(emesh_.edges[e].v1);
+                }
+            break;
+        case EditMode::Point:
+            *out = sel_;
+            break;
+    }
+    std::sort(out->begin(), out->end());
+    out->erase(std::unique(out->begin(), out->end()), out->end());
+}
+
+void App::push_undo() {
+    undo_stack_.push_back(backup_);
+    if (undo_stack_.size() > kUndoCap)
+        undo_stack_.erase(undo_stack_.begin());
+    redo_stack_.clear();
+}
+
+void App::undo() {
+    if (cmd_ != Cmd::None || undo_stack_.empty()) return;
+    redo_stack_.push_back(emesh_);
+    emesh_ = std::move(undo_stack_.back());
+    undo_stack_.pop_back();
+    sel_.clear();
+    hover_ = -1;
+    rebuild_render_data();
+    hint_ = "UNDO";
+}
+
+void App::redo() {
+    if (cmd_ != Cmd::None || redo_stack_.empty()) return;
+    undo_stack_.push_back(emesh_);
+    emesh_ = std::move(redo_stack_.back());
+    redo_stack_.pop_back();
+    sel_.clear();
+    hover_ = -1;
+    rebuild_render_data();
+    hint_ = "REDO";
+}
+
+void App::delete_selection() {
+    if (cmd_ != Cmd::None || sel_.empty()) return;
+    if (sel_kind_ == EditMode::Object || sel_kind_ == EditMode::Face) {
+        backup_ = emesh_;
+        push_undo();
+        if (sel_kind_ == EditMode::Object)
+            emesh_.delete_solids(sel_);
+        else
+            emesh_.delete_faces(sel_);
+        emesh_.rebuild_topology();
+        sel_.clear();
+        hover_ = -1;
+        rebuild_render_data();
+        hint_ = "DELETED";
+    } else {
+        hint_ = "DELETE NEEDS OBJECT OR FACE MODE";
+    }
+}
+
+void App::begin_drag_flags() {
+    moving_flags_.assign(emesh_.pos.size(), 0);
+    for (uint32_t v : cmd_verts_)
+        if (v < moving_flags_.size()) moving_flags_[v] = 1;
+    preview_active_ = true;
+    preview_ = glm::mat4(1.0f);
+    rebuild_render_data(); // re-upload once with flags baked into vert alpha
+}
+
+void App::start_command(Cmd c) {
+    if (emesh_.empty() || cmd_ != Cmd::None) return;
+
+    if (c == Cmd::PushPull) {
+        // Face from the face-mode selection, else whatever face is hovered.
+        int face = -1;
+        if (sel_kind_ == EditMode::Face && !sel_.empty())
+            face = (int)sel_[0];
+        else
+            face = pick(EditMode::Face);
+        if (face < 0) {
+            hint_ = "PUSHPULL: HOVER OR SELECT A FACE";
+            return;
+        }
+        backup_ = emesh_;
+        cmd_verts_ = emesh_.pushpull_prepare((uint32_t)face);
+        cmd_base_ = emesh_.faces[face].center;
+        cmd_dir_ = emesh_.faces[face].normal;
+        cmd_ = c;
+        cmd_stage_ = 1;
+        cmd_value_ = 0.0f;
+        numbuf_.clear();
+        begin_drag_flags();
+        return;
+    }
+
+    if (sel_.empty()) {
+        hint_ = "SELECT SOMETHING FIRST";
+        return;
+    }
+    if (c == Cmd::Copy && sel_kind_ != EditMode::Object) {
+        hint_ = "COPY NEEDS OBJECT MODE (TAB)";
+        return;
+    }
+
+    backup_ = emesh_;
+    if (c == Cmd::Copy) {
+        cmd_verts_ = emesh_.duplicate_solids(sel_);
+        rebuild_render_data(); // the duplicate exists now; flags come at drag start
+    } else {
+        selection_verts(&cmd_verts_);
+    }
+    if (cmd_verts_.empty()) {
+        hint_ = "NOTHING TO TRANSFORM";
+        emesh_ = backup_;
+        return;
+    }
+    cmd_ = c;
+    cmd_stage_ = 0;
+    cmd_value_ = 0.0f;
+    numbuf_.clear();
+}
+
+void App::cancel_command(bool restore) {
+    if (cmd_ == Cmd::None) return;
+    if (restore) emesh_ = backup_;
+    cmd_ = Cmd::None;
+    cmd_stage_ = 0;
+    preview_active_ = false;
+    preview_ = glm::mat4(1.0f);
+    moving_flags_.clear();
+    cmd_verts_.clear();
+    numbuf_.clear();
+    hint_.clear();
+    rebuild_render_data();
+}
+
+void App::commit_edit(const glm::mat4& M) {
+    push_undo(); // backup_ = pre-command mesh
+    emesh_.transform_verts(cmd_verts_, M);
+    emesh_.rebuild_topology();
+    cmd_ = Cmd::None;
+    cmd_stage_ = 0;
+    preview_active_ = false;
+    preview_ = glm::mat4(1.0f);
+    moving_flags_.clear();
+    cmd_verts_.clear();
+    numbuf_.clear();
+    hint_.clear();
+    sel_.clear();
+    hover_ = -1;
+    scene_radius_ = std::max(emesh_.radius(), 1e-4f);
+    camera_.set_scene_scale(scene_radius_);
+    rebuild_render_data();
+}
+
+void App::apply_numeric() {
+    if (cmd_ == Cmd::None || numbuf_.empty()) return;
+    float v = (float)std::atof(numbuf_.c_str());
+    switch (cmd_) {
+        case Cmd::Move:
+        case Cmd::Copy: {
+            glm::vec3 d = cmd_dir_;
+            if (glm::length(d) < 1e-9f) {
+                hint_ = "DRAG TO SET A DIRECTION FIRST";
+                numbuf_.clear();
+                return;
+            }
+            commit_edit(glm::translate(glm::mat4(1.0f), glm::normalize(d) * v));
+            break;
+        }
+        case Cmd::PushPull:
+            commit_edit(glm::translate(glm::mat4(1.0f), cmd_dir_ * v));
+            break;
+        case Cmd::Rotate:
+        case Cmd::Rotate3D:
+            commit_edit(rotate_about(cmd_base_, cmd_axis_, glm::radians(v)));
+            break;
+        case Cmd::Scale:
+            if (std::fabs(v) > 1e-6f)
+                commit_edit(glm::translate(glm::mat4(1.0f), cmd_base_) *
+                            glm::scale(glm::mat4(1.0f), glm::vec3(v)) *
+                            glm::translate(glm::mat4(1.0f), -cmd_base_));
+            break;
+        case Cmd::Scale1D:
+            if (std::fabs(v) > 1e-6f) commit_edit(scale_axis(cmd_base_, cmd_axis_, v));
+            break;
+        default:
+            break;
+    }
+}
+
+void App::advance_command() {
+    if (!cur_snap_.valid() && cmd_stage_ == 0) return;
+    const glm::vec3 p = cur_snap_.point;
+    switch (cmd_) {
+        case Cmd::Move:
+        case Cmd::Copy:
+            if (cmd_stage_ == 0) {
+                cmd_base_ = p;
+                cmd_stage_ = 1;
+                begin_drag_flags();
+            } else {
+                commit_edit(preview_);
+            }
+            break;
+        case Cmd::PushPull:
+            commit_edit(preview_);
+            break;
+        case Cmd::Rotate:
+            if (cmd_stage_ == 0) {
+                cmd_base_ = p;
+                cmd_axis_ = glm::vec3(0, 0, 1);
+                cmd_stage_ = 1;
+            } else if (cmd_stage_ == 1) {
+                cmd_ref_ = p;
+                cmd_stage_ = 2;
+                begin_drag_flags();
+            } else {
+                commit_edit(preview_);
+            }
+            break;
+        case Cmd::Rotate3D:
+            if (cmd_stage_ == 0) {
+                cmd_base_ = p;
+                cmd_stage_ = 1;
+            } else if (cmd_stage_ == 1) {
+                glm::vec3 ax = p - cmd_base_;
+                if (glm::length(ax) < 1e-9f) return;
+                cmd_axis_ = glm::normalize(ax);
+                cmd_stage_ = 2;
+            } else if (cmd_stage_ == 2) {
+                cmd_ref_ = p;
+                cmd_stage_ = 3;
+                begin_drag_flags();
+            } else {
+                commit_edit(preview_);
+            }
+            break;
+        case Cmd::Scale:
+        case Cmd::Scale1D:
+            if (cmd_stage_ == 0) {
+                cmd_base_ = p;
+                cmd_stage_ = 1;
+            } else if (cmd_stage_ == 1) {
+                cmd_ref_ = p;
+                if (cmd_ == Cmd::Scale1D) {
+                    glm::vec3 ax = p - cmd_base_;
+                    if (glm::length(ax) < 1e-9f) return;
+                    cmd_axis_ = glm::normalize(ax);
+                }
+                cmd_stage_ = 2;
+                begin_drag_flags();
+            } else {
+                commit_edit(preview_);
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+void App::update_editor(int fb_w, int fb_h) {
+    if (emesh_.empty()) return;
+    (void)fb_w;
+    (void)fb_h;
+
+    const bool shift = glfwGetKey(window_, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                       glfwGetKey(window_, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+
+    if (cmd_ != Cmd::None) {
+        // Snap query at the cursor (dragged verts excluded so a face can't snap
+        // to itself).
+        glm::vec3 ro, rd;
+        cursor_ray(&ro, &rd);
+        double mx = 0, my = 0;
+        glfwGetCursorPos(window_, &mx, &my);
+        int ww = 0, wh = 0;
+        glfwGetWindowSize(window_, &ww, &wh);
+        glm::vec2 cur((float)mx * last_viewport_.x / std::max(ww, 1),
+                      (float)my * last_viewport_.y / std::max(wh, 1));
+        cur_snap_ = snap_.query(emesh_, cur, last_vp_, last_viewport_, ro, rd,
+                                kPickTolPx * ui_.dpi(),
+                                cmd_stage_ >= 1 ? cmd_base_.z : 0.0f,
+                                preview_active_ ? &moving_flags_ : nullptr);
+
+        // Live preview per command/stage.
+        char buf[96];
+        switch (cmd_) {
+            case Cmd::Move:
+            case Cmd::Copy:
+                if (cmd_stage_ == 0) {
+                    hint_ = (cmd_ == Cmd::Move) ? "MOVE: PICK BASE POINT"
+                                                : "COPY: PICK BASE POINT";
+                } else if (cur_snap_.valid()) {
+                    glm::vec3 d = cur_snap_.point - cmd_base_;
+                    cmd_dir_ = d;
+                    cmd_value_ = glm::length(d);
+                    preview_ = glm::translate(glm::mat4(1.0f), d);
+                    std::snprintf(buf, sizeof(buf), "%s %.3f  (TYPE DIST + ENTER)",
+                                  cmd_ == Cmd::Move ? "MOVE" : "COPY", cmd_value_);
+                    hint_ = buf;
+                }
+                break;
+            case Cmd::PushPull:
+                if (cur_snap_.valid() || true) {
+                    // Offset = cursor ray's closest-approach parameter along the
+                    // face normal line through the base point.
+                    glm::vec3 w0 = ro - cmd_base_;
+                    float a = 1.0f; // dot(n,n)
+                    float b = glm::dot(cmd_dir_, rd);
+                    float c = glm::dot(rd, rd);
+                    float d = glm::dot(cmd_dir_, w0);
+                    float e = glm::dot(rd, w0);
+                    float denom = a * c - b * b;
+                    float s = (std::fabs(denom) > 1e-9f) ? (b * e - c * d) / denom : 0.0f;
+                    if (shift) s = std::round(s * 10.0f) / 10.0f; // coarse detent
+                    cmd_value_ = s;
+                    preview_ = glm::translate(glm::mat4(1.0f), cmd_dir_ * s);
+                    std::snprintf(buf, sizeof(buf), "PUSHPULL %+.3f  (TYPE DIST + ENTER)", s);
+                    hint_ = buf;
+                }
+                break;
+            case Cmd::Rotate:
+            case Cmd::Rotate3D: {
+                int drag_stage = (cmd_ == Cmd::Rotate) ? 2 : 3;
+                if (cmd_stage_ == 0)
+                    hint_ = (cmd_ == Cmd::Rotate) ? "ROTATE: PICK CENTER"
+                                                  : "ROTATE3D: PICK AXIS START";
+                else if (cmd_ == Cmd::Rotate3D && cmd_stage_ == 1)
+                    hint_ = "ROTATE3D: PICK AXIS END";
+                else if (cmd_stage_ < drag_stage)
+                    hint_ = "PICK REFERENCE POINT";
+                else if (cur_snap_.valid()) {
+                    float ang = signed_angle(cmd_ref_ - cmd_base_, cur_snap_.point - cmd_base_,
+                                             cmd_axis_);
+                    if (shift) ang = glm::radians(std::round(glm::degrees(ang) / 15.0f) * 15.0f);
+                    cmd_value_ = glm::degrees(ang);
+                    preview_ = rotate_about(cmd_base_, cmd_axis_, ang);
+                    std::snprintf(buf, sizeof(buf), "ROTATE %+.1f DEG  (TYPE DEG + ENTER)",
+                                  cmd_value_);
+                    hint_ = buf;
+                }
+                break;
+            }
+            case Cmd::Scale:
+            case Cmd::Scale1D:
+                if (cmd_stage_ == 0)
+                    hint_ = "SCALE: PICK ORIGIN";
+                else if (cmd_stage_ == 1)
+                    hint_ = "PICK REFERENCE POINT";
+                else if (cur_snap_.valid()) {
+                    float l0 = (cmd_ == Cmd::Scale1D)
+                                   ? std::fabs(glm::dot(cmd_ref_ - cmd_base_, cmd_axis_))
+                                   : glm::length(cmd_ref_ - cmd_base_);
+                    float l1 = (cmd_ == Cmd::Scale1D)
+                                   ? std::fabs(glm::dot(cur_snap_.point - cmd_base_, cmd_axis_))
+                                   : glm::length(cur_snap_.point - cmd_base_);
+                    float f = (l0 > 1e-9f) ? l1 / l0 : 1.0f;
+                    if (shift) f = std::round(f * 20.0f) / 20.0f; // 0.05 detents
+                    cmd_value_ = f;
+                    preview_ = (cmd_ == Cmd::Scale1D)
+                                   ? scale_axis(cmd_base_, cmd_axis_, f)
+                                   : glm::translate(glm::mat4(1.0f), cmd_base_) *
+                                         glm::scale(glm::mat4(1.0f), glm::vec3(f)) *
+                                         glm::translate(glm::mat4(1.0f), -cmd_base_);
+                    std::snprintf(buf, sizeof(buf), "%s x%.3f  (TYPE FACTOR + ENTER)",
+                                  cmd_ == Cmd::Scale ? "SCALE" : "SCALE1D", f);
+                    hint_ = buf;
+                }
+                break;
+            default:
+                break;
+        }
+        if (!numbuf_.empty()) hint_ += "  > " + numbuf_;
+    } else {
+        cur_snap_ = SnapHit{};
+        if (!orbiting_ && !panning_ && !ui_.wants_mouse()) hover_ = pick(edit_mode_);
+        else hover_ = -1;
+    }
+
+    if (click_pending_) {
+        click_pending_ = false;
+        if (cmd_ != Cmd::None) {
+            advance_command();
+        } else {
+            int id = pick(edit_mode_);
+            if (sel_kind_ != edit_mode_) sel_.clear();
+            sel_kind_ = edit_mode_;
+            if (id < 0) {
+                if (!click_shift_) sel_.clear();
+            } else if (click_shift_) {
+                auto it = std::find(sel_.begin(), sel_.end(), (uint32_t)id);
+                if (it != sel_.end())
+                    sel_.erase(it);
+                else
+                    sel_.push_back((uint32_t)id);
+            } else {
+                sel_.assign(1, (uint32_t)id);
+            }
+        }
+    }
+}
+
+void App::draw_editor_overlay() {
+    using namespace theme;
+    if (emesh_.empty()) return;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+
+    auto world_px = [&](glm::vec3 p, glm::vec2* out) {
+        // Overlay tracks the live preview for moving verts (caller pre-applies).
+        return project_px(last_vp_, last_viewport_, p, out);
+    };
+    auto vert_pos = [&](uint32_t v) {
+        glm::vec3 p = emesh_.pos[v];
+        if (preview_active_ && v < moving_flags_.size() && moving_flags_[v])
+            p = glm::vec3(preview_ * glm::vec4(p, 1.0f));
+        return p;
+    };
+
+    // --- face/solid fills ------------------------------------------------------
+    auto fill_face = [&](uint32_t f, ImU32 col) {
+        if (f >= emesh_.faces.size()) return;
+        for (uint32_t t : emesh_.faces[f].tris) {
+            const glm::uvec3& tr = emesh_.tris[t];
+            glm::vec2 a, b, c;
+            if (world_px(vert_pos(tr.x), &a) && world_px(vert_pos(tr.y), &b) &&
+                world_px(vert_pos(tr.z), &c))
+                dl->AddTriangleFilled(ImVec2(a.x, a.y), ImVec2(b.x, b.y), ImVec2(c.x, c.y),
+                                      col);
+        }
+    };
+    auto solid_faces = [&](uint32_t s, ImU32 col) {
+        for (uint32_t f = 0; f < (uint32_t)emesh_.faces.size(); ++f)
+            if (emesh_.faces[f].solid == s) fill_face(f, col);
+    };
+
+    const ImU32 sel_fill = ImGui::ColorConvertFloat4ToU32(
+        ImVec4(lin(ORANGE).x, lin(ORANGE).y, lin(ORANGE).z, 0.28f));
+    const ImU32 sel_line = u32(ORANGE);
+
+    if (sel_kind_ == EditMode::Object)
+        for (uint32_t s : sel_) solid_faces(s, sel_fill);
+    else if (sel_kind_ == EditMode::Face)
+        for (uint32_t f : sel_) fill_face(f, sel_fill);
+    else if (sel_kind_ == EditMode::Edge)
+        for (uint32_t e : sel_)
+            if (e < emesh_.edges.size()) {
+                glm::vec2 a, b;
+                if (world_px(vert_pos(emesh_.edges[e].v0), &a) &&
+                    world_px(vert_pos(emesh_.edges[e].v1), &b))
+                    dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), sel_line, 3.0f);
+            }
+    if (sel_kind_ == EditMode::Point)
+        for (uint32_t v : sel_) {
+            glm::vec2 px;
+            if (world_px(vert_pos(v), &px))
+                dl->AddRectFilled(ImVec2(px.x - 3, px.y - 3), ImVec2(px.x + 3, px.y + 3),
+                                  sel_line);
+        }
+
+    // --- hover pre-highlight (mode color, DESIGN.md four-color rule) ------------
+    if (cmd_ == Cmd::None && hover_ >= 0) {
+        switch (edit_mode_) {
+            case EditMode::Object: {
+                const ImU32 c = ImGui::ColorConvertFloat4ToU32(
+                    ImVec4(lin(INK).x, lin(INK).y, lin(INK).z, 0.10f));
+                solid_faces((uint32_t)hover_, c);
+                break;
+            }
+            case EditMode::Face: {
+                const ImU32 c = ImGui::ColorConvertFloat4ToU32(
+                    ImVec4(lin(ORANGE).x, lin(ORANGE).y, lin(ORANGE).z, 0.14f));
+                fill_face((uint32_t)hover_, c);
+                break;
+            }
+            case EditMode::Edge:
+                if ((size_t)hover_ < emesh_.edges.size()) {
+                    glm::vec2 a, b;
+                    if (world_px(vert_pos(emesh_.edges[hover_].v0), &a) &&
+                        world_px(vert_pos(emesh_.edges[hover_].v1), &b))
+                        dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), u32(GREEN), 2.5f);
+                }
+                break;
+            case EditMode::Point: {
+                glm::vec2 px;
+                if (world_px(vert_pos((uint32_t)hover_), &px))
+                    dl->AddRect(ImVec2(px.x - 5, px.y - 5), ImVec2(px.x + 5, px.y + 5),
+                                u32(BLUE), 0.0f, 0, 2.0f);
+                break;
+            }
+        }
+    }
+
+    // Point mode: show every grabbable corner faintly (like control points).
+    if (edit_mode_ == EditMode::Point && feature_verts_.size() < 20000) {
+        const ImU32 c = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(lin(BLUE).x, lin(BLUE).y, lin(BLUE).z, 0.55f));
+        for (uint32_t v : feature_verts_) {
+            glm::vec2 px;
+            if (world_px(vert_pos(v), &px))
+                dl->AddRectFilled(ImVec2(px.x - 2, px.y - 2), ImVec2(px.x + 2, px.y + 2), c);
+        }
+    }
+
+    // --- snap glyph + live readout ----------------------------------------------
+    if (cmd_ != Cmd::None && cur_snap_.valid()) {
+        const ImU32 c = u32(BLUE);
+        ImVec2 p(cur_snap_.px.x, cur_snap_.px.y);
+        switch (cur_snap_.type) {
+            case SnapType::End:
+                dl->AddRect(ImVec2(p.x - 5, p.y - 5), ImVec2(p.x + 5, p.y + 5), c, 0.0f, 0, 2.0f);
+                break;
+            case SnapType::Mid:
+                dl->AddTriangle(ImVec2(p.x, p.y - 6), ImVec2(p.x - 6, p.y + 5),
+                                ImVec2(p.x + 6, p.y + 5), c, 2.0f);
+                break;
+            case SnapType::Cen:
+                dl->AddCircle(p, 6.0f, c, 0, 2.0f);
+                dl->AddCircleFilled(p, 1.5f, c);
+                break;
+            case SnapType::OnEdge:
+                dl->AddLine(ImVec2(p.x - 6, p.y - 6), ImVec2(p.x + 6, p.y + 6), c, 2.0f);
+                dl->AddLine(ImVec2(p.x - 6, p.y + 6), ImVec2(p.x + 6, p.y - 6), c, 2.0f);
+                break;
+            default:
+                dl->AddCircleFilled(p, 2.5f, c);
+                break;
+        }
+        const char* nm = snap_name(cur_snap_.type);
+        if (nm[0]) dl->AddText(ImVec2(p.x + 10, p.y - 6), c, nm);
+
+        // Big numeric readout near the cursor while dragging.
+        if (preview_active_) {
+            char buf[32];
+            if (cmd_ == Cmd::Rotate || cmd_ == Cmd::Rotate3D)
+                std::snprintf(buf, sizeof(buf), "%+.1f\xC2\xB0", cmd_value_);
+            else if (cmd_ == Cmd::Scale || cmd_ == Cmd::Scale1D)
+                std::snprintf(buf, sizeof(buf), "x%.3f", cmd_value_);
+            else
+                std::snprintf(buf, sizeof(buf), "%.3f", cmd_value_);
+            dl->AddText(ui_.mono_big(), 24.0f, ImVec2(p.x + 14, p.y + 10), u32(ORANGE), buf);
+        }
+    }
+}
+
+void App::on_char(GLFWwindow* w, unsigned int codepoint) {
+    auto* app = static_cast<App*>(glfwGetWindowUserPointer(w));
+    if (app->cmd_ == Cmd::None || app->ui_.wants_keyboard()) return;
+    char ch = (char)codepoint;
+    if ((ch >= '0' && ch <= '9') || ch == '.' || ch == '-') app->numbuf_.push_back(ch);
+}
+
+} // namespace photon

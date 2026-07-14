@@ -9,6 +9,7 @@ layout(push_constant) uniform PC {
     vec4 light_dir; // xyz = world-space direction TO the light
     vec4 params;    // x = ambient, y = light intensity, z = clip_y, w = alpha
     vec4 eye_mode;  // xyz = world-space eye, w = mode (0 lit, 1 contour)
+    mat4 preview;   // live edit preview, applied to verts flagged alpha==0
 } pc;
 
 layout(location = 0) out vec3 v_normal; // world-space (model = identity)
@@ -17,10 +18,13 @@ layout(location = 2) out float v_clip;  // >0.5 => fragment discards (ceiling cl
 layout(location = 3) out vec3 v_world;
 
 void main() {
-    gl_Position = pc.mvp * vec4(in_pos, 1.0);
-    // Model is identity, so the world normal is the object normal (unit-ish).
-    v_normal = in_normal;
+    // Verts flagged by the editor (alpha == 0) ride the live preview transform;
+    // everything else is world-space identity. Confirm bakes it on the CPU.
+    bool moving = in_color.a < 0.5;
+    vec3 wp = moving ? vec3(pc.preview * vec4(in_pos, 1.0)) : in_pos;
+    gl_Position = pc.mvp * vec4(wp, 1.0);
+    v_normal = moving ? mat3(pc.preview) * in_normal : in_normal;
     v_color = in_color.rgb;
-    v_clip = (in_pos.y > pc.params.z) ? 1.0 : 0.0; // ceiling clip (world Y)
-    v_world = in_pos;
+    v_clip = (wp.z > pc.params.z) ? 1.0 : 0.0; // ceiling clip (world Z)
+    v_world = wp;
 }

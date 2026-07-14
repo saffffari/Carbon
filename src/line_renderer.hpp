@@ -12,6 +12,7 @@ struct LinePush {
     glm::mat4 mvp;
     glm::vec4 color;  // linear HDR rgb * intensity, a = alpha
     glm::vec4 params; // x = NDC depth bias
+    glm::mat4 preview{1.0f}; // applied to verts with w flag > 0.5
 };
 
 // Draws a world-space line list (2 verts per segment) into the HDR target.
@@ -22,8 +23,8 @@ public:
     void init(VkContext& ctx);
     void shutdown(VkContext& ctx);
 
-    // (Re)upload the line list (pairs of world positions). Synchronous.
-    void upload(VkContext& ctx, const std::vector<glm::vec3>& lines);
+    // (Re)upload the line list (pairs of world positions; w = moving flag).
+    void upload(VkContext& ctx, const std::vector<glm::vec4>& lines);
 
     void draw(VkCommandBuffer cmd, const LinePush& push, bool depth_test = true);
 

@@ -6,6 +6,7 @@ layout(push_constant) uniform PC {
     mat4 mvp;
     vec4 color;
     vec4 params;
+    mat4 preview;
 } pc;
 
 void main() {

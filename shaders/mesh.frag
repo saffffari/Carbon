@@ -16,6 +16,7 @@ layout(push_constant) uniform PC {
     vec4 light_dir; // xyz = world-space direction TO the light
     vec4 params;    // x = ambient, y = light intensity, z = clip_y, w = alpha (ghosted)
     vec4 eye_mode;  // xyz = world-space eye, w = mode (0 lit, 1 contour)
+    mat4 preview;   // (vertex stage)
 } pc;
 
 void main() {

@@ -67,6 +67,7 @@ void App::init_window() {
     glfwSetMouseButtonCallback(window_, on_mouse_button);
     glfwSetCursorPosCallback(window_, on_cursor_pos);
     glfwSetScrollCallback(window_, on_scroll);
+    glfwSetCharCallback(window_, on_char);
 }
 
 void App::load_file(const std::string& path) {
@@ -77,6 +78,13 @@ void App::load_file(const std::string& path) {
                      err.empty() ? "unknown" : err.c_str());
         return;
     }
+    sel_.clear();
+    hover_ = -1;
+    cmd_ = Cmd::None;
+    preview_active_ = false;
+    moving_flags_.clear();
+    undo_stack_.clear();
+    redo_stack_.clear();
     emesh_ = EditMesh::from_mesh(m);
     rebuild_render_data();
     current_path_ = path;
@@ -91,9 +99,18 @@ void App::load_file(const std::string& path) {
 }
 
 void App::rebuild_render_data() {
-    mesh_ = emesh_.to_render_mesh(&render_tri_src_);
+    mesh_ = emesh_.to_render_mesh(&render_tri_src_, &vert_src_);
+    if (preview_active_) {
+        for (size_t i = 0; i < mesh_.verts.size(); ++i) {
+            uint32_t src = vert_src_[i];
+            if (src < moving_flags_.size() && moving_flags_[src])
+                mesh_.verts[i].color.a = 0; // vertex shader applies the preview
+        }
+    }
     mesh_renderer_.upload(ctx_, mesh_);
-    lines_.upload(ctx_, emesh_.feature_edge_lines());
+    lines_.upload(ctx_, emesh_.feature_edge_lines(preview_active_ ? &moving_flags_ : nullptr));
+    feature_verts_ = emesh_.feature_verts();
+    snap_.rebuild(emesh_);
 }
 
 void App::refit() {
@@ -172,6 +189,11 @@ void App::main_loop() {
         update_camera_nav(fbw, fbh);
         camera_.update(dt);
 
+        float aspect = (float)fbw / (float)fbh;
+        last_vp_ = camera_.proj(aspect) * camera_.view();
+        last_viewport_ = glm::vec2((float)fbw, (float)fbh);
+        update_editor(fbw, fbh);
+
         FrameContext frame;
         if (!ctx_.begin_frame(frame)) continue;
 
@@ -185,8 +207,10 @@ void App::main_loop() {
         hud.snap_on = snap_on_;
         hud.fps = fps_ema_;
         hud.ortho = camera_.ortho();
+        hud.command_hint = hint_.c_str();
         if (const HdriEntry* he = hdri_.active_entry()) hud.env_name = he->name;
         ui_.hud(hud);
+        draw_editor_overlay();
 
         // Environment uniforms (outside any render pass).
         {
@@ -198,8 +222,7 @@ void App::main_loop() {
             mesh_renderer_.update_env(frame.cmd, env);
         }
 
-        float aspect = (float)fbw / (float)fbh;
-        glm::mat4 vp = camera_.proj(aspect) * camera_.view();
+        glm::mat4 vp = last_vp_;
 
         // Ink for lines: linear so it tonemaps back to the OP-1 off-white.
         const glm::vec3 ink_lin{srgb_to_linear(INK.r), srgb_to_linear(INK.g),
@@ -212,6 +235,7 @@ void App::main_loop() {
         push.light_dir = glm::vec4(glm::normalize(glm::vec3(0.45f, 0.3f, 0.85f)), 0.0f);
         push.params = glm::vec4(0.22f, 1.0f, 1e9f, 1.0f);
         push.eye_mode = glm::vec4(camera_.position(), 0.0f);
+        push.preview = preview_;
 
         // Pass 1: fills (AO'd afterwards). Lines wait for the overlay pass so
         // the ink stays clean over the occluded surfaces.
@@ -260,6 +284,7 @@ void App::main_loop() {
             LinePush lp{};
             lp.mvp = vp;
             lp.params = glm::vec4(edge_bias, 0.0f, 0.0f, 0.0f);
+            lp.preview = preview_;
             switch (display_) {
                 case DisplayMode::Wireframe:
                     lp.color = glm::vec4(ink_lin * 2.0f, 1.0f);
@@ -326,16 +351,25 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
     if (app->ui_.wants_keyboard()) return;
 
     const bool ctrl = (mods & GLFW_MOD_CONTROL) != 0;
+    const bool alt = (mods & GLFW_MOD_ALT) != 0;
+    const bool shift = (mods & GLFW_MOD_SHIFT) != 0;
 
     switch (key) {
         case GLFW_KEY_TAB:
             if (ctrl) { // ctrl+tab: cycle display modes
                 app->display_ = (DisplayMode)(((int)app->display_ + 1) % 4);
-            } else {    // tab: cycle edit modes (object -> point -> edge -> face)
+            } else if (app->cmd_ == Cmd::None) {
+                // tab: cycle edit modes (object -> point -> edge -> face)
                 app->edit_mode_ = (EditMode)(((int)app->edit_mode_ + 1) % 4);
+                app->sel_.clear();
+                app->hover_ = -1;
             }
             break;
-        case GLFW_KEY_C:
+        case GLFW_KEY_Z:
+            if (ctrl && shift) app->redo();
+            else if (ctrl) app->undo();
+            else app->refit(); // Z: zoom extents
+            break;
         case GLFW_KEY_HOME:
             app->refit();
             break;
@@ -351,8 +385,43 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
         case GLFW_KEY_F12:
             app->screenshot_pending_ = true;
             break;
+
+        // --- commands (Rhino nicknames from the 6Photon spec) -----------------
+        case GLFW_KEY_M:
+            app->start_command(Cmd::Move);
+            break;
+        case GLFW_KEY_C:
+            app->start_command(Cmd::Copy);
+            break;
+        case GLFW_KEY_R:
+            app->start_command(alt ? Cmd::Rotate3D : Cmd::Rotate);
+            break;
+        case GLFW_KEY_S:
+            app->start_command(alt ? Cmd::Scale1D : Cmd::Scale);
+            break;
+        case GLFW_KEY_P:
+            app->start_command(Cmd::PushPull);
+            break;
+        case GLFW_KEY_ENTER:
+        case GLFW_KEY_KP_ENTER:
+            if (app->cmd_ != Cmd::None) {
+                if (!app->numbuf_.empty()) app->apply_numeric();
+                else if (app->preview_active_) app->advance_command();
+            }
+            break;
+        case GLFW_KEY_BACKSPACE:
+            if (!app->numbuf_.empty()) app->numbuf_.pop_back();
+            break;
+        case GLFW_KEY_DELETE:
+            app->delete_selection();
+            break;
         case GLFW_KEY_ESCAPE:
-            // later: cancel running command / clear selection
+            if (app->cmd_ != Cmd::None) {
+                app->cancel_command(true);
+            } else {
+                app->sel_.clear();
+                app->hint_.clear();
+            }
             break;
         default:
             break;
@@ -365,6 +434,11 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
     if (down && app->ui_.wants_mouse()) return;
 
     const bool shift = (mods & GLFW_MOD_SHIFT) != 0;
+
+    if (button == GLFW_MOUSE_BUTTON_LEFT && down) {
+        app->click_pending_ = true;
+        app->click_shift_ = shift;
+    }
 
     // RMB / MMB: orbit; +Shift: pan. LMB stays free for selection & commands.
     if (button == GLFW_MOUSE_BUTTON_RIGHT || button == GLFW_MOUSE_BUTTON_MIDDLE) {

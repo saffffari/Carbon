@@ -120,6 +120,13 @@ target_link_libraries(6photon PRIVATE
   vk-bootstrap::vk-bootstrap
   imgui)
 
+# Headless self-test of the EditMesh / snap core (ctest or run directly).
+add_executable(edit_test tools/edit_test.cpp src/edit_mesh.cpp src/snap.cpp)
+target_include_directories(edit_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(edit_test PRIVATE
+  GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
+target_link_libraries(edit_test PRIVATE glm::glm)
+
 if(OpenCASCADE_FOUND)
   message(STATUS "6photon: OpenCASCADE ${OpenCASCADE_VERSION} found — STEP import enabled")
   target_compile_definitions(6photon PRIVATE SIXP_HAS_OCCT)

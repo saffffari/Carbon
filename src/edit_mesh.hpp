@@ -61,15 +61,28 @@ struct EditMesh {
 
     // Derive the drawable soup: verts duplicated per (vertex, face) with
     // normals smoothed WITHIN a logical face and hard across faces.
-    // out_tri_src (optional) maps each render triangle back to the EditMesh
-    // triangle index (for picking).
-    Mesh to_render_mesh(std::vector<uint32_t>* out_tri_src = nullptr) const;
+    // out_tri_src maps render tri -> EditMesh tri; out_vert_src maps render
+    // vert -> EditMesh vert (for edit flags / picking).
+    Mesh to_render_mesh(std::vector<uint32_t>* out_tri_src = nullptr,
+                        std::vector<uint32_t>* out_vert_src = nullptr) const;
 
-    // Unique feature-edge line list (world space, 2 verts per line) for the
-    // wireframe / edge-overlay renderer.
-    std::vector<glm::vec3> feature_edge_lines() const;
+    // Unique feature-edge line list (2 verts per line; w = moving flag from the
+    // optional per-EditMesh-vert flag array) for the wireframe/edge renderer.
+    std::vector<glm::vec4> feature_edge_lines(const std::vector<uint8_t>* moving = nullptr) const;
 
     // --- queries -------------------------------------------------------------
+    struct RayHit {
+        uint32_t tri = kNone;
+        float t = 0.0f;
+        glm::vec3 point{0.0f};
+    };
+    // Closest triangle along the ray (brute force; CAD meshes are small).
+    bool raycast(const glm::vec3& ro, const glm::vec3& rd, RayHit* out) const;
+
+    // Vertices on at least one feature edge (falls back to ALL verts on a
+    // fully smooth mesh) — the grabbable/snappable "corners".
+    std::vector<uint32_t> feature_verts() const;
+
     bool empty() const { return pos.empty() || tris.empty(); }
     glm::vec3 center() const { return 0.5f * (bmin + bmax); }
     float radius() const { return 0.5f * glm::length(bmax - bmin); }
@@ -83,6 +96,20 @@ struct EditMesh {
     // --- edits (geometry only; caller re-derives render data) ----------------
     void transform_verts(const std::vector<uint32_t>& verts, const glm::mat4& M);
     void recompute_bounds();
+
+    // PushPull topology prep: split the face's boundary verts away from its
+    // neighbors and stitch zero-height side walls. Returns the verts that move
+    // (the face's verts, now uniquely owned). Preview translates them along the
+    // face normal; confirm bakes + rebuild_topology, cancel restores a backup.
+    std::vector<uint32_t> pushpull_prepare(uint32_t face);
+
+    // Duplicate whole solids (Copy). Returns the NEW verts (move targets).
+    // Caller rebuilds topology after the accompanying transform is baked.
+    std::vector<uint32_t> duplicate_solids(const std::vector<uint32_t>& solids);
+
+    // Delete all triangles of the given faces / solids, dropping orphan verts.
+    void delete_faces(const std::vector<uint32_t>& face_ids);
+    void delete_solids(const std::vector<uint32_t>& solid_ids);
 };
 
 } // namespace photon

@@ -41,12 +41,12 @@ VkPipeline LineRenderer::create_pipeline(bool depth_test) {
 
     VkVertexInputBindingDescription binding{};
     binding.binding = 0;
-    binding.stride = sizeof(glm::vec3);
+    binding.stride = sizeof(glm::vec4);
     binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
     VkVertexInputAttributeDescription attr{};
     attr.location = 0;
     attr.binding = 0;
-    attr.format = VK_FORMAT_R32G32B32_SFLOAT;
+    attr.format = VK_FORMAT_R32G32B32A32_SFLOAT;
     attr.offset = 0;
 
     VkPipelineVertexInputStateCreateInfo vin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
@@ -130,12 +130,12 @@ void LineRenderer::destroy_buffers() {
     vertex_count_ = 0;
 }
 
-void LineRenderer::upload(VkContext& ctx, const std::vector<glm::vec3>& lines) {
+void LineRenderer::upload(VkContext& ctx, const std::vector<glm::vec4>& lines) {
     vkDeviceWaitIdle(device_);
     destroy_buffers();
     if (lines.empty()) return;
 
-    const VkDeviceSize bytes = lines.size() * sizeof(glm::vec3);
+    const VkDeviceSize bytes = lines.size() * sizeof(glm::vec4);
 
     VkBufferCreateInfo sci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     sci.size = bytes;
