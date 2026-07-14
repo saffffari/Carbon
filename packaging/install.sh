@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 mkdir -p ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps ~/.local/share/icons/hicolor/512x512/apps
 cp 6photon.desktop ~/.local/share/applications/
 cp 6photon.png ~/.local/share/icons/hicolor/256x256/apps/6photon.png 2>/dev/null || true
-cp 6P-512.png ~/.local/share/icons/hicolor/512x512/apps/6photon.png 2>/dev/null || true
+cp 6photon-512.png ~/.local/share/icons/hicolor/512x512/apps/6photon.png 2>/dev/null || true
 gtk-update-icon-cache ~/.local/share/icons/hicolor 2>/dev/null || true
 update-desktop-database ~/.local/share/applications 2>/dev/null || true
 for m in model/stl model/step application/step model/obj application/sla model/iges; do
