@@ -2,6 +2,7 @@
 
 #include "vk_util.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 namespace photon {
@@ -167,15 +168,19 @@ void LineRenderer::upload(VkContext& ctx, const std::vector<glm::vec4>& lines) {
     vertex_count_ = (uint32_t)lines.size();
 }
 
-void LineRenderer::draw(VkCommandBuffer cmd, const LinePush& push, bool depth_test) {
+void LineRenderer::draw(VkCommandBuffer cmd, const LinePush& push, bool depth_test,
+                        uint32_t first, uint32_t count) {
     if (!ready()) return;
+    if (first >= vertex_count_) return;
+    if (count == 0) count = vertex_count_ - first;
+    count = std::min(count, vertex_count_ - first);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                       depth_test ? pipeline_depth_ : pipeline_free_);
     VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &vbo_, &offset);
     vkCmdPushConstants(cmd, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                        0, sizeof(LinePush), &push);
-    vkCmdDraw(cmd, vertex_count_, 1, 0, 0);
+    vkCmdDraw(cmd, count, 1, first, 0);
 }
 
 void LineRenderer::shutdown(VkContext& ctx) {

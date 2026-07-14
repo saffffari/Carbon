@@ -85,6 +85,11 @@ private:
     MeshRenderer mesh_renderer_;
     BgPass bg_;
     LineRenderer lines_;
+    LineRenderer grid_;
+    uint32_t grid_axis_x_first_ = 0; // vertex offsets of the colored axis segments
+    uint32_t grid_axis_y_first_ = 0;
+    bool show_grid_ = true;
+    void rebuild_grid();
     SsaoPass ssao_;
     HdriLibrary hdri_;
     RtPass rt_;

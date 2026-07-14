@@ -26,7 +26,10 @@ public:
     // (Re)upload the line list (pairs of world positions; w = moving flag).
     void upload(VkContext& ctx, const std::vector<glm::vec4>& lines);
 
-    void draw(VkCommandBuffer cmd, const LinePush& push, bool depth_test = true);
+    // first/count select a vertex range (0/0 = everything) so one buffer can
+    // hold segments drawn in different colors (grid body vs axes).
+    void draw(VkCommandBuffer cmd, const LinePush& push, bool depth_test = true,
+              uint32_t first = 0, uint32_t count = 0);
 
     bool ready() const { return pipeline_depth_ != VK_NULL_HANDLE && vertex_count_ > 0; }
 

@@ -29,6 +29,7 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode,
     mesh_renderer_.init(ctx_);
     bg_.init(ctx_);
     lines_.init(ctx_);
+    grid_.init(ctx_);
     ssao_.init(ctx_);
     rt_ok_ = ctx_.rt_supported() && rt_.init(ctx_);
     if (!rt_ok_) std::printf("[6photon] hardware RT unavailable — RENDERED falls back to shaded\n");
@@ -124,6 +125,7 @@ void App::load_file(const std::string& path) {
     for (auto& ch : file_name_) ch = (char)std::toupper((unsigned char)ch);
     scene_radius_ = std::max(emesh_.radius(), 1e-4f);
     camera_.set_scene_scale(scene_radius_);
+    rebuild_grid();
     refit();
     std::printf("[6photon] %s: %zu verts / %zu tris -> %zu faces, %u solids\n",
                 path.c_str(), emesh_.pos.size(), emesh_.tris.size(),
@@ -168,6 +170,36 @@ void App::rebuild_render_data() {
     snap_.rebuild(emesh_);
     if (rt_ok_ && !mesh_.empty()) rt_.upload(ctx_, mesh_);
     ++geometry_rev_;
+}
+
+void App::rebuild_grid() {
+    // Construction grid on world XY (z = 0), centered on the origin like every
+    // CAD plane: 1-2-5 stepped from the scene size, majors every 5 minors, the
+    // X/Y axes in their own ranges so they draw in axis colors.
+    float span = std::max(scene_radius_ * 2.4f, 1e-3f);
+    float raw = span / 12.0f;
+    float mag = std::pow(10.0f, std::floor(std::log10(raw)));
+    float step = (raw / mag <= 1.0f) ? mag : (raw / mag <= 2.0f) ? 2.0f * mag
+                 : (raw / mag <= 5.0f) ? 5.0f * mag : 10.0f * mag;
+    int n = (int)std::ceil(span / step);
+    float ext = n * step;
+
+    std::vector<glm::vec4> v;
+    for (int i = -n; i <= n; ++i) {
+        if (i == 0) continue; // the axes draw separately, in color
+        float c = i * step;
+        v.push_back(glm::vec4(-ext, c, 0.0f, 0.0f));
+        v.push_back(glm::vec4(ext, c, 0.0f, 0.0f));
+        v.push_back(glm::vec4(c, -ext, 0.0f, 0.0f));
+        v.push_back(glm::vec4(c, ext, 0.0f, 0.0f));
+    }
+    grid_axis_x_first_ = (uint32_t)v.size();
+    v.push_back(glm::vec4(-ext, 0.0f, 0.0f, 0.0f));
+    v.push_back(glm::vec4(ext, 0.0f, 0.0f, 0.0f));
+    grid_axis_y_first_ = (uint32_t)v.size();
+    v.push_back(glm::vec4(0.0f, -ext, 0.0f, 0.0f));
+    v.push_back(glm::vec4(0.0f, ext, 0.0f, 0.0f));
+    grid_.upload(ctx_, v);
 }
 
 void App::refit() {
@@ -225,8 +257,9 @@ void App::update_camera_nav(int fb_w, int fb_h) {
 
 void App::main_loop() {
     using namespace theme;
-    // HDR clear -> ~#0d0d0d after ACES ("5% black", never pure black, dead neutral).
-    const float bg[4] = {BG_VIEWPORT_LINEAR, BG_VIEWPORT_LINEAR, BG_VIEWPORT_LINEAR, 1.0f};
+    // Flat grey viewport, dead neutral — lifted enough to read as a surface.
+    const float g = BG_VIEWPORT_LINEAR;
+    const float bg[4] = {g, g, g, 1.0f};
     const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
     double prev_t = glfwGetTime();
@@ -458,7 +491,6 @@ void App::main_loop() {
         bool want_ssao = false;
         if (!pt_active) {
         ctx_.begin_hdr_rendering(frame, bg);
-        bg_.draw(frame.cmd, glm::vec3(0.011f), glm::vec3(0.034f), (float)fbh);
         if (have_mesh) {
             switch (display_) {
                 case DisplayMode::Wireframe: {
@@ -501,6 +533,19 @@ void App::main_loop() {
 
         // Pass 2: line overlays (and later: gizmos, snap glyphs).
         ctx_.begin_hdr_rendering_load(frame);
+        if (show_grid_ && !pt_active && grid_.ready()) {
+            LinePush gp{};
+            gp.mvp = vp;
+            gp.params = glm::vec4(-2e-5f, 0.0f, 0.0f, 0.0f); // sit BEHIND coplanar faces
+            gp.color = glm::vec4(ink_lin * 0.8f, 0.08f);      // very light
+            grid_.draw(frame.cmd, gp, true, 0, grid_axis_x_first_);
+            gp.color = glm::vec4(srgb_to_linear(RED.r), srgb_to_linear(RED.g),
+                                 srgb_to_linear(RED.b), 0.45f);
+            grid_.draw(frame.cmd, gp, true, grid_axis_x_first_, 2);
+            gp.color = glm::vec4(srgb_to_linear(GREEN.r), srgb_to_linear(GREEN.g),
+                                 srgb_to_linear(GREEN.b), 0.45f);
+            grid_.draw(frame.cmd, gp, true, grid_axis_y_first_, 2);
+        }
         if (have_mesh) {
             LinePush lp{};
             lp.mvp = vp;
@@ -564,6 +609,7 @@ void App::cleanup() {
     tonemap_.shutdown(ctx_);
     ssao_.shutdown(ctx_);
     lines_.shutdown(ctx_);
+    grid_.shutdown(ctx_);
     bg_.shutdown(ctx_);
     mesh_renderer_.shutdown(ctx_);
     ctx_.shutdown();
@@ -618,6 +664,9 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             break;
         case GLFW_KEY_H:
             app->show_ui_ = !app->show_ui_;
+            break;
+        case GLFW_KEY_G:
+            app->show_grid_ = !app->show_grid_;
             break;
         case GLFW_KEY_F12:
             app->screenshot_pending_ = true;
@@ -722,6 +771,21 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
             }
             app->lmb_down_ = false;
         }
+    }
+
+    // MX Master thumb buttons: FRONT (forward) drags orbit, BACK drags pan.
+    if (button == GLFW_MOUSE_BUTTON_5) {
+        app->orbiting_ = down;
+        app->camera_.set_orbiting(down);
+        if (!down) app->panning_ = false;
+        glfwGetCursorPos(w, &app->last_x_, &app->last_y_);
+        return;
+    }
+    if (button == GLFW_MOUSE_BUTTON_4) {
+        app->panning_ = down;
+        if (down) app->pan_depth_pending_ = true;
+        glfwGetCursorPos(w, &app->last_x_, &app->last_y_);
+        return;
     }
 
     // RMB / MMB: orbit; +Shift: pan. LMB stays free for selection & commands.

@@ -777,7 +777,8 @@ int Ui::view_cube(float az, float el, bool moving, bool ortho) {
     }
 
     // Edges: solid where any adjacent face is visible, dashed behind.
-    ImU32 solidc = moving ? u32(INK) : u32(ORANGE);
+    (void)moving; // the cube wears orange at ALL times — house rule
+    ImU32 solidc = u32(ORANGE);
     ImU32 hidc = ImGui::ColorConvertFloat4ToU32(
         ImVec4(lin(ORANGE).x, lin(ORANGE).y, lin(ORANGE).z, 0.40f));
     for (int e = 0; e < 12; ++e) {
