@@ -13,11 +13,13 @@
 
 namespace photon {
 
-void App::run(const std::string& initial_file, bool autoshot) {
+void App::run(const std::string& initial_file, bool autoshot, int start_mode) {
     autoshot_ = autoshot;
+    if (start_mode >= 0 && start_mode <= 3) display_ = (DisplayMode)start_mode;
     init_window();
     ctx_.init(window_);
     mesh_renderer_.init(ctx_);
+    lines_.init(ctx_);
     tonemap_.init(ctx_);
     ui_.init(ctx_, window_);
 
@@ -59,24 +61,31 @@ void App::load_file(const std::string& path) {
                      err.empty() ? "unknown" : err.c_str());
         return;
     }
-    mesh_ = std::move(m);
-    mesh_renderer_.upload(ctx_, mesh_);
+    emesh_ = EditMesh::from_mesh(m);
+    rebuild_render_data();
     current_path_ = path;
     file_name_ = std::filesystem::path(path).filename().string();
     for (auto& ch : file_name_) ch = (char)std::toupper((unsigned char)ch);
-    scene_radius_ = std::max(mesh_.radius(), 1e-4f);
+    scene_radius_ = std::max(emesh_.radius(), 1e-4f);
     camera_.set_scene_scale(scene_radius_);
     refit();
-    std::printf("[6photon] %s: %zu verts, %zu tris\n", path.c_str(),
-                mesh_.vertex_count(), mesh_.triangle_count());
+    std::printf("[6photon] %s: %zu verts / %zu tris -> %zu faces, %u solids\n",
+                path.c_str(), emesh_.pos.size(), emesh_.tris.size(),
+                emesh_.faces.size(), emesh_.solid_count);
+}
+
+void App::rebuild_render_data() {
+    mesh_ = emesh_.to_render_mesh(&render_tri_src_);
+    mesh_renderer_.upload(ctx_, mesh_);
+    lines_.upload(ctx_, emesh_.feature_edge_lines());
 }
 
 void App::refit() {
-    if (mesh_.empty()) return;
+    if (emesh_.empty()) return;
     int fbw = 0, fbh = 0;
     glfwGetFramebufferSize(window_, &fbw, &fbh);
     float aspect = (fbh > 0) ? (float)fbw / (float)fbh : 16.0f / 9.0f;
-    camera_.fit(mesh_.center(), scene_radius_, aspect);
+    camera_.fit(emesh_.center(), scene_radius_, aspect);
 }
 
 bool App::cursor_world_point(int fb_w, int fb_h, glm::vec3* out) {
@@ -164,13 +173,45 @@ void App::main_loop() {
         float aspect = (float)fbw / (float)fbh;
         glm::mat4 vp = camera_.proj(aspect) * camera_.view();
 
+        // Ink for lines: linear so it tonemaps back to the OP-1 off-white.
+        const glm::vec3 ink_lin{srgb_to_linear(INK.r), srgb_to_linear(INK.g),
+                                srgb_to_linear(INK.b)};
+        const float edge_bias = 3e-4f; // NDC pull toward the eye (z-fight guard)
+
         ctx_.begin_hdr_rendering(frame, bg);
-        if (mesh_renderer_.ready() && !mesh_.empty()) {
+        if (mesh_renderer_.ready() && !emesh_.empty()) {
             MeshPush push{};
             push.mvp = vp;
             push.light_dir = glm::vec4(glm::normalize(glm::vec3(0.4f, 0.85f, 0.35f)), 0.0f);
-            push.params = glm::vec4(0.32f, 1.0f, 1e9f, 0.0f);
-            mesh_renderer_.draw(frame.cmd, push);
+            push.params = glm::vec4(0.32f, 1.0f, 1e9f, 1.0f);
+            push.eye_mode = glm::vec4(camera_.position(), 0.0f);
+
+            LinePush lp{};
+            lp.mvp = vp;
+            lp.params = glm::vec4(edge_bias, 0.0f, 0.0f, 0.0f);
+
+            switch (display_) {
+                case DisplayMode::Wireframe:
+                    // White-line technical view: feature edges + view-dependent
+                    // contours so smooth surfaces (zero feature edges) still read.
+                    push.eye_mode.w = 1.0f;
+                    mesh_renderer_.draw(frame.cmd, push, false);
+                    lp.color = glm::vec4(ink_lin * 2.0f, 1.0f);
+                    lines_.draw(frame.cmd, lp, false);
+                    break;
+                case DisplayMode::Ghosted:
+                    push.params.w = 0.26f; // translucent shell, no depth write
+                    mesh_renderer_.draw(frame.cmd, push, true);
+                    lp.color = glm::vec4(ink_lin * 1.6f, 0.85f);
+                    lines_.draw(frame.cmd, lp, false); // edges through everything
+                    break;
+                case DisplayMode::Shaded:
+                case DisplayMode::PathTraced: // placeholder until the RT pass lands
+                    mesh_renderer_.draw(frame.cmd, push, false);
+                    lp.color = glm::vec4(ink_lin * 1.8f, 1.0f);
+                    lines_.draw(frame.cmd, lp, true); // depth-tested edge overlay
+                    break;
+            }
         }
         ctx_.end_hdr_rendering(frame);
 
@@ -196,6 +237,7 @@ void App::cleanup() {
     vkDeviceWaitIdle(ctx_.device());
     ui_.shutdown(ctx_);
     tonemap_.shutdown(ctx_);
+    lines_.shutdown(ctx_);
     mesh_renderer_.shutdown(ctx_);
     ctx_.shutdown();
     glfwDestroyWindow(window_);

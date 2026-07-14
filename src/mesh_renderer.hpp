@@ -10,7 +10,8 @@ namespace photon {
 struct MeshPush {
     glm::mat4 mvp;       // proj * view (model = identity)
     glm::vec4 light_dir; // xyz = world-space direction TO the light; w unused
-    glm::vec4 params;    // x = ambient, y = light intensity, z = clip_y, w unused
+    glm::vec4 params;    // x = ambient, y = light intensity, z = clip_y, w = alpha (ghosted)
+    glm::vec4 eye_mode;  // xyz = world-space eye, w = mode (0 lit, 1 contour)
 };
 
 // Rasterizes a triangle mesh with simple Lambert/half-Lambert shading into the
@@ -24,15 +25,17 @@ public:
     // (Re)upload a mesh to device-local vertex + index buffers. Synchronous.
     void upload(VkContext& ctx, const Mesh& mesh);
 
-    void draw(VkCommandBuffer cmd, const MeshPush& push);
+    // ghost=true uses the alpha-blended, depth-write-off pipeline (GHOSTED mode);
+    // set push.params.w to the fill alpha.
+    void draw(VkCommandBuffer cmd, const MeshPush& push, bool ghost = false);
 
     bool ready() const {
         return pipeline_ != VK_NULL_HANDLE && index_count_ > 0;
     }
-    VkBuffer vbo() const { return vbo_; } // shared with the volumetric grid builder (MeshVertex layout)
+    VkBuffer vbo() const { return vbo_; }
 
 private:
-    void create_pipeline(VkContext& ctx);
+    VkPipeline create_pipeline(VkContext& ctx, bool ghost);
     void destroy_buffers();
 
     VkDevice device_ = VK_NULL_HANDLE;
@@ -42,6 +45,7 @@ private:
 
     VkPipelineLayout layout_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
+    VkPipeline pipeline_ghost_ = VK_NULL_HANDLE;
 
     VkBuffer vbo_ = VK_NULL_HANDLE;
     VmaAllocation vbo_alloc_ = nullptr;

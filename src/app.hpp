@@ -1,5 +1,7 @@
 #pragma once
 #include "camera.hpp"
+#include "edit_mesh.hpp"
+#include "line_renderer.hpp"
 #include "mesh.hpp"
 #include "mesh_renderer.hpp"
 #include "post.hpp"
@@ -7,6 +9,7 @@
 #include "vk_context.hpp"
 
 #include <string>
+#include <vector>
 
 struct GLFWwindow;
 
@@ -19,7 +22,8 @@ namespace photon {
 class App {
 public:
     // autoshot: render a few frames, save one PNG, then exit (headless smoke test).
-    void run(const std::string& initial_file, bool autoshot = false);
+    // start_mode: initial display mode (for --mode smoke tests); -1 = default.
+    void run(const std::string& initial_file, bool autoshot = false, int start_mode = -1);
 
 private:
     void init_window();
@@ -28,6 +32,10 @@ private:
 
     void load_file(const std::string& path);
     void refit(); // C: frame the whole scene
+
+    // Re-derive GPU data from the EditMesh (render soup + feature edges) after
+    // any geometry or topology change.
+    void rebuild_render_data();
 
     // Navigation picks are serviced once per frame (a blocking depth read), not
     // in input callbacks — same contract as Photon's update_camera_nav.
@@ -44,10 +52,14 @@ private:
     GLFWwindow* window_ = nullptr;
     VkContext ctx_;
     MeshRenderer mesh_renderer_;
+    LineRenderer lines_;
     TonemapPass tonemap_;
     Ui ui_;
     Camera camera_;
-    Mesh mesh_;
+
+    EditMesh emesh_;                      // CAD source of truth
+    Mesh mesh_;                           // derived render soup (uploaded)
+    std::vector<uint32_t> render_tri_src_; // render tri -> EditMesh tri (picking)
 
     DisplayMode display_ = DisplayMode::Shaded;
     EditMode edit_mode_ = EditMode::Object;
