@@ -19,6 +19,7 @@ layout(push_constant) uniform PC {
 struct Payload {
     vec3 albedo;
     vec3 nrm;   // shading normal, faced toward the ray origin
+    vec3 gnrm;  // geometric facet normal (terminator-safe offsets)
     float t;    // hit distance; < 0 = miss
 };
 layout(location = 0) rayPayloadEXT Payload pay;
@@ -85,9 +86,15 @@ void main() {
                     radiance += throughput * env_radiance(dir);
                 break;
             }
-            origin = origin + dir * pay.t + pay.nrm * eps;
+            // Terminator guard: offset along the GEOMETRIC normal (a shading-
+            // normal offset can start the next ray underneath the neighboring
+            // facet on curved surfaces, leaking paths into the solid) and keep
+            // sampled directions above the actual facet plane.
+            origin = origin + dir * pay.t + pay.gnrm * eps;
             throughput *= pay.albedo;
             dir = cosine_sample(pay.nrm, rng);
+            float below = dot(dir, pay.gnrm);
+            if (below < 0.0) dir = normalize(dir - 2.0 * below * pay.gnrm);
 
             // Russian roulette after two bounces.
             if (bounce >= 2) {

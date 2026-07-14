@@ -17,7 +17,8 @@
 
 namespace photon {
 
-void App::run(const std::string& initial_file, bool autoshot, int start_mode) {
+void App::run(const std::string& initial_file, bool autoshot, int start_mode,
+              const std::string& start_env) {
     autoshot_ = autoshot;
     if (start_mode >= 0 && start_mode <= 3) display_ = (DisplayMode)start_mode;
     init_window();
@@ -40,6 +41,7 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode) {
             dirs.push_back(std::string(home) + "/.config/6photon/hdri");
         if (const char* d = std::getenv("SIXP_HDRI_DIR")) dirs.push_back(d);
         hdri_.scan(ctx_, dirs);
+        if (!start_env.empty()) hdri_.set_active_by_name(start_env);
     }
 
     // Neutral technical grade: no vignette, gentle ACES so HDR highlights from

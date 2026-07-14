@@ -4,6 +4,7 @@
 struct Payload {
     vec3 albedo;
     vec3 nrm;
+    vec3 gnrm;
     float t;
 };
 layout(location = 0) rayPayloadInEXT Payload pay;

@@ -9,10 +9,12 @@
 //        smoke test). You can also drag-and-drop a model onto the window.
 int main(int argc, char** argv) {
     std::string initial_file;
+    std::string env;
     bool autoshot = false;
     int mode = -1;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--shot") == 0) autoshot = true;
+        else if (std::strcmp(argv[i], "--env") == 0 && i + 1 < argc) env = argv[++i];
         else if (std::strcmp(argv[i], "--mode") == 0 && i + 1 < argc) {
             const char* m = argv[++i];
             if (std::strcmp(m, "wire") == 0) mode = 0;
@@ -22,6 +24,6 @@ int main(int argc, char** argv) {
         } else if (initial_file.empty()) initial_file = argv[i];
     }
     photon::App app;
-    app.run(initial_file, autoshot, mode);
+    app.run(initial_file, autoshot, mode, env);
     return 0;
 }

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(sixphoton LANGUAGES CXX)
+project(sixphoton LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -54,8 +54,13 @@ FetchContent_Declare(stb
   GIT_TAG        master
   GIT_SHALLOW    TRUE
   SOURCE_SUBDIR  _skip_build)
+FetchContent_Declare(tinyexr
+  GIT_REPOSITORY https://github.com/syoyo/tinyexr
+  GIT_TAG        release
+  GIT_SHALLOW    TRUE
+  SOURCE_SUBDIR  _skip_build)
 
-FetchContent_MakeAvailable(vk_bootstrap vma tinyply imgui stb)
+FetchContent_MakeAvailable(vk_bootstrap vma tinyply imgui stb tinyexr)
 
 add_library(imgui STATIC
   ${imgui_SOURCE_DIR}/imgui.cpp
@@ -106,7 +111,12 @@ target_include_directories(6photon PRIVATE
   ${CMAKE_SOURCE_DIR}/src
   ${vma_SOURCE_DIR}/include
   ${tinyply_SOURCE_DIR}/source
-  ${stb_SOURCE_DIR})
+  ${stb_SOURCE_DIR}
+  ${tinyexr_SOURCE_DIR}
+  ${tinyexr_SOURCE_DIR}/deps/miniz)
+
+# tinyexr's zlib (miniz) compiles as C alongside the app sources.
+target_sources(6photon PRIVATE ${tinyexr_SOURCE_DIR}/deps/miniz/miniz.c)
 
 target_compile_definitions(6photon PRIVATE
   PHOTON_SHADER_DIR="${SIXP_SHADER_OUT}"

@@ -34,14 +34,16 @@ const char* first_font(std::initializer_list<const char*> candidates) {
 void Ui::init(VkContext& ctx, GLFWwindow* window) {
     device_ = ctx.device();
 
+    // Sized for the font atlas + one thumbnail per HDRI in a LARGE library —
+    // running out corrupts every binding after it (garbled text was the tell).
     VkDescriptorPoolSize sizes[] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16},
-        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 16},
-        {VK_DESCRIPTOR_TYPE_SAMPLER, 16},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 512},
+        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 64},
+        {VK_DESCRIPTOR_TYPE_SAMPLER, 64},
     };
     VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pci.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-    pci.maxSets = 16;
+    pci.maxSets = 512;
     pci.poolSizeCount = (uint32_t)(sizeof(sizes) / sizeof(sizes[0]));
     pci.pPoolSizes = sizes;
     VK_CHECK(vkCreateDescriptorPool(device_, &pci, nullptr, &pool_));

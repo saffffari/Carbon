@@ -32,7 +32,8 @@ class App {
 public:
     // autoshot: render a few frames, save one PNG, then exit (headless smoke test).
     // start_mode: initial display mode (for --mode smoke tests); -1 = default.
-    void run(const std::string& initial_file, bool autoshot = false, int start_mode = -1);
+    void run(const std::string& initial_file, bool autoshot = false, int start_mode = -1,
+             const std::string& start_env = "");
 
 private:
     void init_window();

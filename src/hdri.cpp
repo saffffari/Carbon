@@ -4,6 +4,9 @@
 
 #include <imgui_impl_vulkan.h>
 #include <stb_image.h>
+#include <tinyexr.h>
+
+#include <chrono>
 
 #include <algorithm>
 #include <cmath>
@@ -88,6 +91,7 @@ uint16_t f32_to_f16(float f) {
 } // namespace
 
 void HdriLibrary::init(VkContext& ctx) {
+    ctx_ = &ctx;
     device_ = ctx.device();
     allocator_ = ctx.allocator();
 
@@ -101,33 +105,163 @@ void HdriLibrary::init(VkContext& ctx) {
     VK_CHECK(vkCreateSampler(device_, &sci, nullptr, &sampler_));
 }
 
-bool HdriLibrary::load_file(VkContext& ctx, const std::string& path) {
-    int w = 0, h = 0, comp = 0;
-    float* data = stbi_loadf(path.c_str(), &w, &h, &comp, 3);
-    if (!data || w <= 0 || h <= 0) {
-        std::fprintf(stderr, "[6photon] HDRI load failed: %s\n", path.c_str());
-        if (data) stbi_image_free(data);
+namespace {
+
+// Decode .hdr (stb) or .exr (tinyexr) into packed RGB floats.
+bool decode_radiance(const std::string& path, std::vector<float>* rgb, int* w, int* h) {
+    std::string ext = std::filesystem::path(path).extension().string();
+    for (auto& ch : ext) ch = (char)std::tolower((unsigned char)ch);
+    if (ext == ".exr") {
+        float* rgba = nullptr;
+        const char* err = nullptr;
+        if (LoadEXR(&rgba, w, h, path.c_str(), &err) != TINYEXR_SUCCESS || !rgba) {
+            std::fprintf(stderr, "[6photon] EXR load failed: %s (%s)\n", path.c_str(),
+                         err ? err : "?");
+            if (err) FreeEXRErrorMessage(err);
+            return false;
+        }
+        rgb->resize((size_t)*w * *h * 3);
+        for (size_t i = 0; i < (size_t)*w * *h; ++i) {
+            (*rgb)[3 * i + 0] = rgba[4 * i + 0];
+            (*rgb)[3 * i + 1] = rgba[4 * i + 1];
+            (*rgb)[3 * i + 2] = rgba[4 * i + 2];
+        }
+        free(rgba);
+        return true;
+    }
+    int comp = 0;
+    float* data = stbi_loadf(path.c_str(), w, h, &comp, 3);
+    if (!data) {
+        std::fprintf(stderr, "[6photon] HDR load failed: %s\n", path.c_str());
         return false;
     }
+    rgb->assign(data, data + (size_t)*w * *h * 3);
+    stbi_image_free(data);
+    return true;
+}
 
+// Sidecar preview next to the radiance file: "name.png", or the stem with a
+// trailing resolution suffix dropped ("ferndale_studio_07_8k" -> ".._07.png").
+std::string sidecar_png(const std::string& path) {
+    namespace fs = std::filesystem;
+    fs::path p(path);
+    fs::path cand = p.parent_path() / (p.stem().string() + ".png");
+    std::error_code ec;
+    if (fs::exists(cand, ec)) return cand.string();
+    std::string stem = p.stem().string();
+    size_t us = stem.find_last_of('_');
+    if (us != std::string::npos && us + 1 < stem.size() &&
+        (stem.back() == 'k' || stem.back() == 'K')) {
+        cand = p.parent_path() / (stem.substr(0, us) + ".png");
+        if (fs::exists(cand, ec)) return cand.string();
+    }
+    return {};
+}
+
+} // namespace
+
+void HdriLibrary::add_entry(VkContext& ctx, const std::string& path) {
     HdriEntry e;
     e.path = path;
     e.name = std::filesystem::path(path).stem().string();
-    for (auto& c : e.name) c = (char)std::toupper((unsigned char)c);
+    for (auto& c2 : e.name) c2 = (char)std::toupper((unsigned char)c2);
+
+    // Thumbnail: sidecar preview when available (instant), else the shared
+    // placeholder until first activation renders a real one.
+    std::string png = sidecar_png(path);
+    if (!png.empty()) {
+        int w = 0, h = 0, comp = 0;
+        unsigned char* img = stbi_load(png.c_str(), &w, &h, &comp, 4);
+        if (img && w > 0 && h > 0) {
+            // Poly Haven preview sheets stack material balls under the pano —
+            // sample only the top 2:1 band (the equirect itself).
+            int pano_h = std::min(h, w / 2);
+            const int tw = 128, th = 64;
+            std::vector<uint8_t> px((size_t)tw * th * 4);
+            for (int y = 0; y < th; ++y)
+                for (int x = 0; x < tw; ++x) {
+                    int sx = x * w / tw, sy = y * pano_h / th;
+                    std::memcpy(&px[4 * ((size_t)y * tw + x)],
+                                &img[4 * ((size_t)sy * w + sx)], 4);
+                    px[4 * ((size_t)y * tw + x) + 3] = 255;
+                }
+            make_texture(ctx, allocator_, px.data(), tw, th, VK_FORMAT_R8G8B8A8_UNORM, 4,
+                         &e.thumb, &e.thumb_alloc, &e.thumb_view);
+            e.thumb_id = ImGui_ImplVulkan_AddTexture(sampler_, e.thumb_view,
+                                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            e.own_thumb = true;
+        }
+        if (img) stbi_image_free(img);
+    }
+    // No sidecar: small radiance files (the bundled 1k .hdr set) are cheap
+    // enough to decode for a real thumbnail right now; big ones wait.
+    if (e.thumb_id == VK_NULL_HANDLE) {
+        std::error_code ec;
+        auto fsize = std::filesystem::file_size(path, ec);
+        if (!ec && fsize < 20u * 1024 * 1024) {
+            std::vector<float> rgb;
+            int w = 0, h = 0;
+            if (decode_radiance(path, &rgb, &w, &h)) {
+                const int tw = 128, th = 64;
+                std::vector<uint8_t> px((size_t)tw * th * 4);
+                for (int y = 0; y < th; ++y)
+                    for (int x = 0; x < tw; ++x) {
+                        int sx = x * w / tw, sy = y * h / th;
+                        const float* s = rgb.data() + 3 * ((size_t)sy * w + sx);
+                        for (int cch = 0; cch < 3; ++cch) {
+                            float v = s[cch];
+                            v = v / (1.0f + v);
+                            v = std::pow(v, 1.0f / 2.2f);
+                            px[4 * ((size_t)y * tw + x) + cch] =
+                                (uint8_t)std::clamp(v * 255.0f, 0.0f, 255.0f);
+                        }
+                        px[4 * ((size_t)y * tw + x) + 3] = 255;
+                    }
+                make_texture(ctx, allocator_, px.data(), tw, th, VK_FORMAT_R8G8B8A8_UNORM, 4,
+                             &e.thumb, &e.thumb_alloc, &e.thumb_view);
+                e.thumb_id = ImGui_ImplVulkan_AddTexture(
+                    sampler_, e.thumb_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                e.own_thumb = true;
+            }
+        }
+    }
+    if (e.thumb_id == VK_NULL_HANDLE) {
+        if (placeholder_id_ == VK_NULL_HANDLE) {
+            const uint8_t dark[4 * 4] = {24, 24, 24, 255, 32, 32, 32, 255,
+                                         32, 32, 32, 255, 24, 24, 24, 255};
+            make_texture(ctx, allocator_, dark, 2, 2, VK_FORMAT_R8G8B8A8_UNORM, 4,
+                         &placeholder_, &placeholder_alloc_, &placeholder_view_);
+            placeholder_id_ = ImGui_ImplVulkan_AddTexture(
+                sampler_, placeholder_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+        e.thumb_id = placeholder_id_;
+    }
+    entries_.push_back(std::move(e));
+}
+
+bool HdriLibrary::ensure_loaded(HdriEntry& e) {
+    if (e.loaded) return true;
+    auto t0 = std::chrono::steady_clock::now();
+
+    std::vector<float> rgb;
+    int w = 0, h = 0;
+    if (!decode_radiance(e.path, &rgb, &w, &h)) return false;
     e.width = (uint32_t)w;
     e.height = (uint32_t)h;
+    const float* data = rgb.data();
 
-    // --- irradiance SH (Ramamoorthi & Hanrahan), cosine-convolved -------------
-    // Z-up mapping: image top row = zenith (+Z). theta = v*pi from +Z,
-    // phi = u*2pi from +X toward +Y. dOmega = (2pi/W)(pi/H) sin(theta).
+    // --- irradiance SH (Ramamoorthi), cosine-convolved -------------------------
+    // Subsampled: SH is 9 numbers of pure low frequency — ~1M samples measure it
+    // exactly as well as 134M, and keep 8k+ activations quick.
     {
+        int stride = std::max(1, (int)std::sqrt((double)w * h / 1.2e6));
         glm::vec3 L[9] = {};
         const double dphi = 2.0 * M_PI / w, dtheta = M_PI / h;
-        for (int y = 0; y < h; ++y) {
+        for (int y = 0; y < h; y += stride) {
             double theta = (y + 0.5) * dtheta;
             double st = std::sin(theta), ct = std::cos(theta);
-            double dom = dphi * dtheta * st;
-            for (int x = 0; x < w; ++x) {
+            double dom = dphi * dtheta * st * stride * stride;
+            for (int x = 0; x < w; x += stride) {
                 double phi = (x + 0.5) * dphi;
                 glm::vec3 d((float)(st * std::cos(phi)), (float)(st * std::sin(phi)), (float)ct);
                 const float* px = data + 3 * ((size_t)y * w + x);
@@ -141,13 +275,12 @@ bool HdriLibrary::load_file(VkContext& ctx, const std::string& path) {
                 for (int i = 0; i < 9; ++i) L[i] += rad * (Y[i] * (float)dom);
             }
         }
-        // Cosine lobe convolution coefficients per band.
         const float A[9] = {3.141593f, 2.094395f, 2.094395f, 2.094395f,
                             0.785398f, 0.785398f, 0.785398f, 0.785398f, 0.785398f};
         for (int i = 0; i < 9; ++i) e.sh[i] = L[i] * A[i];
     }
 
-    // --- full-res RGBA16F equirect --------------------------------------------
+    // --- full-res RGBA16F equirect ----------------------------------------------
     {
         std::vector<uint16_t> half((size_t)w * h * 4);
         for (size_t i = 0; i < (size_t)w * h; ++i) {
@@ -156,35 +289,39 @@ bool HdriLibrary::load_file(VkContext& ctx, const std::string& path) {
             half[4 * i + 2] = f32_to_f16(data[3 * i + 2]);
             half[4 * i + 3] = f32_to_f16(1.0f);
         }
-        make_texture(ctx, allocator_, half.data(), e.width, e.height,
+        make_texture(*ctx_, allocator_, half.data(), e.width, e.height,
                      VK_FORMAT_R16G16B16A16_SFLOAT, 8, &e.image, &e.alloc, &e.view);
     }
 
-    // --- thumbnail (128x64 RGBA8, reinhard + gamma) ----------------------------
-    {
+    // --- thumbnail upgrade (only if we only had the placeholder) -----------------
+    if (!e.own_thumb) {
         const int tw = 128, th = 64;
         std::vector<uint8_t> px((size_t)tw * th * 4);
         for (int y = 0; y < th; ++y)
             for (int x = 0; x < tw; ++x) {
                 int sx = x * w / tw, sy = y * h / th;
                 const float* s = data + 3 * ((size_t)sy * w + sx);
-                for (int c = 0; c < 3; ++c) {
-                    float v = s[c];
-                    v = v / (1.0f + v);                       // reinhard
-                    v = std::pow(v, 1.0f / 2.2f);             // gamma
-                    px[4 * ((size_t)y * tw + x) + c] = (uint8_t)std::clamp(v * 255.0f, 0.0f, 255.0f);
+                for (int cch = 0; cch < 3; ++cch) {
+                    float v = s[cch];
+                    v = v / (1.0f + v);
+                    v = std::pow(v, 1.0f / 2.2f);
+                    px[4 * ((size_t)y * tw + x) + cch] =
+                        (uint8_t)std::clamp(v * 255.0f, 0.0f, 255.0f);
                 }
                 px[4 * ((size_t)y * tw + x) + 3] = 255;
             }
-        make_texture(ctx, allocator_, px.data(), tw, th, VK_FORMAT_R8G8B8A8_UNORM, 4,
+        make_texture(*ctx_, allocator_, px.data(), tw, th, VK_FORMAT_R8G8B8A8_UNORM, 4,
                      &e.thumb, &e.thumb_alloc, &e.thumb_view);
         e.thumb_id = ImGui_ImplVulkan_AddTexture(sampler_, e.thumb_view,
                                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        e.own_thumb = true;
     }
 
-    stbi_image_free(data);
-    entries_.push_back(std::move(e));
-    std::printf("[6photon] HDRI: %s (%dx%d)\n", entries_.back().name.c_str(), w, h);
+    e.loaded = true;
+    double ms = std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - t0).count();
+    std::printf("[6photon] HDRI loaded: %s (%dx%d, %.0f ms, %.0f MB VRAM)\n",
+                e.name.c_str(), w, h, ms, (double)w * h * 8 / 1e6);
     return true;
 }
 
@@ -198,7 +335,7 @@ void HdriLibrary::scan(VkContext& ctx, const std::vector<std::string>& dirs) {
             if (!de.is_regular_file()) continue;
             std::string ext = de.path().extension().string();
             for (auto& c : ext) c = (char)std::tolower((unsigned char)c);
-            if (ext == ".hdr") files.push_back(de.path().string());
+            if (ext == ".hdr" || ext == ".exr") files.push_back(de.path().string());
         }
         std::sort(files.begin(), files.end());
         for (const auto& f : files) {
@@ -206,22 +343,36 @@ void HdriLibrary::scan(VkContext& ctx, const std::vector<std::string>& dirs) {
             bool dup = false;
             for (const auto& e : entries_)
                 if (fs::path(e.path).stem().string() == stem) dup = true;
-            if (!dup) load_file(ctx, f);
+            if (!dup) add_entry(ctx, f);
         }
     }
     if (active_ < 0 && !entries_.empty()) {
-        active_ = 0;
+        int pick = 0;
         // Prefer a studio light for the default CAD look.
         for (int i = 0; i < (int)entries_.size(); ++i)
             if (entries_[i].name.find("STUDIO_SMALL") != std::string::npos) {
-                active_ = i;
+                pick = i;
                 break;
             }
+        set_active(pick); // decodes just this one; the rest stay cold
     }
+    std::printf("[6photon] HDRI library: %zu environments\n", entries_.size());
+}
+
+void HdriLibrary::set_active_by_name(const std::string& needle) {
+    std::string up = needle;
+    for (auto& ch : up) ch = (char)std::toupper((unsigned char)ch);
+    for (int i = 0; i < (int)entries_.size(); ++i)
+        if (entries_[i].name.find(up) != std::string::npos) {
+            set_active(i);
+            return;
+        }
+    std::fprintf(stderr, "[6photon] no HDRI matching '%s'\n", needle.c_str());
 }
 
 void HdriLibrary::set_active(int i) {
-    if (i >= 0 && i < (int)entries_.size()) active_ = i;
+    if (i < 0 || i >= (int)entries_.size() || i == active_) return;
+    if (ensure_loaded(entries_[i])) active_ = i;
 }
 
 void HdriLibrary::shutdown(VkContext& ctx) {
@@ -229,12 +380,18 @@ void HdriLibrary::shutdown(VkContext& ctx) {
     if (!device_) return;
     vkDeviceWaitIdle(device_);
     for (auto& e : entries_) {
-        if (e.thumb_id) ImGui_ImplVulkan_RemoveTexture(e.thumb_id);
+        if (e.own_thumb && e.thumb_id) ImGui_ImplVulkan_RemoveTexture(e.thumb_id);
         if (e.thumb_view) vkDestroyImageView(device_, e.thumb_view, nullptr);
         if (e.thumb) vmaDestroyImage(allocator_, e.thumb, e.thumb_alloc);
         if (e.view) vkDestroyImageView(device_, e.view, nullptr);
         if (e.image) vmaDestroyImage(allocator_, e.image, e.alloc);
     }
+    if (placeholder_id_) ImGui_ImplVulkan_RemoveTexture(placeholder_id_);
+    if (placeholder_view_) vkDestroyImageView(device_, placeholder_view_, nullptr);
+    if (placeholder_) vmaDestroyImage(allocator_, placeholder_, placeholder_alloc_);
+    placeholder_ = VK_NULL_HANDLE;
+    placeholder_view_ = VK_NULL_HANDLE;
+    placeholder_id_ = VK_NULL_HANDLE;
     entries_.clear();
     if (sampler_) vkDestroySampler(device_, sampler_, nullptr);
     sampler_ = VK_NULL_HANDLE;
