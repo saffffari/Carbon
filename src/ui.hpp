@@ -33,7 +33,8 @@ enum class SidebarAction {
     Delete, Undo, Redo, Frame,
     // menu / help-palette actions
     Open, ExportStl, ExportPly, Screenshot, Quit,
-    SelectAll, InvertSel, CopyClip, Paste, FrameAll, ToggleOrtho
+    SelectAll, InvertSel, CopyClip, Paste, FrameAll, ToggleOrtho,
+    Layout1, Layout2, Layout4
 };
 
 // One object-tree row.
@@ -67,6 +68,10 @@ struct SidebarState {
     float* env_ambient = nullptr;
     bool* env_ground = nullptr;
     bool* show_grid = nullptr;
+    int view_layout = 1; // display only; switching goes through actions
+    float* panel_obj_h = nullptr; // adjustable panel heights; <=0 = auto
+    float* panel_mat_h = nullptr;
+    float* panel_env_h = nullptr;
 
     int clicked_solid = -1;
     int toggled_visible = -1; // solid whose eye was clicked
@@ -100,8 +105,9 @@ public:
     // pots: colored dot + needle, four muted tick dashes). Vertical drag
     // edits; wrap=true treats the range as circular (angles). Returns true
     // while the value changes.
+    // reset_to: right-click restores this value (pass NAN-ish 1e9 for none).
     bool knob(const char* label, float* v, float vmin, float vmax, theme::C col,
-              const char* fmt = "%.0f", bool wrap = false);
+              const char* fmt = "%.0f", bool wrap = false, float reset_to = 1e9f);
     float sidebar_width() const { return sidebar_w_; } // 0 while collapsed
     float menu_height() const { return menu_h_; }
 

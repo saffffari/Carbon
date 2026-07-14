@@ -54,7 +54,14 @@ private:
     void paste_clipboard();
     void open_file_dialog();
     void poll_file_dialog();
-    void export_mesh(bool ply); // C: frame the whole scene
+    void export_mesh(bool ply);
+    // Multi-view: 1 / 2 / 4 tiled views. camera_ IS the active view; the
+    // others sleep in views_[] and swap in when the cursor enters their tile.
+    void set_view_layout(int n);
+    void compute_view_rects(int ww, int wh);
+    int view_at(float x, float y) const;
+    void switch_view(int i);
+    void refresh_active_vp(int ww, int wh); // C: frame the whole scene
 
     // Re-derive GPU data from the EditMesh (render soup + feature edges) after
     // any geometry or topology change.
@@ -180,6 +187,14 @@ private:
     glm::vec2 marquee_a_{0.0f}, marquee_b_{0.0f};
     glm::mat4 last_vp_{1.0f};
     glm::vec2 last_viewport_{1.0f, 1.0f};
+    Camera views_[4];
+    int active_view_ = 0;
+    int view_layout_ = 1;       // 1 | 2 | 4 (persisted)
+    float panel_obj_h_ = 0.0f;  // sidebar panel heights; 0 = auto (persisted)
+    float panel_mat_h_ = 0.0f;
+    float panel_env_h_ = 0.0f;
+    int view_count_ = 1;        // effective this frame (PT forces 1)
+    glm::vec4 view_rects_[4];   // logical window px: x, y, w, h
 
     // Occlusion flags for overlay glyphs (feature verts), so hidden points
     // draw dimmed instead of full-strength through surfaces. Recomputed when

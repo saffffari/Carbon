@@ -510,6 +510,15 @@ void VkContext::begin_hdr_rendering_load(const FrameContext& f) {
     vkCmdSetScissor(f.cmd, 0, 1, &scissor);
 }
 
+void VkContext::set_region(const FrameContext& f, float x, float y, float w, float h,
+                           bool yflip) {
+    VkViewport vp = yflip ? VkViewport{x, y + h, w, -h, 0.0f, 1.0f}
+                          : VkViewport{x, y, w, h, 0.0f, 1.0f};
+    vkCmdSetViewport(f.cmd, 0, 1, &vp);
+    VkRect2D sc{{(int32_t)x, (int32_t)y}, {(uint32_t)w, (uint32_t)h}};
+    vkCmdSetScissor(f.cmd, 0, 1, &sc);
+}
+
 void VkContext::end_hdr_rendering(const FrameContext& f) {
     vkCmdEndRendering(f.cmd);
     transition_image(f.cmd, hdr_image_[f.frame_index], VK_IMAGE_ASPECT_COLOR_BIT,

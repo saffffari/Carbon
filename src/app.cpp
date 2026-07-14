@@ -137,6 +137,11 @@ void App::load_file(const std::string& path) {
     camera_.set_scene_scale(scene_radius_);
     rebuild_grid();
     refit();
+    if (view_layout_ > 1) { // re-seat the split views around the new model
+        int l = view_layout_;
+        view_layout_ = 1;
+        set_view_layout(l);
+    }
     if (std::getenv("SIXP_SELECT0")) { // headless testing: pre-select object 0
         sel_.assign(1, 0);
         sel_kind_ = EditMode::Object;
@@ -326,6 +331,98 @@ void App::poll_file_dialog() {
     if (!path.empty()) load_file(path);
 }
 
+void App::set_view_layout(int n) {
+    n = (n == 2 || n == 4) ? n : 1;
+    if (n == view_layout_) return;
+    view_layout_ = n;
+    int ww = 0, wh = 0;
+    glfwGetWindowSize(window_, &ww, &wh);
+    compute_view_rects(ww, wh);
+    views_[active_view_] = camera_;
+    if (n >= 2) {
+        // Classic drafting spread. The current camera keeps its slot 0; the
+        // fresh tiles come up as fitted ortho faces (and an iso for the quad).
+        const ViewPreset presets[3] = {ViewPreset::Top, ViewPreset::Front, ViewPreset::Right};
+        for (int i = 1; i < n; ++i) {
+            Camera c = camera_;
+            if (n == 4 && i == 3) {
+                c.set_view_preset(ViewPreset::Iso);
+                c.set_ortho(false);
+            } else {
+                c.set_view_preset(presets[i - 1]);
+                c.set_ortho(true);
+            }
+            if (!emesh_.empty()) {
+                float a = view_rects_[i].z / std::max(view_rects_[i].w, 1.0f);
+                c.fit(emesh_.center(), scene_radius_, a);
+            }
+            c.snap();
+            views_[i] = c;
+        }
+        if (active_view_ >= n) switch_view(0);
+    } else if (active_view_ != 0) {
+        views_[0] = camera_; // whatever you were flying becomes THE view
+        active_view_ = 0;
+    }
+}
+
+void App::compute_view_rects(int ww, int wh) {
+    float W = (float)std::max(ww, 1), H = (float)std::max(wh, 1);
+    const bool pt = (display_ == DisplayMode::PathTraced) && rt_ok_;
+    view_count_ = pt ? 1 : view_layout_; // the accumulator owns the whole frame
+    if (view_count_ == 1) { // single view keeps the whole frame + ndc shift
+        view_rects_[0] = {0, 0, W, H};
+        return;
+    }
+    // Tiles split the OPEN viewport — right of the sidebar, under the menu —
+    // so no view hides behind chrome.
+    float x0 = ui_.sidebar_width(), y0 = ui_.menu_height();
+    float w = std::max(W - x0, 64.0f), h = std::max(H - y0, 64.0f);
+    if (view_count_ == 2) {
+        view_rects_[0] = {x0, y0, w * 0.5f, h};
+        view_rects_[1] = {x0 + w * 0.5f, y0, w * 0.5f, h};
+    } else {
+        view_rects_[0] = {x0, y0, w * 0.5f, h * 0.5f};
+        view_rects_[1] = {x0 + w * 0.5f, y0, w * 0.5f, h * 0.5f};
+        view_rects_[2] = {x0, y0 + h * 0.5f, w * 0.5f, h * 0.5f};
+        view_rects_[3] = {x0 + w * 0.5f, y0 + h * 0.5f, w * 0.5f, h * 0.5f};
+    }
+    if (active_view_ >= view_count_) active_view_ = 0;
+}
+
+int App::view_at(float x, float y) const {
+    for (int i = 0; i < view_count_; ++i) {
+        const glm::vec4& r = view_rects_[i];
+        if (x >= r.x && x < r.x + r.z && y >= r.y && y < r.y + r.w) return i;
+    }
+    return active_view_;
+}
+
+void App::switch_view(int i) {
+    if (i == active_view_ || i < 0 || i >= view_count_) return;
+    views_[active_view_] = camera_;
+    active_view_ = i;
+    camera_ = views_[i];
+    int ww = 0, wh = 0;
+    glfwGetWindowSize(window_, &ww, &wh);
+    refresh_active_vp(ww, wh); // same-frame: the click that switched also picks
+}
+
+void App::refresh_active_vp(int ww, int wh) {
+    const glm::vec4& r = view_rects_[active_view_];
+    float W = (float)std::max(ww, 1), H = (float)std::max(wh, 1);
+    float aspect = r.z / std::max(r.w, 1.0f);
+    // Clip-space remap: NDC of the active camera lands exactly on its tile, so
+    // every editor path (pick, snap, gumball, marquee, overlays) keeps using
+    // whole-window coordinates and needs no per-view awareness at all.
+    glm::mat4 remap(1.0f);
+    remap[0][0] = r.z / W;
+    remap[1][1] = r.w / H;
+    remap[3][0] = (r.x + r.z * 0.5f) / W * 2.0f - 1.0f;
+    remap[3][1] = 1.0f - (r.y + r.w * 0.5f) / H * 2.0f;
+    last_vp_ = remap * camera_.proj(aspect) * camera_.view();
+}
+
 bool App::cursor_world_point(int fb_w, int fb_h, glm::vec3* out) {
     if (mesh_.empty() || fb_w <= 0 || fb_h <= 0) return false;
     double mx = 0, my = 0;
@@ -402,11 +499,19 @@ void App::main_loop() {
         {
             int ww = 0, wh = 0;
             glfwGetWindowSize(window_, &ww, &wh);
-            camera_.set_ndc_shift(ui_.sidebar_width() / (float)std::max(ww, 1));
+            camera_.set_ndc_shift(view_layout_ == 1 ? ui_.sidebar_width() / (float)std::max(ww, 1)
+                                                    : 0.0f);
         }
 
         float aspect = (float)fbw / (float)fbh;
-        last_vp_ = camera_.proj(aspect) * camera_.view();
+        {
+            int ww = 0, wh = 0;
+            glfwGetWindowSize(window_, &ww, &wh);
+            compute_view_rects(ww, wh);
+            views_[active_view_] = camera_; // keep the sleeping copy fresh
+            if (view_count_ > 1) camera_.set_ndc_shift(0.0f); // tiles own the frame
+            refresh_active_vp(ww, wh);
+        }
         // Editor screen-space math lives in LOGICAL window coordinates — the
         // same space ImGui draws in — so overlays land on the geometry on
         // HiDPI (framebuffer px != window points).
@@ -458,6 +563,10 @@ void App::main_loop() {
             sb.env_ambient = &env_ambient_;
             sb.env_ground = &env_ground_;
             sb.show_grid = &show_grid_;
+            sb.view_layout = view_layout_;
+            sb.panel_obj_h = &panel_obj_h_;
+            sb.panel_mat_h = &panel_mat_h_;
+            sb.panel_env_h = &panel_env_h_;
             ui_.main_menu(sb, &show_ui_);
             ui_.sidebar(sb, &show_ui_, &sidebar_w_px_);
             if (edit_mode_ != mode_before && cmd_ == Cmd::None) {
@@ -493,6 +602,9 @@ void App::main_loop() {
                 case SidebarAction::Paste: paste_clipboard(); break;
                 case SidebarAction::FrameAll: refit(); break;
                 case SidebarAction::ToggleOrtho: camera_.set_ortho(!camera_.ortho()); break;
+                case SidebarAction::Layout1: set_view_layout(1); break;
+                case SidebarAction::Layout2: set_view_layout(2); break;
+                case SidebarAction::Layout4: set_view_layout(4); break;
                 default: break;
             }
             if (sb.clicked_solid >= 0 && cmd_ == Cmd::None) {
@@ -528,7 +640,13 @@ void App::main_loop() {
             }
         }
 
-        draw_editor_overlay();
+        {
+            ImDrawList* fg = ImGui::GetForegroundDrawList();
+            const glm::vec4& ar = view_rects_[active_view_];
+            fg->PushClipRect(ImVec2(ar.x, ar.y), ImVec2(ar.x + ar.z, ar.y + ar.w), true);
+            draw_editor_overlay();
+            fg->PopClipRect();
+        }
 
         // Orientation cube (top-right): faces snap to ortho views, RMB on the
         // invader toggles projection, RMB elsewhere resets to iso perspective.
@@ -538,6 +656,21 @@ void App::main_loop() {
             glm::vec3 fc(f.x, f.z, -f.y);                    // cube space (Z-up remap)
             float az = std::atan2(-fc.x, -fc.z);
             float el = std::asin(std::clamp(-fc.y, -1.0f, 1.0f));
+            if (view_count_ > 1) {
+                // Hairline tile seams; the focused tile gets a whisper of ink.
+                ImDrawList* fg = ImGui::GetForegroundDrawList();
+                for (int v = 0; v < view_count_; ++v) {
+                    const glm::vec4& r = view_rects_[v];
+                    fg->AddRect(ImVec2(r.x, r.y), ImVec2(r.x + r.z, r.y + r.w),
+                                ImGui::ColorConvertFloat4ToU32(theme::lin(theme::BG_RAISED)));
+                }
+                const glm::vec4& ar = view_rects_[active_view_];
+                fg->AddRect(ImVec2(ar.x + 1, ar.y + 1),
+                            ImVec2(ar.x + ar.z - 1, ar.y + ar.w - 1),
+                            ImGui::ColorConvertFloat4ToU32(
+                                ImVec4(theme::lin(theme::INK).x, theme::lin(theme::INK).y,
+                                       theme::lin(theme::INK).z, 0.30f)));
+            }
             int clicked = ui_.view_cube(az, el, camera_.settling(), camera_.ortho(),
                                         show_ui_ ? sidebar_w_px_ : 0.0f);
             if (clicked >= 0 && clicked <= 5) {
@@ -630,27 +763,50 @@ void App::main_loop() {
             accum_count_ = 0;
         }
 
+        // Per-view matrices + framebuffer-space tile rects. views_[active] was
+        // synced to camera_ above, so view 0..N all render from live state.
+        glm::mat4 view_vps[4];
+        glm::vec4 view_fb[4];
+        {
+            int ww = 0, wh = 0;
+            glfwGetWindowSize(window_, &ww, &wh);
+            float fsx = (float)fbw / (float)std::max(ww, 1);
+            float fsy = (float)fbh / (float)std::max(wh, 1);
+            for (int v = 0; v < view_count_; ++v) {
+                const glm::vec4& r = view_rects_[v];
+                float av = r.z / std::max(r.w, 1.0f);
+                view_vps[v] = views_[v].proj(av) * views_[v].view();
+                view_fb[v] = glm::vec4(r.x * fsx, r.y * fsy, r.z * fsx, r.w * fsy);
+            }
+        }
+
         // Pass 1: fills (AO'd afterwards). Lines wait for the overlay pass so
         // the ink stays clean over the occluded surfaces.
         bool want_ssao = false;
         if (!pt_active) {
         ctx_.begin_hdr_rendering(frame, bg);
-        if (have_mesh) {
+        for (int v = 0; v < view_count_ && have_mesh; ++v) {
+            ctx_.set_region(frame, view_fb[v].x, view_fb[v].y, view_fb[v].z, view_fb[v].w,
+                            true);
+            MeshPush push_v = push;
+            push_v.mvp = view_vps[v];
+            push_v.eye_mode = glm::vec4(views_[v].position(), push.eye_mode.w);
+        {
             switch (display_) {
                 case DisplayMode::Wireframe: {
                     // TECHNICAL wireframe: contour band for curved silhouettes,
                     // then a depth prepass so pass 2 can split VISIBLE edges
                     // (solid ink) from HIDDEN ones (faint) — Rhino-style.
-                    MeshPush cp = push;
+                    MeshPush cp = push_v;
                     cp.eye_mode.w = 1.0f;
                     mesh_renderer_.draw(frame.cmd, cp, MeshRenderer::Pipe::Lit);
-                    mesh_renderer_.draw(frame.cmd, push, MeshRenderer::Pipe::DepthOnly);
+                    mesh_renderer_.draw(frame.cmd, push_v, MeshRenderer::Pipe::DepthOnly);
                     break;
                 }
                 case DisplayMode::Ghosted: {
                     // Depth prepass gives SSAO (and the LEQUAL fill) a surface.
-                    mesh_renderer_.draw(frame.cmd, push, MeshRenderer::Pipe::DepthOnly);
-                    MeshPush gp = push;
+                    mesh_renderer_.draw(frame.cmd, push_v, MeshRenderer::Pipe::DepthOnly);
+                    MeshPush gp = push_v;
                     gp.params.w = 0.26f;
                     mesh_renderer_.draw(frame.cmd, gp, MeshRenderer::Pipe::Ghost);
                     want_ssao = true;
@@ -658,14 +814,17 @@ void App::main_loop() {
                 }
                 case DisplayMode::Shaded:
                 case DisplayMode::PathTraced: // placeholder until the RT pass lands
-                    mesh_renderer_.draw(frame.cmd, push, MeshRenderer::Pipe::Lit);
+                    mesh_renderer_.draw(frame.cmd, push_v, MeshRenderer::Pipe::Lit);
                     want_ssao = true;
                     break;
             }
         }
+        }
         ctx_.end_hdr_rendering(frame);
 
-        if (have_mesh && want_ssao) {
+        // SSAO reconstructs positions from depth with ONE projection — mixed
+        // ortho/persp tiles would feed it garbage, so it rests in split view.
+        if (have_mesh && want_ssao && view_count_ == 1) {
             SsaoParams sp;
             sp.radius = 0.11f * scene_radius_;
             sp.intensity = 1.65f;
@@ -677,9 +836,11 @@ void App::main_loop() {
 
         // Pass 2: line overlays (and later: gizmos, snap glyphs).
         ctx_.begin_hdr_rendering_load(frame);
+        for (int v = 0; v < view_count_; ++v) {
+        ctx_.set_region(frame, view_fb[v].x, view_fb[v].y, view_fb[v].z, view_fb[v].w, true);
         if (show_grid_ && !pt_active && grid_.ready()) {
             LinePush gp{};
-            gp.mvp = vp;
+            gp.mvp = view_vps[v];
             gp.params = glm::vec4(-2e-5f, 0.0f, 0.0f, 0.0f); // sit BEHIND coplanar faces
             gp.color = glm::vec4(ink_lin * 0.8f, 0.08f);      // very light
             grid_.draw(frame.cmd, gp, true, 0, grid_axis_x_first_);
@@ -692,7 +853,7 @@ void App::main_loop() {
         }
         if (have_mesh) {
             LinePush lp{};
-            lp.mvp = vp;
+            lp.mvp = view_vps[v];
             lp.params = glm::vec4(edge_bias, 0.0f, 0.0f, 0.0f);
             lp.preview = preview_;
             switch (display_) {
@@ -725,6 +886,7 @@ void App::main_loop() {
                     break;
             }
         }
+        } // view loop
         ctx_.end_hdr_rendering(frame);
         } // !pt_active
 
@@ -764,6 +926,10 @@ void App::load_settings() {
         else if (k == "env_sat") env_sat_ = v;
         else if (k == "env_ambient") env_ambient_ = v;
         else if (k == "env_ground") env_ground_ = (v != 0.0f);
+        else if (k == "view_layout") view_layout_ = ((int)v == 2 || (int)v == 4) ? (int)v : 1;
+        else if (k == "panel_obj_h") panel_obj_h_ = v;
+        else if (k == "panel_mat_h") panel_mat_h_ = v;
+        else if (k == "panel_env_h") panel_env_h_ = v;
     }
 }
 
@@ -778,7 +944,11 @@ void App::save_settings() {
       << "env_gain " << env_gain_ << "\n"
       << "env_sat " << env_sat_ << "\n"
       << "env_ambient " << env_ambient_ << "\n"
-      << "env_ground " << (env_ground_ ? 1 : 0) << "\n";
+      << "env_ground " << (env_ground_ ? 1 : 0) << "\n"
+      << "view_layout " << view_layout_ << "\n"
+      << "panel_obj_h " << panel_obj_h_ << "\n"
+      << "panel_mat_h " << panel_mat_h_ << "\n"
+      << "panel_env_h " << panel_env_h_ << "\n";
 }
 
 void App::cleanup() {
@@ -860,6 +1030,15 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
         case GLFW_KEY_W:
             if (ctrl) glfwSetWindowShouldClose(w, GLFW_TRUE);
             break;
+        case GLFW_KEY_1:
+            if (alt) app->set_view_layout(1);
+            break;
+        case GLFW_KEY_2:
+            if (alt) app->set_view_layout(2);
+            break;
+        case GLFW_KEY_4:
+            if (alt) app->set_view_layout(4);
+            break;
         case GLFW_KEY_H:
             app->show_ui_ = !app->show_ui_;
             break;
@@ -927,6 +1106,11 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
     auto* app = static_cast<App*>(glfwGetWindowUserPointer(w));
     bool down = (action == GLFW_PRESS);
     if (down && app->ui_.wants_mouse()) return;
+    if (down && app->view_count_ > 1) { // pressing in a tile focuses it
+        double mx = 0, my = 0;
+        glfwGetCursorPos(w, &mx, &my);
+        app->switch_view(app->view_at((float)mx, (float)my));
+    }
 
     const bool shift = (mods & GLFW_MOD_SHIFT) != 0;
 
@@ -1022,6 +1206,11 @@ void App::on_cursor_pos(GLFWwindow* w, double x, double y) {
 
 void App::on_scroll(GLFWwindow* w, double, double yoff) {
     auto* app = static_cast<App*>(glfwGetWindowUserPointer(w));
+    if (app->view_count_ > 1) {
+        double mx = 0, my = 0;
+        glfwGetCursorPos(w, &mx, &my);
+        app->switch_view(app->view_at((float)mx, (float)my));
+    }
     if (app->ui_.wants_mouse()) return;
     app->camera_.dolly((float)yoff);
 }

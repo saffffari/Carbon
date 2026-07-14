@@ -220,8 +220,31 @@ float tracked_width(const char* txt, float extra = 1.5f) {
 
 } // namespace
 
+// Horizontal height grip under a panel: drag to resize, right-click to reset
+// to the automatic height. current = the height in effect this frame, so the
+// first drag starts from what you see, not from zero.
+static void height_grip(const char* id, float* h, float current, float minv, float maxv) {
+    using namespace theme;
+    ImGui::PushID(id);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    float w = ImGui::GetContentRegionAvail().x;
+    ImGui::InvisibleButton("##hgrip", ImVec2(std::max(w, 40.0f), 7.0f));
+    bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    if (hot) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    float cx = p.x + w * 0.5f, cy = p.y + 3.0f;
+    dl->AddLine(ImVec2(cx - 14.0f, cy), ImVec2(cx + 14.0f, cy),
+                u32(hot ? MUTE : BG_RAISED), hot ? 2.0f : 1.0f);
+    if (ImGui::IsItemActive()) {
+        float d = ImGui::GetIO().MouseDelta.y;
+        if (d != 0.0f) *h = std::clamp((*h > 0.0f ? *h : current) + d, minv, maxv);
+    }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) *h = 0.0f; // back to auto
+    ImGui::PopID();
+}
+
 bool Ui::knob(const char* label, float* v, float vmin, float vmax, theme::C col,
-              const char* fmt, bool wrap) {
+              const char* fmt, bool wrap, float reset_to) {
     using namespace theme;
     const float size = 46.0f;
     ImGui::PushID(label);
@@ -229,6 +252,10 @@ bool Ui::knob(const char* label, float* v, float vmin, float vmax, theme::C col,
     ImGui::InvisibleButton("##knob", ImVec2(size, size + 30.0f));
     bool active = ImGui::IsItemActive();
     bool changed = false;
+    if (reset_to < 1e8f && ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+        *v = reset_to; // right-click: back to the default
+        changed = true;
+    }
     if (active) {
         float dy = ImGui::GetIO().MouseDelta.y;
         if (dy != 0.0f) {
@@ -333,6 +360,8 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     if (ImGui::CollapsingHeader("OBJECTS", ImGuiTreeNodeFlags_DefaultOpen)) {
         float reserve = 800.0f; // mode/display/toggles + material + env + stats below
         float h = std::max(80.0f, ImGui::GetContentRegionAvail().y - reserve);
+        if (s.panel_obj_h && *s.panel_obj_h > 0.0f)
+            h = std::clamp(*s.panel_obj_h, 60.0f, io.DisplaySize.y * 0.7f);
         ImGui::BeginChild("##objtree", ImVec2(0, h), ImGuiChildFlags_None);
         for (int i = 0; i < (int)s.solids.size(); ++i) {
             bool selected = false;
@@ -392,9 +421,9 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
             ImGui::PopID();
         }
         ImGui::EndChild();
+        if (s.panel_obj_h)
+            height_grip("obj", s.panel_obj_h, h, 60.0f, io.DisplaySize.y * 0.7f);
     }
-    ImGui::Separator();
-
     ImGui::Separator();
 
     // Edit modes — the four-color rule: each mode owns its encoder color.
@@ -454,6 +483,12 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     // the albedo + the name per button; no parameters, nothing to tweak.
     // Applies to the selection (face/object mode), or everything if none.
     if (ImGui::CollapsingHeader("MATERIAL", ImGuiTreeNodeFlags_DefaultOpen)) {
+        float mat_auto = (float)((kMaterialCount + 1) / 2) *
+                             (ImGui::GetFrameHeight() + 4.0f) + 4.0f;
+        float mh = (s.panel_mat_h && *s.panel_mat_h > 0.0f)
+                       ? std::clamp(*s.panel_mat_h, 40.0f, 400.0f)
+                       : mat_auto;
+        ImGui::BeginChild("##matgrid", ImVec2(0, mh), ImGuiChildFlags_None);
         float bw = (ImGui::GetContentRegionAvail().x - 4.0f) / 2.0f;
         for (int i = 0; i < kMaterialCount; ++i) {
             if (i % 2) ImGui::SameLine(0, 4.0f);
@@ -470,6 +505,8 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
                         u32(MUTE), kMaterials[i].name);
             ImGui::PopID();
         }
+        ImGui::EndChild();
+        if (s.panel_mat_h) height_grip("mat", s.panel_mat_h, mh, 40.0f, 400.0f);
     }
     ImGui::Dummy(ImVec2(0, 4));
     ImGui::Separator();
@@ -478,7 +515,10 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     // number of HDRIs stays inside its fixed slice of the sidebar.
     if (s.hdri && ImGui::CollapsingHeader("ENVIRONMENT", ImGuiTreeNodeFlags_DefaultOpen)) {
         float tw = (ImGui::GetContentRegionAvail().x - 12.0f) * 0.5f;
-        ImGui::BeginChild("##envgrid", ImVec2(0, 156.0f), ImGuiChildFlags_None);
+        float eh = (s.panel_env_h && *s.panel_env_h > 0.0f)
+                       ? std::clamp(*s.panel_env_h, 60.0f, 500.0f)
+                       : 156.0f;
+        ImGui::BeginChild("##envgrid", ImVec2(0, eh), ImGuiChildFlags_None);
         for (int i = 0; i < (int)s.hdri->entries().size(); ++i) {
             const HdriEntry& e = s.hdri->entries()[i];
             bool active = (i == s.hdri->active());
@@ -492,17 +532,18 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
             ImGui::PopID();
         }
         ImGui::EndChild();
+        if (s.panel_env_h) height_grip("env", s.panel_env_h, eh, 60.0f, 500.0f);
         float kx = ImGui::GetContentRegionAvail().x;
         ImGui::Dummy(ImVec2(0, 2));
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + kx * 0.5f - 46.0f - 18.0f);
-        knob("ROTATE", s.env_rot_deg, 0.0f, 360.0f, BLUE, "%.0f", true);
+        knob("ROTATE", s.env_rot_deg, 0.0f, 360.0f, BLUE, "%.0f", true, 0.0f);
         ImGui::SameLine(0, 36.0f);
-        knob("GAIN", s.env_gain, 0.0f, 3.0f, GREEN, "%.2f", false);
+        knob("GAIN", s.env_gain, 0.0f, 3.0f, GREEN, "%.2f", false, 1.0f);
         ImGui::Dummy(ImVec2(0, 6));
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + kx * 0.5f - 46.0f - 18.0f);
-        knob("SAT", s.env_sat, 0.0f, 2.0f, RED, "%.2f", false);
+        knob("SAT", s.env_sat, 0.0f, 2.0f, RED, "%.2f", false, 1.0f);
         ImGui::SameLine(0, 36.0f);
-        knob("AMBIENT", s.env_ambient, 0.0f, 0.35f, INK, "%.2f", false);
+        knob("AMBIENT", s.env_ambient, 0.0f, 0.35f, INK, "%.2f", false, 0.0f);
         if (s.env_ground) {
             ImGui::Dummy(ImVec2(0, 4));
             bool gon = *s.env_ground;
@@ -556,6 +597,7 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     if (ImGui::IsItemHovered() || ImGui::IsItemActive())
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     if (ImGui::IsItemActive()) *width_px += ImGui::GetIO().MouseDelta.x;
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) *width_px = 300.0f; // default
     ImGui::End();
     ImGui::End();
 }
@@ -827,6 +869,13 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
                 if (s.display &&
                     ImGui::MenuItem(dm[i], i == 0 ? "CTRL+TAB" : nullptr, (int)*s.display == i))
                     *s.display = (DisplayMode)i;
+            ImGui::Separator();
+            if (ImGui::MenuItem("SINGLE VIEW", "ALT+1", s.view_layout == 1))
+                s.action = SidebarAction::Layout1;
+            if (ImGui::MenuItem("SPLIT 2 VIEWS", "ALT+2", s.view_layout == 2))
+                s.action = SidebarAction::Layout2;
+            if (ImGui::MenuItem("SPLIT 4 VIEWS", "ALT+4", s.view_layout == 4))
+                s.action = SidebarAction::Layout4;
             ImGui::Separator();
             if (ImGui::MenuItem(*sidebar_open ? "COLLAPSE PANEL" : "EXPAND PANEL", "H"))
                 *sidebar_open = !*sidebar_open;

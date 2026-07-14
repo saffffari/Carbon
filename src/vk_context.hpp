@@ -42,6 +42,9 @@ public:
 
     // HDR target (RGBA16F): the 3D scene renders here, then gets tonemapped.
     void begin_hdr_rendering(const FrameContext& f, const float clear[4]);
+    // Restrict subsequent draws to a framebuffer-pixel tile (multi-view).
+    // yflip matches the negative-height 3D viewport convention.
+    void set_region(const FrameContext& f, float x, float y, float w, float h, bool yflip);
     void end_hdr_rendering(const FrameContext& f); // -> SHADER_READ_ONLY
     // Re-open the HDR target with LOAD ops (overlay passes after a compute step,
     // e.g. edge lines on top of the SSAO'd fill). Expects the HDR image in
