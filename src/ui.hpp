@@ -26,6 +26,21 @@ inline const char* display_mode_name(DisplayMode m) {
     return "?";
 }
 
+// Clickable command actions (the sidebar mirrors every shortcut — nothing
+// relies on the keyboard alone).
+enum class SidebarAction {
+    None, Move, Copy, Rotate, Rotate3D, Scale, Scale1D, PushPull,
+    Delete, Undo, Redo, Frame
+};
+
+// One object-tree row.
+struct SolidRow {
+    std::string label;
+    uint32_t tris = 0;
+    bool visible = true;
+    bool locked = false;
+};
+
 // Everything the sidebar shows/edits in one frame. Pointer fields are
 // live-edited app state; `clicked_solid` reports an object-tree click.
 struct SidebarState {
@@ -35,7 +50,7 @@ struct SidebarState {
     // Command line: last status/hint line, e.g. "PUSHPULL 14.50" mid-command.
     std::string command_hint; // "" = idle prompt
     bool ortho = false;
-    std::vector<std::pair<std::string, uint32_t>> solids; // label, tri count
+    std::vector<SolidRow> solids;
     const std::vector<uint32_t>* selected_solids = nullptr;
 
     EditMode* edit_mode = nullptr;
@@ -46,6 +61,9 @@ struct SidebarState {
     float* env_gain = nullptr;
 
     int clicked_solid = -1;
+    int toggled_visible = -1; // solid whose eye was clicked
+    int toggled_locked = -1;  // solid whose lock was clicked
+    SidebarAction action = SidebarAction::None;
     bool clicked_shift = false;
     // Material swatch click (materials.hpp preset id): app applies it to the
     // selection (or everything) — presets only, nothing to edit.

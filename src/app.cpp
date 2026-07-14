@@ -27,6 +27,7 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode,
     init_window();
     ctx_.init(window_);
     mesh_renderer_.init(ctx_);
+    bg_.init(ctx_);
     lines_.init(ctx_);
     ssao_.init(ctx_);
     rt_ok_ = ctx_.rt_supported() && rt_.init(ctx_);
@@ -130,7 +131,16 @@ void App::load_file(const std::string& path) {
 }
 
 void App::rebuild_render_data() {
-    mesh_ = emesh_.to_render_mesh(&render_tri_src_, &vert_src_);
+    solid_hidden_.resize(emesh_.solid_count, 0);
+    solid_locked_.resize(emesh_.solid_count, 0);
+    vert_solid_.assign(emesh_.pos.size(), 0);
+    for (const auto& f : emesh_.faces)
+        for (uint32_t t : f.tris) {
+            vert_solid_[emesh_.tris[t].x] = f.solid;
+            vert_solid_[emesh_.tris[t].y] = f.solid;
+            vert_solid_[emesh_.tris[t].z] = f.solid;
+        }
+    mesh_ = emesh_.to_render_mesh(&render_tri_src_, &vert_src_, &solid_hidden_);
     if (preview_active_) {
         for (size_t i = 0; i < mesh_.verts.size(); ++i) {
             uint32_t src = vert_src_[i];
@@ -139,7 +149,8 @@ void App::rebuild_render_data() {
         }
     }
     mesh_renderer_.upload(ctx_, mesh_);
-    lines_.upload(ctx_, emesh_.feature_edge_lines(preview_active_ ? &moving_flags_ : nullptr));
+    lines_.upload(ctx_, emesh_.feature_edge_lines(preview_active_ ? &moving_flags_ : nullptr,
+                                                   &solid_hidden_));
     feature_verts_ = emesh_.feature_verts();
     // Edge ink must CONTRAST the fill: white-ish parts get dark technical
     // lines, dark parts get white ones (wireframe on the void stays white).
@@ -272,12 +283,17 @@ void App::main_loop() {
             sb.command_hint = hint_;
             sb.ortho = camera_.ortho();
             for (uint32_t si = 0; si < emesh_.solid_count; ++si) {
+                SolidRow row;
                 uint32_t tris = 0;
                 for (const auto& f : emesh_.faces)
                     if (f.solid == si) tris += (uint32_t)f.tris.size();
                 char lbl[32];
                 std::snprintf(lbl, sizeof(lbl), "OBJECT %u", si + 1);
-                sb.solids.emplace_back(lbl, tris);
+                row.label = lbl;
+                row.tris = tris;
+                row.visible = si < solid_hidden_.size() && !solid_hidden_[si];
+                row.locked = si < solid_locked_.size() && solid_locked_[si];
+                sb.solids.push_back(std::move(row));
             }
             if (sel_kind_ == EditMode::Object) sb.selected_solids = &sel_;
             sb.edit_mode = &edit_mode_;
@@ -290,6 +306,26 @@ void App::main_loop() {
             if (edit_mode_ != mode_before && cmd_ == Cmd::None) {
                 sel_.clear();
                 hover_ = -1;
+            }
+            if (sb.toggled_visible >= 0 && sb.toggled_visible < (int)solid_hidden_.size()) {
+                solid_hidden_[sb.toggled_visible] ^= 1;
+                rebuild_render_data();
+            }
+            if (sb.toggled_locked >= 0 && sb.toggled_locked < (int)solid_locked_.size())
+                solid_locked_[sb.toggled_locked] ^= 1;
+            switch (sb.action) {
+                case SidebarAction::Move: start_command(Cmd::Move); break;
+                case SidebarAction::Copy: start_command(Cmd::Copy); break;
+                case SidebarAction::Rotate: start_command(Cmd::Rotate); break;
+                case SidebarAction::Rotate3D: start_command(Cmd::Rotate3D); break;
+                case SidebarAction::Scale: start_command(Cmd::Scale); break;
+                case SidebarAction::Scale1D: start_command(Cmd::Scale1D); break;
+                case SidebarAction::PushPull: start_command(Cmd::PushPull); break;
+                case SidebarAction::Delete: delete_selection(); break;
+                case SidebarAction::Undo: undo(); break;
+                case SidebarAction::Redo: redo(); break;
+                case SidebarAction::Frame: refit(); break;
+                default: break;
             }
             if (sb.clicked_solid >= 0 && cmd_ == Cmd::None) {
                 edit_mode_ = EditMode::Object;
@@ -422,6 +458,7 @@ void App::main_loop() {
         bool want_ssao = false;
         if (!pt_active) {
         ctx_.begin_hdr_rendering(frame, bg);
+        bg_.draw(frame.cmd, glm::vec3(0.011f), glm::vec3(0.034f), (float)fbh);
         if (have_mesh) {
             switch (display_) {
                 case DisplayMode::Wireframe: {
@@ -454,9 +491,9 @@ void App::main_loop() {
 
         if (have_mesh && want_ssao) {
             SsaoParams sp;
-            sp.radius = 0.12f * scene_radius_;
-            sp.intensity = 1.5f;
-            sp.power = 2.0f;
+            sp.radius = 0.11f * scene_radius_;
+            sp.intensity = 1.65f;
+            sp.power = 1.8f;
             sp.bias = 0.0012f * scene_radius_;
             sp.ortho = camera_.ortho();
             ssao_.run(ctx_, frame, camera_.proj(aspect), sp);
@@ -527,6 +564,7 @@ void App::cleanup() {
     tonemap_.shutdown(ctx_);
     ssao_.shutdown(ctx_);
     lines_.shutdown(ctx_);
+    bg_.shutdown(ctx_);
     mesh_renderer_.shutdown(ctx_);
     ctx_.shutdown();
     glfwDestroyWindow(window_);

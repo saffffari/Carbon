@@ -256,7 +256,8 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
 }
 
 Mesh EditMesh::to_render_mesh(std::vector<uint32_t>* out_tri_src,
-                              std::vector<uint32_t>* out_vert_src) const {
+                              std::vector<uint32_t>* out_vert_src,
+                              const std::vector<uint8_t>* solid_hidden) const {
     Mesh m;
     if (out_vert_src) out_vert_src->clear();
     if (empty()) return m;
@@ -272,7 +273,13 @@ Mesh EditMesh::to_render_mesh(std::vector<uint32_t>* out_tri_src,
         out_tri_src->reserve(tris.size());
     }
 
+    auto tri_hidden = [&](uint32_t t) {
+        if (!solid_hidden) return false;
+        uint32_t s = faces[tri_face[t]].solid;
+        return s < solid_hidden->size() && (*solid_hidden)[s];
+    };
     for (uint32_t t = 0; t < (uint32_t)tris.size(); ++t) {
+        if (tri_hidden(t)) continue;
         const glm::uvec3& tr = tris[t];
         glm::vec3 fn = glm::cross(pos[tr.y] - pos[tr.x], pos[tr.z] - pos[tr.x]); // area-weighted
         const uint32_t f = tri_face[t];
@@ -307,13 +314,20 @@ Mesh EditMesh::to_render_mesh(std::vector<uint32_t>* out_tri_src,
     return m;
 }
 
-std::vector<glm::vec4> EditMesh::feature_edge_lines(const std::vector<uint8_t>* moving) const {
+std::vector<glm::vec4> EditMesh::feature_edge_lines(const std::vector<uint8_t>* moving,
+                                                    const std::vector<uint8_t>* solid_hidden) const {
     std::vector<glm::vec4> lines;
     auto flag = [&](uint32_t v) {
         return (moving && v < moving->size() && (*moving)[v]) ? 1.0f : 0.0f;
     };
+    auto edge_hidden = [&](const Edge& e) {
+        if (!solid_hidden) return false;
+        uint32_t s = faces[tri_face[e.t0]].solid;
+        return s < solid_hidden->size() && (*solid_hidden)[s];
+    };
     for (const Edge& e : edges)
         if (e.feature) {
+            if (edge_hidden(e)) continue;
             lines.push_back(glm::vec4(pos[e.v0], flag(e.v0)));
             lines.push_back(glm::vec4(pos[e.v1], flag(e.v1)));
         }

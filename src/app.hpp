@@ -2,6 +2,7 @@
 #include "camera.hpp"
 #include "edit_mesh.hpp"
 #include "hdri.hpp"
+#include "bg_pass.hpp"
 #include "line_renderer.hpp"
 #include "mesh.hpp"
 #include "accum_pass.hpp"
@@ -82,6 +83,7 @@ private:
     GLFWwindow* window_ = nullptr;
     VkContext ctx_;
     MeshRenderer mesh_renderer_;
+    BgPass bg_;
     LineRenderer lines_;
     SsaoPass ssao_;
     HdriLibrary hdri_;
@@ -137,6 +139,13 @@ private:
     // draw dimmed instead of full-strength through surfaces. Recomputed when
     // the view or geometry changes (cheap ray casts, cached while orbiting
     // big models).
+    // Per-solid visibility/lock (index = connectivity solid id; carried
+    // best-effort across topology rebuilds — stable object identity is the
+    // parenting task's job).
+    std::vector<uint8_t> solid_hidden_;
+    std::vector<uint8_t> solid_locked_;
+    std::vector<uint32_t> vert_solid_; // vert -> owning solid (overlay filters)
+
     std::vector<uint8_t> vert_occluded_;
     glm::mat4 occl_vp_{0.0f};
     uint64_t occl_rev_ = ~0ull;

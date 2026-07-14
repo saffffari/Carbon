@@ -71,12 +71,15 @@ struct EditMesh {
     // normals smoothed WITHIN a logical face and hard across faces.
     // out_tri_src maps render tri -> EditMesh tri; out_vert_src maps render
     // vert -> EditMesh vert (for edit flags / picking).
+    // solid_hidden (optional, indexed by solid id): excluded from the output.
     Mesh to_render_mesh(std::vector<uint32_t>* out_tri_src = nullptr,
-                        std::vector<uint32_t>* out_vert_src = nullptr) const;
+                        std::vector<uint32_t>* out_vert_src = nullptr,
+                        const std::vector<uint8_t>* solid_hidden = nullptr) const;
 
     // Unique feature-edge line list (2 verts per line; w = moving flag from the
     // optional per-EditMesh-vert flag array) for the wireframe/edge renderer.
-    std::vector<glm::vec4> feature_edge_lines(const std::vector<uint8_t>* moving = nullptr) const;
+    std::vector<glm::vec4> feature_edge_lines(const std::vector<uint8_t>* moving = nullptr,
+                                              const std::vector<uint8_t>* solid_hidden = nullptr) const;
 
     // --- queries -------------------------------------------------------------
     struct RayHit {

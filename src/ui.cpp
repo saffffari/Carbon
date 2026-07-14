@@ -365,6 +365,24 @@ void Ui::sidebar(SidebarState& s, bool* open) {
             tracked_text(dl, p, u32(MUTE), ">");
         }
         ImGui::Dummy(ImVec2(0, line_h * 2.0f));
+
+        // Every command is a BUTTON too — shortcuts are accelerators, not
+        // requirements. Grid of 4 per row.
+        struct CB { const char* l; SidebarAction a; };
+        const CB cbs[12] = {{"MOVE", SidebarAction::Move},     {"COPY", SidebarAction::Copy},
+                            {"ROTATE", SidebarAction::Rotate}, {"ROT 3D", SidebarAction::Rotate3D},
+                            {"SCALE", SidebarAction::Scale},   {"SCL 1D", SidebarAction::Scale1D},
+                            {"PULL", SidebarAction::PushPull}, {"DELETE", SidebarAction::Delete},
+                            {"UNDO", SidebarAction::Undo},     {"REDO", SidebarAction::Redo},
+                            {"FRAME", SidebarAction::Frame},   {nullptr, SidebarAction::None}};
+        float cbw = (ImGui::GetContentRegionAvail().x - 3 * 4.0f) / 4.0f;
+        for (int i = 0; i < 12 && cbs[i].l; ++i) {
+            if (i % 4) ImGui::SameLine(0, 4.0f);
+            ImGui::PushStyleColor(ImGuiCol_Text, lin(MUTE));
+            if (ImGui::Button(cbs[i].l, ImVec2(cbw, 0))) s.action = cbs[i].a;
+            ImGui::PopStyleColor();
+        }
+        ImGui::Dummy(ImVec2(0, 4));
         ImGui::Separator();
     }
 
@@ -412,9 +430,8 @@ void Ui::sidebar(SidebarState& s, bool* open) {
     ImGui::Dummy(ImVec2(0, 6));
     ImGui::Separator();
 
-    // Object tree.
-    ImGui::TextDisabled("OBJECTS");
-    {
+    // Object tree (toggleable panel).
+    if (ImGui::CollapsingHeader("OBJECTS", ImGuiTreeNodeFlags_DefaultOpen)) {
         float reserve = 460.0f; // material + environment sections + stats below
         float h = std::max(80.0f, ImGui::GetContentRegionAvail().y - reserve);
         ImGui::BeginChild("##objtree", ImVec2(0, h), ImGuiChildFlags_None);
@@ -445,18 +462,33 @@ void Ui::sidebar(SidebarState& s, bool* open) {
                 gdl->AddLine(r1, bot, gc, 1.0f);
                 ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 16.0f);
             }
-            ImGui::PushStyleColor(ImGuiCol_Text, selected ? lin(ORANGE) : lin(INK));
-            if (ImGui::Selectable(s.solids[i].first.c_str(), selected,
-                                  ImGuiSelectableFlags_AllowDoubleClick)) {
+            const SolidRow& row = s.solids[i];
+            ImGui::PushStyleColor(ImGuiCol_Text,
+                                  selected ? lin(ORANGE) : (row.visible ? lin(INK) : lin(MUTE)));
+            float row_w = ImGui::GetContentRegionAvail().x;
+            if (ImGui::Selectable(row.label.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick,
+                                  ImVec2(row_w - 64.0f, 0))) {
                 s.clicked_solid = i;
                 s.clicked_shift = io.KeyShift;
             }
             ImGui::PopStyleColor();
-            // Right-aligned tri count.
+            // Eye + lock toggles, then the tri count, right-aligned.
+            ImGui::SameLine(ImGui::GetContentRegionMax().x - 60.0f);
+            ImGui::PushStyleColor(ImGuiCol_Text, row.visible ? lin(INK) : lin(MUTE));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
+            if (ImGui::SmallButton(row.visible ? "O" : "-")) s.toggled_visible = i;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(row.visible ? "hide" : "show");
+            ImGui::PopStyleColor(2);
+            ImGui::SameLine(0, 2.0f);
+            ImGui::PushStyleColor(ImGuiCol_Text, row.locked ? lin(ORANGE) : lin(MUTE));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
+            if (ImGui::SmallButton(row.locked ? "L" : "l")) s.toggled_locked = i;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(row.locked ? "unlock" : "lock");
+            ImGui::PopStyleColor(2);
             char buf[32];
-            std::snprintf(buf, sizeof(buf), "%u", s.solids[i].second);
+            std::snprintf(buf, sizeof(buf), "%u", row.tris);
             ImVec2 ts = ImGui::CalcTextSize(buf);
-            ImGui::SameLine(ImGui::GetContentRegionMax().x - ts.x - 4);
+            ImGui::SameLine(ImGui::GetContentRegionMax().x - ts.x - 2);
             ImGui::TextDisabled("%s", buf);
             ImGui::PopID();
         }
@@ -467,8 +499,7 @@ void Ui::sidebar(SidebarState& s, bool* open) {
     // Materials — fixed presets only, by design (materials.hpp). A swatch of
     // the albedo + the name per button; no parameters, nothing to tweak.
     // Applies to the selection (face/object mode), or everything if none.
-    ImGui::TextDisabled("MATERIAL");
-    {
+    if (ImGui::CollapsingHeader("MATERIAL", ImGuiTreeNodeFlags_DefaultOpen)) {
         float bw = (ImGui::GetContentRegionAvail().x - 4.0f) / 2.0f;
         for (int i = 0; i < kMaterialCount; ++i) {
             if (i % 2) ImGui::SameLine(0, 4.0f);
@@ -491,8 +522,7 @@ void Ui::sidebar(SidebarState& s, bool* open) {
 
     // Environment (easyhdri picker): two-up thumbnail grid + scroll, so any
     // number of HDRIs stays inside its fixed slice of the sidebar.
-    if (s.hdri) {
-        ImGui::TextDisabled("ENVIRONMENT");
+    if (s.hdri && ImGui::CollapsingHeader("ENVIRONMENT", ImGuiTreeNodeFlags_DefaultOpen)) {
         float tw = (ImGui::GetContentRegionAvail().x - 12.0f) * 0.5f;
         ImGui::BeginChild("##envgrid", ImVec2(0, 156.0f), ImGuiChildFlags_None);
         for (int i = 0; i < (int)s.hdri->entries().size(); ++i) {

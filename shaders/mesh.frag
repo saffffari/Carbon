@@ -128,5 +128,11 @@ void main() {
               fill * mix(vec3(1.0), F, metal) + key_spec;
     }
     float alpha = (pc.params.w > 0.0) ? pc.params.w : 1.0;
+    if (alpha < 1.0) {
+        // Ghosted: fresnel rim so silhouettes glow — the x-ray read.
+        float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.5);
+        lit += vec3(0.10) * rim;
+        alpha = clamp(alpha + rim * 0.35, 0.0, 1.0);
+    }
     frag_color = vec4(lit, alpha);
 }

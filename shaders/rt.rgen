@@ -20,6 +20,7 @@ layout(push_constant) uniform PC {
 struct Payload {
     vec3 albedo;
     vec3 nrm;   // shading normal, faced toward the ray origin
+    vec3 gnrm;  // geometric facet normal (terminator-safe ray offsets)
     float t;    // hit distance; < 0 = miss
     float metallic;  // material preset params (rchit resolves the table +
     float roughness; // imperfection layer at the hit point)

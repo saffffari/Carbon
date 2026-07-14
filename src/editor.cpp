@@ -89,7 +89,10 @@ int App::pick(EditMode mode) const {
         EditMesh::RayHit rh;
         if (!emesh_.raycast(ro, rd, &rh)) return -1;
         uint32_t face = emesh_.tri_face[rh.tri];
-        return (mode == EditMode::Face) ? (int)face : (int)emesh_.faces[face].solid;
+        uint32_t solid = emesh_.faces[face].solid;
+        if (solid < solid_hidden_.size() && (solid_hidden_[solid] || solid_locked_[solid]))
+            return -1; // hidden/locked: untouchable
+        return (mode == EditMode::Face) ? (int)face : (int)solid;
     }
     if (mode == EditMode::Edge) {
         int best = -1;
@@ -116,6 +119,10 @@ int App::pick(EditMode mode) const {
     int best = -1;
     float best_d = kPickTolPx;
     for (uint32_t v : feature_verts_) {
+        if (v < vert_solid_.size()) {
+            uint32_t s = vert_solid_[v];
+            if (s < solid_hidden_.size() && (solid_hidden_[s] || solid_locked_[s])) continue;
+        }
         glm::vec2 px;
         if (!project_px(last_vp_, last_viewport_, emesh_.pos[v], &px)) continue;
         float d = glm::length(px - cur);
@@ -752,6 +759,10 @@ void App::draw_editor_overlay() {
         const ImU32 c_hid = ImGui::ColorConvertFloat4ToU32(
             ImVec4(lin(BLUE).x, lin(BLUE).y, lin(BLUE).z, 0.12f));
         for (uint32_t v : feature_verts_) {
+            if (v < vert_solid_.size()) {
+                uint32_t sld = vert_solid_[v];
+                if (sld < solid_hidden_.size() && solid_hidden_[sld]) continue;
+            }
             glm::vec2 px;
             if (world_px(vert_pos(v), &px)) {
                 bool hid = v < vert_occluded_.size() && vert_occluded_[v];
