@@ -82,14 +82,15 @@ void SsaoPass::init(VkContext& ctx) {
 
     dsl_ssao_ = make_dsl(device_, {CIS, STO});
     dsl_blur_ = make_dsl(device_, {CIS, CIS, STO});
-    dsl_apply_ = make_dsl(device_, {CIS, STO, CIS});
+    dsl_apply_ = make_dsl(device_, {CIS, STO, CIS, CIS});
+    dsl_gi_ = make_dsl(device_, {CIS, CIS, STO});
 
     VkDescriptorPoolSize sizes[2] = {
-        {CIS, 16},
-        {STO, 8},
+        {CIS, 32},
+        {STO, 16},
     };
     VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pci.maxSets = 2 + VkContext::FRAMES_IN_FLIGHT;
+    pci.maxSets = 2 + 2 * VkContext::FRAMES_IN_FLIGHT;
     pci.poolSizeCount = 2;
     pci.pPoolSizes = sizes;
     VK_CHECK(vkCreateDescriptorPool(device_, &pci, nullptr, &pool_));
@@ -103,8 +104,10 @@ void SsaoPass::init(VkContext& ctx) {
     };
     alloc_set(dsl_ssao_, &set_ssao_);
     alloc_set(dsl_blur_, &set_blur_);
-    for (int i = 0; i < VkContext::FRAMES_IN_FLIGHT; ++i)
+    for (int i = 0; i < VkContext::FRAMES_IN_FLIGHT; ++i) {
         alloc_set(dsl_apply_, &set_apply_[i]);
+        alloc_set(dsl_gi_, &set_gi_[i]);
+    }
 
     VkPushConstantRange pcr{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(SsaoPC)};
     auto make_layout = [&](VkDescriptorSetLayout dsl) {
@@ -120,9 +123,11 @@ void SsaoPass::init(VkContext& ctx) {
     layout_ssao_ = make_layout(dsl_ssao_);
     layout_blur_ = make_layout(dsl_blur_);
     layout_apply_ = make_layout(dsl_apply_);
+    layout_gi_ = make_layout(dsl_gi_);
 
     pipe_ssao_ = make_pipeline("ssao.comp.spv", layout_ssao_);
     pipe_blur_ = make_pipeline("ssao_blur.comp.spv", layout_blur_);
+    pipe_gi_ = make_pipeline("ssgi.comp.spv", layout_gi_);
     pipe_apply_ = make_pipeline("ssao_apply.comp.spv", layout_apply_);
 }
 
@@ -152,6 +157,25 @@ void SsaoPass::create_targets(VkContext& ctx, VkExtent2D extent) {
     };
     make_ao(&ao_raw_, &ao_raw_alloc_, &ao_raw_view_);
     make_ao(&ao_blur_, &ao_blur_alloc_, &ao_blur_view_);
+    { // GI gather target: RGB radiance, same footprint
+        VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        ici.imageType = VK_IMAGE_TYPE_2D;
+        ici.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        ici.extent = {extent.width, extent.height, 1};
+        ici.mipLevels = 1;
+        ici.arrayLayers = 1;
+        ici.samples = VK_SAMPLE_COUNT_1_BIT;
+        ici.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        VmaAllocationCreateInfo aci{};
+        aci.usage = VMA_MEMORY_USAGE_AUTO;
+        VK_CHECK(vmaCreateImage(allocator_, &ici, &aci, &gi_, &gi_alloc_, nullptr));
+        VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        vci.image = gi_;
+        vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vci.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        vci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VK_CHECK(vkCreateImageView(device_, &vci, nullptr, &gi_view_));
+    }
 
     // Static descriptor wiring (depth + AO views are stable until resize).
     write_img(device_, set_ssao_, 0, ctx.depth_view(), CIS, sampler_,
@@ -172,6 +196,10 @@ void SsaoPass::destroy_targets() {
     if (ao_raw_) vmaDestroyImage(allocator_, ao_raw_, ao_raw_alloc_);
     if (ao_blur_view_) vkDestroyImageView(device_, ao_blur_view_, nullptr);
     if (ao_blur_) vmaDestroyImage(allocator_, ao_blur_, ao_blur_alloc_);
+    if (gi_view_) vkDestroyImageView(device_, gi_view_, nullptr);
+    if (gi_) vmaDestroyImage(allocator_, gi_, gi_alloc_);
+    gi_ = VK_NULL_HANDLE;
+    gi_view_ = VK_NULL_HANDLE;
     ao_raw_ = ao_blur_ = VK_NULL_HANDLE;
     ao_raw_view_ = ao_blur_view_ = VK_NULL_HANDLE;
 }
@@ -226,6 +254,42 @@ void SsaoPass::run(VkContext& ctx, const FrameContext& f, const glm::mat4& proj,
     vkCmdPushConstants(f.cmd, layout_blur_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
     vkCmdDispatch(f.cmd, gx, gy, 1);
 
+    // --- screen-space GI gather (reads the LIT hdr, still sampled layout) -------
+    uint32_t gfi = f.frame_index;
+    if (p.gi > 0.0f) {
+        transition_image(f.cmd, gi_, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                         VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        write_img(device_, set_gi_[gfi], 0, ctx.depth_view(), CIS, sampler_,
+                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        write_img(device_, set_gi_[gfi], 1, ctx.hdr_view(), CIS, sampler_,
+                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        write_img(device_, set_gi_[gfi], 2, gi_view_, STO, VK_NULL_HANDLE,
+                  VK_IMAGE_LAYOUT_GENERAL);
+        vkCmdBindPipeline(f.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe_gi_);
+        vkCmdBindDescriptorSets(f.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_gi_, 0, 1,
+                                &set_gi_[gfi], 0, nullptr);
+        vkCmdPushConstants(f.cmd, layout_gi_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+        vkCmdDispatch(f.cmd, gx, gy, 1);
+        transition_image(f.cmd, gi_, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL,
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    } else {
+        // Keep the descriptor valid: bind the (stale) gi image; strength 0
+        // means apply never reads it into the result.
+        transition_image(f.cmd, gi_, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    }
+
     // --- apply into HDR ---------------------------------------------------------
     transition_image(f.cmd, ao_blur_, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL,
                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -244,9 +308,12 @@ void SsaoPass::run(VkContext& ctx, const FrameContext& f, const glm::mat4& proj,
               VK_IMAGE_LAYOUT_GENERAL);
     write_img(device_, set_apply_[fi], 2, ctx.depth_view(), CIS, sampler_,
               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    write_img(device_, set_apply_[fi], 3, gi_view_, CIS, sampler_,
+              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
     SsaoPC apc = pc;
     apc.params.y = p.power; // apply stage reads y as the shaping power
+    apc.params2.y = p.gi;   // indirect-bounce strength
     vkCmdBindPipeline(f.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe_apply_);
     vkCmdBindDescriptorSets(f.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_apply_, 0, 1,
                             &set_apply_[fi], 0, nullptr);
@@ -283,6 +350,9 @@ void SsaoPass::shutdown(VkContext& ctx) {
     if (pool_) vkDestroyDescriptorPool(device_, pool_, nullptr);
     if (dsl_ssao_) vkDestroyDescriptorSetLayout(device_, dsl_ssao_, nullptr);
     if (dsl_blur_) vkDestroyDescriptorSetLayout(device_, dsl_blur_, nullptr);
+    if (dsl_gi_) vkDestroyDescriptorSetLayout(device_, dsl_gi_, nullptr);
+    if (layout_gi_) vkDestroyPipelineLayout(device_, layout_gi_, nullptr);
+    if (pipe_gi_) vkDestroyPipeline(device_, pipe_gi_, nullptr);
     if (dsl_apply_) vkDestroyDescriptorSetLayout(device_, dsl_apply_, nullptr);
     if (sampler_) vkDestroySampler(device_, sampler_, nullptr);
     device_ = VK_NULL_HANDLE;

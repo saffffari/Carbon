@@ -7,6 +7,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0) uniform sampler2D u_ao;
 layout(binding = 1, rgba16f) uniform image2D u_hdr;
 layout(binding = 2) uniform sampler2D u_depth;
+layout(binding = 3) uniform sampler2D u_gi;
 
 layout(push_constant) uniform PC {
     mat4 proj;
@@ -25,5 +26,9 @@ void main() {
 
     float ao = pow(texture(u_ao, uv).r, pc.params.y);
     vec4 c = imageLoad(u_hdr, pix);
-    imageStore(u_hdr, pix, vec4(c.rgb * ao, c.a));
+    // Indirect bounce: gathered radiance, grounded by AO so open surfaces
+    // receive more sky-adjacent bounce than buried ones (looks like GI, IS
+    // one bounce of it — corners still glow from nearby lit walls).
+    vec3 gi = texture(u_gi, uv).rgb * pc.params2.y * (0.35 + 0.65 * ao);
+    imageStore(u_hdr, pix, vec4(c.rgb * ao + gi, c.a));
 }

@@ -31,7 +31,6 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode,
     ctx_.init(window_);
     mesh_renderer_.init(ctx_);
     bg_.init(ctx_);
-    grid_pass_.init(ctx_);
     lines_.init(ctx_);
     grid_.init(ctx_);
     ssao_.init(ctx_);
@@ -800,7 +799,16 @@ void App::main_loop() {
                 env.params = glm::vec4(1.0f, env_gain_, glm::radians(env_rot_deg_), 0.0f);
             }
             env.params.w = scene_radius_; // triplanar imperfection tile scale
-            env.knobs = glm::vec4(env_sat_, env_ambient_, 0.0f, 0.0f);
+            // AMBIENT scales with the environment's own average brightness, so
+            // one knob position means the same LIFT in a dark studio or a
+            // blown-out sky (raw value would vanish in one, flood the other).
+            float amb = env_ambient_;
+            if (const HdriEntry* ae = hdri_.active_entry()) {
+                float dcl = glm::dot(ae->sh[0], glm::vec3(0.2126f, 0.7152f, 0.0722f)) *
+                            0.282095f;
+                amb *= glm::clamp(dcl * 3.0f, 0.15f, 8.0f);
+            }
+            env.knobs = glm::vec4(env_sat_, amb, 0.0f, 0.0f);
             for (int i = 0; i < kMaterialCount; ++i) {
                 env.mat_albedo[i] = glm::vec4(material_albedo_linear(i), 0.0f);
                 env.mat_mr[i] = glm::vec4(kMaterials[i].metallic, kMaterials[i].roughness,
@@ -859,7 +867,13 @@ void App::main_loop() {
             RtPush rp{};
             rp.inv_viewproj = glm::inverse(vp);
             rp.cam_pos = glm::vec4(camera_.position(), 4.0f); // 4 spp per frame
-            rp.light_dir = glm::vec4(glm::radians(env_rot_deg_), env_sat_, env_ambient_, 0.0f);
+            float amb_rt = env_ambient_;
+            {
+                float dcl = glm::dot(he ? he->sh[0] : glm::vec3(1.0f),
+                                     glm::vec3(0.2126f, 0.7152f, 0.0722f)) * 0.282095f;
+                amb_rt *= glm::clamp(dcl * 3.0f, 0.15f, 8.0f);
+            }
+            rp.light_dir = glm::vec4(glm::radians(env_rot_deg_), env_sat_, amb_rt, 0.0f);
             rp.params = glm::vec4((float)(frame_no_ % 100000), he ? env_gain_ : 0.0f,
                                   1.0f, scene_radius_); // env background ON in render mode
             glm::vec3 sc = emesh_.center();
@@ -939,6 +953,9 @@ void App::main_loop() {
             sp.power = 1.8f;
             sp.bias = 0.0012f * scene_radius_;
             sp.ortho = camera_.ortho();
+            // SHADED gets the indirect bounce; GHOSTED keeps pure AO (the
+            // x-ray read gets muddy with bounce light).
+            sp.gi = (display_ == DisplayMode::Shaded) ? 0.7f : 0.0f;
             ssao_.run(ctx_, frame, camera_.proj(aspect), sp);
         }
 
@@ -946,11 +963,18 @@ void App::main_loop() {
         ctx_.begin_hdr_rendering_load(frame);
         for (int v = 0; v < view_count_; ++v) {
         ctx_.set_region(frame, view_fb[v].x, view_fb[v].y, view_fb[v].z, view_fb[v].w, true);
-        if (show_grid_ && !pt_active) {
-            // Adaptive grid: minor/major power-of-ten ladder that follows the
-            // camera — zoom in and finer lines condense up, majors persist.
-            grid_pass_.draw(frame.cmd, view_vps[v], views_[v].position(), 0.0f,
-                            scene_radius_, 0.45f);
+        if (show_grid_ && !pt_active && grid_.ready()) {
+            LinePush gp{};
+            gp.mvp = view_vps[v];
+            gp.params = glm::vec4(-2e-5f, 0.0f, 0.0f, 0.0f); // sit BEHIND coplanar faces
+            gp.color = glm::vec4(ink_lin * 0.8f, 0.08f);      // very light
+            grid_.draw(frame.cmd, gp, true, 0, grid_axis_x_first_);
+            gp.color = glm::vec4(srgb_to_linear(RED.r), srgb_to_linear(RED.g),
+                                 srgb_to_linear(RED.b), 0.45f);
+            grid_.draw(frame.cmd, gp, true, grid_axis_x_first_, 2);
+            gp.color = glm::vec4(srgb_to_linear(GREEN.r), srgb_to_linear(GREEN.g),
+                                 srgb_to_linear(GREEN.b), 0.45f);
+            grid_.draw(frame.cmd, gp, true, grid_axis_y_first_, 2);
         }
         if (have_mesh) {
             LinePush lp{};
@@ -1069,7 +1093,6 @@ void App::cleanup() {
     ssao_.shutdown(ctx_);
     lines_.shutdown(ctx_);
     grid_.shutdown(ctx_);
-    grid_pass_.shutdown(ctx_);
     bg_.shutdown(ctx_);
     mesh_renderer_.shutdown(ctx_);
     ctx_.shutdown();

@@ -3,7 +3,6 @@
 #include "edit_mesh.hpp"
 #include "hdri.hpp"
 #include "bg_pass.hpp"
-#include "grid_pass.hpp"
 #include "line_renderer.hpp"
 #include "mesh.hpp"
 #include "accum_pass.hpp"
@@ -108,7 +107,6 @@ private:
     VkContext ctx_;
     MeshRenderer mesh_renderer_;
     BgPass bg_;
-    GridPass grid_pass_;
     LineRenderer lines_;
     LineRenderer grid_;
     uint32_t grid_axis_x_first_ = 0; // vertex offsets of the colored axis segments
@@ -241,7 +239,7 @@ private:
     float env_gain_ = 1.0f;
     bool env_ground_ = false;  // HDRI ground projection (dome + shadow floor)
     float env_sat_ = 1.0f;     // HDRI saturation grade (1 = as shot)
-    float env_ambient_ = 0.0f; // white dome fill; lifts shadows
+    float env_ambient_ = 0.05f; // white dome fill; lifts shadows (env-scaled)
 
     std::string current_path_; // full path of the open file
     bool dirty_ = false;           // edits since load/export (gates autosave + exit prompt)

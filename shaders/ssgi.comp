@@ -1,0 +1,98 @@
+#version 450
+// Screen-space GI: one bounce of indirect light gathered from the LIT frame.
+// For every pixel, hemisphere taps walk the depth buffer; where a tap lands on
+// visible geometry facing this surface, that pixel's outgoing radiance leaks
+// over — copper glows into pockets, white floors lift shadowed walls. Runs
+// after the fills, before AO apply (which adds this on top).
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_depth;
+layout(binding = 1) uniform sampler2D u_hdr;
+layout(binding = 2, rgba16f) uniform writeonly image2D u_gi;
+
+layout(push_constant) uniform PC {
+    mat4 proj;      // view -> clip
+    mat4 inv_proj;  // clip -> view
+    vec4 params;    // x = AO world radius (GI uses 6x), z = bias
+    vec4 params2;   // x = ortho flag
+} pc;
+
+const int KERNEL = 12;
+
+float ign(vec2 p) {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+vec3 view_pos(vec2 uv, float d) {
+    vec4 ndc = vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
+    vec4 v = pc.inv_proj * ndc;
+    return v.xyz / v.w;
+}
+
+void main() {
+    ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(u_gi);
+    if (pix.x >= size.x || pix.y >= size.y) return;
+
+    vec2 texel = 1.0 / vec2(size);
+    vec2 uv = (vec2(pix) + 0.5) * texel;
+    float d = texture(u_depth, uv).r;
+    if (d >= 1.0) {
+        imageStore(u_gi, pix, vec4(0.0));
+        return;
+    }
+    vec3 P = view_pos(uv, d);
+
+    // Normal from depth deltas (same silhouette-safe pick as the AO pass).
+    float dl = texture(u_depth, uv - vec2(texel.x, 0)).r;
+    float dr = texture(u_depth, uv + vec2(texel.x, 0)).r;
+    float du = texture(u_depth, uv - vec2(0, texel.y)).r;
+    float dd = texture(u_depth, uv + vec2(0, texel.y)).r;
+    vec3 Px = (abs(dr - d) < abs(dl - d)) ? view_pos(uv + vec2(texel.x, 0), dr) - P
+                                          : P - view_pos(uv - vec2(texel.x, 0), dl);
+    vec3 Py = (abs(dd - d) < abs(du - d)) ? view_pos(uv + vec2(0, texel.y), dd) - P
+                                          : P - view_pos(uv - vec2(0, texel.y), du);
+    vec3 N = normalize(cross(Px, Py));
+    if (N.z < 0.0) N = -N;
+
+    vec3 up = (abs(N.z) < 0.99) ? vec3(0, 0, 1) : vec3(1, 0, 0);
+    vec3 T = normalize(cross(up, N));
+    vec3 B = cross(N, T);
+
+    float radius = pc.params.x * 6.0; // reach well past the contact-AO range
+    float rot = ign(vec2(pix)) * 6.2831853;
+
+    vec3 gi = vec3(0.0);
+    for (int i = 0; i < KERNEL; ++i) {
+        float t = (float(i) + 0.5) / float(KERNEL);
+        float ang = rot + float(i) * 2.39996323;
+        float len = mix(0.08, 1.0, t * t) * radius;
+        float ct = sqrt(1.0 - t * 0.85);
+        vec3 dir = T * (cos(ang) * ct) + B * (sin(ang) * ct) + N * sqrt(1.0 - ct * ct + 1e-4);
+        vec3 S = P + dir * len;
+
+        vec4 clip = pc.proj * vec4(S, 1.0);
+        float w = (pc.params2.x > 0.5) ? 1.0 : clip.w;
+        vec2 suv = clip.xy / w;
+        suv = vec2(0.5 * suv.x + 0.5, 0.5 - 0.5 * suv.y);
+        if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
+
+        float sd = texture(u_depth, suv).r;
+        if (sd >= 1.0) continue;
+        vec3 SP = view_pos(suv, sd);
+        vec3 to = SP - P;
+        float dist = length(to);
+        if (dist < 1e-5 || dist > radius * 1.5) continue;
+        to /= dist;
+
+        // The tap surface must face us for its light to arrive here.
+        float nl = max(dot(N, to), 0.0);
+        if (nl <= 0.0) continue;
+        float fall = 1.0 - smoothstep(0.0, radius * 1.5, dist);
+        // Clamp: one specular ping must not become a light bulb.
+        vec3 c = min(texture(u_hdr, suv).rgb, vec3(4.0));
+        gi += c * (nl * fall);
+    }
+    gi *= 2.0 / float(KERNEL);
+    imageStore(u_gi, pix, vec4(gi, 1.0));
+}
