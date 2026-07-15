@@ -64,6 +64,10 @@ struct EditMesh {
     // diagonal (1e-6 is a good default). tri_face_seeds (optional, one id per
     // INPUT triangle — the STEP tessellator's exact B-rep face ids) replaces
     // crease-angle region growing.
+    // Merge another welded mesh in as NEW objects: fresh stable solid ids
+    // starting at this mesh's solid_count. Rebuilds topology.
+    void append(const EditMesh& other);
+
     static EditMesh from_mesh(const Mesh& soup, float rel_weld_eps = 1e-6f,
                               float crease_deg = 30.0f,
                               const std::vector<uint32_t>* tri_face_seeds = nullptr,

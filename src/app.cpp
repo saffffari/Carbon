@@ -7,6 +7,7 @@
 #include "screenshot.hpp"
 #include "step_loader.hpp"
 #include "rich_loader.hpp"
+#include "primitives.hpp"
 #include "theme.hpp"
 
 #include <thread>
@@ -303,6 +304,45 @@ void App::open_file_dialog() {
         }
         dialog_active_ = false;
     }).detach();
+}
+
+void App::add_primitive(int kind, float a, float b, float c) {
+    Mesh soup;
+    const char* names[5] = {"BOX", "CYLINDER", "SPHERE", "CONE", "PLANE"};
+    switch (kind) {
+        case 0: soup = make_box(a, b, c); break;
+        case 1: soup = make_cylinder(a, b); break;
+        case 2: soup = make_sphere(a); break;
+        case 3: soup = make_cone(a, b); break;
+        case 4: soup = make_plane(a, b); break;
+        default: return;
+    }
+    if (soup.empty()) return;
+    EditMesh prim = EditMesh::from_mesh(soup);
+    if (prim.empty()) return;
+
+    const bool first = emesh_.empty();
+    if (first) {
+        emesh_ = std::move(prim);
+        current_path_ = "untitled.stl";
+        file_name_ = "UNTITLED";
+        dirty_ = true; // fresh geometry lives only in RAM
+    } else {
+        backup_ = emesh_;
+        push_undo();
+        emesh_.append(prim);
+    }
+    scene_radius_ = std::max(emesh_.radius(), 1e-4f);
+    camera_.set_scene_scale(scene_radius_);
+    rebuild_grid();
+    rebuild_render_data();
+    // The newcomer arrives selected, gumball-ready.
+    edit_mode_ = EditMode::Object;
+    sel_kind_ = EditMode::Object;
+    sel_.assign(1, emesh_.solid_count - 1);
+    hover_ = -1;
+    if (first) refit();
+    hint_ = std::string("ADDED ") + names[kind];
 }
 
 void App::export_mesh(bool ply) {
@@ -654,6 +694,9 @@ void App::main_loop() {
             sb.env_ground = &env_ground_;
             sb.show_grid = &show_grid_;
             sb.show_hidden = &show_hidden_;
+            sb.units = &units_;
+            sb.unit_scale = unit_scale();
+            sb.unit_label = unit_label();
             sb.view_layout = view_layout_;
             sb.panel_obj_h = &panel_obj_h_;
             sb.panel_mat_h = &panel_mat_h_;
@@ -703,6 +746,10 @@ void App::main_loop() {
                 case SidebarAction::Paste: paste_clipboard(); break;
                 case SidebarAction::FrameAll: refit(); break;
                 case SidebarAction::ToggleOrtho: camera_.set_ortho(!camera_.ortho()); break;
+                case SidebarAction::CreatePrim:
+                    add_primitive(sb.create_prim, sb.prim_dims[0], sb.prim_dims[1],
+                                  sb.prim_dims[2]);
+                    break;
                 case SidebarAction::Layout1: set_view_layout(1); break;
                 case SidebarAction::Layout2: set_view_layout(2); break;
                 case SidebarAction::Layout4: set_view_layout(4); break;
@@ -1062,6 +1109,7 @@ void App::load_settings() {
         else if (k == "panel_mat_h") panel_mat_h_ = v;
         else if (k == "panel_env_h") panel_env_h_ = v;
         else if (k == "show_hidden") show_hidden_ = (v != 0.0f);
+        else if (k == "units") units_ = std::clamp((int)v, 0, 2);
     }
 }
 
@@ -1081,7 +1129,8 @@ void App::save_settings() {
       << "panel_obj_h " << panel_obj_h_ << "\n"
       << "panel_mat_h " << panel_mat_h_ << "\n"
       << "panel_env_h " << panel_env_h_ << "\n"
-      << "show_hidden " << (show_hidden_ ? 1 : 0) << "\n";
+      << "show_hidden " << (show_hidden_ ? 1 : 0) << "\n"
+      << "units " << units_ << "\n";
 }
 
 void App::cleanup() {

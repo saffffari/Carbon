@@ -2,6 +2,7 @@
 // duplicate, delete, snap harvesting. Exits non-zero on any failure.
 #include "edit_mesh.hpp"
 #include "snap.hpp"
+#include "primitives.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -213,6 +214,29 @@ int main() {
         SnapHit h = snap.query(em, px, vp, viewport, ro, rd, 12.0f, 0.0f, nullptr);
         CHECK(h.type == SnapType::End, "corner query snaps END");
         CHECK(glm::length(h.point - glm::vec3(2, 1, 0.5f)) < 1e-4f, "END snap point exact");
+    }
+
+    // --- primitives + append (MODEL > ADD) --------------------------------------
+    {
+        EditMesh scene = EditMesh::from_mesh(make_box(100, 80, 40));
+        CHECK(scene.solid_count == 1, "box is one solid");
+        CHECK(scene.faces.size() == 6, "box has 6 faces");
+        CHECK(std::abs(scene.bmax.z - 40.0f) < 1e-3f, "box base sits on z=0");
+
+        EditMesh cyl = EditMesh::from_mesh(make_cylinder(60, 100));
+        CHECK(cyl.solid_count == 1, "cylinder welds to one solid");
+        scene.append(cyl);
+        CHECK(scene.solid_count == 2, "append adds a NEW object");
+        std::vector<uint32_t> tc(scene.solid_count, 0);
+        for (uint32_t s : scene.tri_solid) ++tc[s];
+        CHECK(tc[0] > 0 && tc[1] > 0, "both objects keep their triangles");
+
+        EditMesh sph = EditMesh::from_mesh(make_sphere(80));
+        CHECK(sph.solid_count == 1, "sphere welds to one solid");
+        CHECK(std::abs(sph.bmin.z) < 1e-3f && std::abs(sph.bmax.z - 80.0f) < 1e-3f,
+              "sphere rests on the floor");
+        EditMesh cone = EditMesh::from_mesh(make_cone(60, 100));
+        CHECK(cone.solid_count == 1, "cone welds to one solid");
     }
 
     std::printf("edit_test: %d checks, %d failures\n", checks, fails);

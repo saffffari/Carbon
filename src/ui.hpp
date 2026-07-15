@@ -34,7 +34,8 @@ enum class SidebarAction {
     // menu / help-palette actions
     Open, ExportStl, ExportPly, Screenshot, Quit,
     SelectAll, InvertSel, CopyClip, Paste, FrameAll, ToggleOrtho,
-    Layout1, Layout2, Layout4, OpenRecovery, QuitDiscard, ExportStlQuit
+    Layout1, Layout2, Layout4, OpenRecovery, QuitDiscard, ExportStlQuit,
+    CreatePrim
 };
 
 // One object-tree row.
@@ -73,6 +74,11 @@ struct SidebarState {
     float* panel_mat_h = nullptr;
     float* panel_env_h = nullptr;
     bool* show_hidden = nullptr; // hidden-line overlay toggle
+    int* units = nullptr;        // 0 mm, 1 in, 2 m
+    float unit_scale = 1.0f;     // scene units per typed unit
+    const char* unit_label = "MM";
+    int create_prim = -1;        // out: primitive kind on CREATE (0 box .. 4 plane)
+    float prim_dims[3] = {0, 0, 0}; // out: dimensions, SCENE units
     bool has_recovery = false;   // FILE > OPEN RECOVERY enabled
     bool exit_prompt = false;    // draw the unsaved-edits modal this frame
 
@@ -113,6 +119,8 @@ public:
               const char* fmt = "%.0f", bool wrap = false, float reset_to = 1e9f);
     float sidebar_width() const { return sidebar_w_; } // 0 while collapsed
     float menu_height() const { return menu_h_; }
+    int prim_pending_ = -1; // MODEL > ADD picked this frame
+    int prim_kind_ = 0;
 
     // The space-invader orientation cube (top-right). az/el describe the live
     // camera pose; returns a clicked ViewPreset 0..5, -2 for iso reset (RMB),

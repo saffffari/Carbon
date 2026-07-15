@@ -197,6 +197,10 @@ private:
     int active_view_ = 0;
     int view_layout_ = 1;       // 1 | 2 | 4 (persisted)
     bool show_hidden_ = true;   // hidden-line overlay, any display mode (persisted)
+    int units_ = 0;             // 0 mm, 1 in, 2 m (persisted)
+    float unit_scale() const { return units_ == 1 ? 25.4f : (units_ == 2 ? 1000.0f : 1.0f); }
+    const char* unit_label() const { return units_ == 1 ? "IN" : (units_ == 2 ? "M" : "MM"); }
+    void add_primitive(int kind, float a, float b, float c);
     float panel_obj_h_ = 0.0f;  // sidebar panel heights; 0 = auto (persisted)
     float panel_mat_h_ = 0.0f;
     float panel_env_h_ = 0.0f;

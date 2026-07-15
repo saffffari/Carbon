@@ -133,7 +133,7 @@ target_link_libraries(6photon PRIVATE
   imgui)
 
 # Headless self-test of the EditMesh / snap core (ctest or run directly).
-add_executable(edit_test tools/edit_test.cpp src/edit_mesh.cpp src/snap.cpp)
+add_executable(edit_test tools/edit_test.cpp src/edit_mesh.cpp src/snap.cpp src/primitives.cpp)
 target_include_directories(edit_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(edit_test PRIVATE
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)

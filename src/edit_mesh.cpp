@@ -631,6 +631,19 @@ void EditMesh::transform_verts(const std::vector<uint32_t>& verts, const glm::ma
         if (v < pos.size()) pos[v] = glm::vec3(M * glm::vec4(pos[v], 1.0f));
 }
 
+void EditMesh::append(const EditMesh& other) {
+    const uint32_t vbase = (uint32_t)pos.size();
+    const uint32_t sbase = solid_count;
+    pos.insert(pos.end(), other.pos.begin(), other.pos.end());
+    for (const glm::uvec3& t : other.tris)
+        tris.push_back({t.x + vbase, t.y + vbase, t.z + vbase});
+    tri_material.insert(tri_material.end(), other.tri_material.begin(),
+                        other.tri_material.end());
+    for (uint32_t s : other.tri_solid) tri_solid.push_back(sbase + s);
+    solid_count = sbase + other.solid_count;
+    rebuild_topology();
+}
+
 void EditMesh::recompute_bounds() {
     if (pos.empty()) {
         bmin = bmax = glm::vec3(0.0f);

@@ -404,6 +404,9 @@ void App::commit_edit(const glm::mat4& M, bool keep_selection) {
 void App::apply_numeric() {
     if (cmd_ == Cmd::None || numbuf_.empty()) return;
     float v = (float)std::atof(numbuf_.c_str());
+    // Typed LENGTHS arrive in the user's unit; angles and factors are unitless.
+    if (cmd_ == Cmd::Move || cmd_ == Cmd::Copy || cmd_ == Cmd::PushPull)
+        v *= unit_scale();
     switch (cmd_) {
         case Cmd::Move:
         case Cmd::Copy: {
@@ -827,8 +830,9 @@ void App::update_editor(int fb_w, int fb_h) {
                     cmd_dir_ = d;
                     cmd_value_ = glm::length(d);
                     preview_ = glm::translate(glm::mat4(1.0f), d);
-                    std::snprintf(buf, sizeof(buf), "%s %.3f  (TYPE DIST + ENTER)",
-                                  cmd_ == Cmd::Move ? "MOVE" : "COPY", cmd_value_);
+                    std::snprintf(buf, sizeof(buf), "%s %.3f %s  (TYPE DIST + ENTER)",
+                                  cmd_ == Cmd::Move ? "MOVE" : "COPY",
+                                  cmd_value_ / unit_scale(), unit_label());
                     hint_ = buf;
                 }
                 break;
@@ -847,7 +851,8 @@ void App::update_editor(int fb_w, int fb_h) {
                     if (shift) s = std::round(s * 10.0f) / 10.0f; // coarse detent
                     cmd_value_ = s;
                     preview_ = glm::translate(glm::mat4(1.0f), cmd_dir_ * s);
-                    std::snprintf(buf, sizeof(buf), "PUSHPULL %+.3f  (TYPE DIST + ENTER)", s);
+                    std::snprintf(buf, sizeof(buf), "PUSHPULL %+.3f %s  (TYPE DIST + ENTER)",
+                                  s / unit_scale(), unit_label());
                     hint_ = buf;
                 }
                 break;
@@ -1152,6 +1157,8 @@ void App::draw_editor_overlay() {
         const char* cap = (gum_.kind == 1) ? "MOVE" : (gum_.kind == 2) ? "DEG" : "FACTOR";
         char buf[32];
         if (gum_.kind == 3) std::snprintf(buf, sizeof(buf), "%.2f", gum_value_);
+        else if (gum_.kind == 1)
+            std::snprintf(buf, sizeof(buf), "%+.2f", gum_value_ / unit_scale());
         else std::snprintf(buf, sizeof(buf), "%+.2f", gum_value_);
         dl->AddText(ImVec2((float)mx + 20, (float)my + 12), u32(MUTE), cap);
         dl->AddText(ui_.mono_big(), 42.0f, ImVec2((float)mx + 18, (float)my + 26), u32(ORANGE), buf);
@@ -1236,12 +1243,12 @@ void App::draw_editor_overlay() {
                     std::snprintf(buf, sizeof(buf), "%.3f", cmd_value_);
                     break;
                 case Cmd::PushPull:
-                    cap = "PUSHPULL";
-                    std::snprintf(buf, sizeof(buf), "%+.2f", cmd_value_);
+                    cap = unit_label(); // dimension readouts speak the unit
+                    std::snprintf(buf, sizeof(buf), "%+.2f", cmd_value_ / unit_scale());
                     break;
                 default:
-                    cap = (cmd_ == Cmd::Copy) ? "COPY" : "MOVE";
-                    std::snprintf(buf, sizeof(buf), "%.2f", cmd_value_);
+                    cap = unit_label();
+                    std::snprintf(buf, sizeof(buf), "%.2f", cmd_value_ / unit_scale());
                     break;
             }
             ImVec2 rp(p.x + 18, p.y + 12);

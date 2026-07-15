@@ -575,6 +575,7 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
         };
         chunk(display_mode_name(*s.display), INK);
         chunk(*s.snap_on ? "SNAP ON" : "SNAP OFF", *s.snap_on ? GREEN : MUTE);
+        if (s.units) chunk(s.unit_label, MUTE);
         if (s.ortho) chunk("ORTHO", MUTE);
         char buf[32];
         if (s.tri_count >= 1000000)
@@ -877,6 +878,12 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
                     ImGui::MenuItem(dm[i], i == 0 ? "CTRL+TAB" : nullptr, (int)*s.display == i))
                     *s.display = (DisplayMode)i;
             ImGui::Separator();
+            if (s.units) {
+                const char* un[3] = {"MILLIMETERS", "INCHES", "METERS"};
+                for (int i = 0; i < 3; ++i)
+                    if (ImGui::MenuItem(un[i], nullptr, *s.units == i)) *s.units = i;
+                ImGui::Separator();
+            }
             if (ImGui::MenuItem("SINGLE VIEW", "ALT+1", s.view_layout == 1))
                 s.action = SidebarAction::Layout1;
             if (ImGui::MenuItem("SPLIT 2 VIEWS", "ALT+2", s.view_layout == 2))
@@ -899,6 +906,11 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
                               {"PUSH/PULL", "P", SidebarAction::PushPull}};
             for (const MI& m : mi)
                 if (ImGui::MenuItem(m.l, m.k)) s.action = m.a;
+            ImGui::Separator();
+            const char* prim[5] = {"ADD BOX...", "ADD CYLINDER...", "ADD SPHERE...",
+                                   "ADD CONE...", "ADD PLANE..."};
+            for (int i = 0; i < 5; ++i)
+                if (ImGui::MenuItem(prim[i])) prim_pending_ = i;
             ImGui::Separator();
             const char* em[4] = {"OBJECT MODE", "POINT MODE", "EDGE MODE", "FACE MODE"};
             for (int i = 0; i < 4; ++i)
@@ -958,6 +970,56 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
         if (ImGui::Button("CANCEL", ImVec2(100, 0))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
+
+    // MODEL > ADD dialog: dimensions typed in the CURRENT unit, converted to
+    // scene units on CREATE. Defaults remembered per primitive (scene units).
+    if (prim_pending_ >= 0) {
+        prim_kind_ = prim_pending_;
+        prim_pending_ = -1;
+        ImGui::OpenPopup("##addprim");
+    }
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f,
+                                   ImGui::GetIO().DisplaySize.y * 0.35f),
+                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal("##addprim", nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize |
+                                   ImGuiWindowFlags_NoTitleBar)) {
+        static float dims[5][3] = {{100, 100, 100},   // box x y z
+                                   {60, 100, 0},      // cyl dia h
+                                   {80, 0, 0},        // sphere dia
+                                   {60, 100, 0},      // cone dia h
+                                   {200, 200, 0}};    // plane x y
+        struct PD { const char* title; int n; const char* f[3]; };
+        const PD pd[5] = {{"BOX", 3, {"X", "Y", "Z"}},
+                          {"CYLINDER", 2, {"DIAMETER", "HEIGHT", ""}},
+                          {"SPHERE", 1, {"DIAMETER", "", ""}},
+                          {"CONE", 2, {"DIAMETER", "HEIGHT", ""}},
+                          {"PLANE", 2, {"X", "Y", ""}}};
+        int k = prim_kind_;
+        ImGui::TextUnformatted(pd[k].title);
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, lin(BG_WELL));
+        for (int i = 0; i < pd[k].n; ++i) {
+            float shown = dims[k][i] / s.unit_scale;
+            char lbl[48];
+            std::snprintf(lbl, sizeof(lbl), "%s (%s)##pd%d", pd[k].f[i], s.unit_label, i);
+            ImGui::SetNextItemWidth(180.0f);
+            if (ImGui::InputFloat(lbl, &shown, 0.0f, 0.0f, "%.3f"))
+                dims[k][i] = std::max(shown, 0.0001f) * s.unit_scale;
+        }
+        ImGui::PopStyleColor();
+        ImGui::Dummy(ImVec2(0, 6));
+        if (ImGui::Button("CREATE", ImVec2(120, 0))) {
+            s.action = SidebarAction::CreatePrim;
+            s.create_prim = k;
+            s.prim_dims[0] = dims[k][0];
+            s.prim_dims[1] = dims[k][1];
+            s.prim_dims[2] = dims[k][2];
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("CANCEL", ImVec2(100, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
     return bar_h;
 }
 
@@ -1011,6 +1073,8 @@ void Ui::help_palette(SidebarState& s) {
         {"FORMATS: STEP IGES STL OBJ PLY FBX 3DM", "OPEN / DRAG-DROP", SidebarAction::None, -1},
         {"SOLIDWORKS: EXPORT STEP FROM SW (PROPRIETARY FORMAT)", "", SidebarAction::None, -1},
         {"3DM: BREPS NEED SAVED RENDER MESHES", "RE-SAVE FROM RHINO", SidebarAction::None, -1},
+        {"ADD PRIMITIVES: BOX CYLINDER SPHERE CONE PLANE", "MODEL MENU", SidebarAction::None, -1},
+        {"UNITS: MM / INCHES / METERS", "VIEW MENU", SidebarAction::None, -1},
     };
 
     static char query[64] = {0};
