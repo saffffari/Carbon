@@ -561,13 +561,16 @@ void VkContext::end_swapchain_rendering(const FrameContext& f) {
     vkCmdEndRendering(f.cmd);
 }
 
-void VkContext::end_frame(const FrameContext& frame) {
+void VkContext::end_frame(const FrameContext& frame, VkImageLayout swapchain_layout) {
     auto& fr = frames_[frame_index_];
 
+    const bool captured = swapchain_layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     transition_image(fr.cmd, frame.swapchain_image, VK_IMAGE_ASPECT_COLOR_BIT,
-                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                     VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                     swapchain_layout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                     captured ? VK_PIPELINE_STAGE_2_COPY_BIT
+                              : VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                     captured ? VK_ACCESS_2_TRANSFER_READ_BIT
+                              : VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                      VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
 
     VK_CHECK(vkEndCommandBuffer(fr.cmd));
@@ -578,7 +581,10 @@ void VkContext::end_frame(const FrameContext& frame) {
 
     VkSemaphoreSubmitInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
     signal.semaphore = render_finished_[frame.image_index];
-    signal.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    // Presentation must not begin until every command touching the acquired
+    // image has finished. Screenshot frames append a transfer copy after the
+    // color pass, and every frame ends with its PRESENT layout transition.
+    signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 
     VkCommandBufferSubmitInfo cmdi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
     cmdi.commandBuffer = fr.cmd;

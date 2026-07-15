@@ -5,16 +5,17 @@
 
 namespace photon {
 
-// Saves the most-recently-presented swapchain image to a timestamped PNG.
+// Saves the fully composed current swapchain image to a timestamped PNG.
 //
-// Call save_swapchain_png() AFTER VkContext::end_frame() returns, i.e. outside
-// any active rendering pass. It copies the (already-presented) swapchain image
-// into a host-visible VMA buffer via ctx.immediate_submit(), swizzles the
-// hardware B8G8R8A8 layout to RGBA, and writes a PNG with stb_image_write.
+// Call save_swapchain_png() after end_swapchain_rendering(), instead of calling
+// VkContext::end_frame(). It records the copy into the frame command buffer
+// before presentation, submits/presents the frame itself, then blocks until the
+// staging data is ready. Capturing before presentation avoids racing the window
+// system for ownership of an already-presented swapchain image.
 //
 // The swapchain must be created with VK_IMAGE_USAGE_TRANSFER_SRC_BIT (added in
-// VkContext::create_swapchain). The capture is blocking (immediate_submit waits
-// on its own fence) and is fine for an interactive "press P" workflow.
+// VkContext::create_swapchain). The capture is blocking and is fine for an
+// interactive "press P" workflow.
 //
 // Returns true and fills out_path on success.
 bool save_swapchain_png(VkContext& ctx, const FrameContext& frame,

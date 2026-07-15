@@ -1166,16 +1166,18 @@ void App::main_loop() {
         ui_.end_frame(frame.cmd);
         ctx_.end_swapchain_rendering(frame);
 
-        ctx_.end_frame(frame);
-        ++frame_no_;
-
-        if (screenshot_pending_ || (autoshot_ && frame_no_ == 24)) {
+        const bool capture_frame = screenshot_pending_ ||
+                                   (autoshot_ && frame_no_ + 1 == 24);
+        if (capture_frame) {
             screenshot_pending_ = false;
             std::string out;
             if (save_swapchain_png(ctx_, frame, &out))
                 std::printf("[6photon] screenshot: %s\n", out.c_str());
             if (autoshot_) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+        } else {
+            ctx_.end_frame(frame);
         }
+        ++frame_no_;
     }
 }
 

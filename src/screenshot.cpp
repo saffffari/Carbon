@@ -61,38 +61,54 @@ bool save_swapchain_png(VkContext& ctx, const FrameContext& frame, std::string* 
     VmaAllocationInfo info{};
     if (vmaCreateBuffer(ctx.allocator(), &bci, &aci, &staging, &staging_alloc, &info) != VK_SUCCESS) {
         std::fprintf(stderr, "[photon] screenshot: staging buffer alloc failed\n");
+        ctx.end_frame(frame);
         return false;
     }
 
     VkImage src = frame.swapchain_image;
 
-    // end_frame() left the image in PRESENT_SRC_KHR. Same-queue submit ordering
-    // guarantees the present submit's work completed before this copy runs, so
-    // we don't need to wait on render_finished here.
-    ctx.immediate_submit([&](VkCommandBuffer cmd) {
-        transition_image(cmd, src, VK_IMAGE_ASPECT_COLOR_BIT,
-                         VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                         VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, 0,
-                         VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    // Copy while the application still owns the acquired image. Reading an
+    // image after vkQueuePresentKHR hands it to the presentation engine is a
+    // race: cold-start captures could pick up a partially composed older frame.
+    transition_image(frame.cmd, src, VK_IMAGE_ASPECT_COLOR_BIT,
+                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                     VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                     VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
 
-        VkBufferImageCopy region{};
-        region.bufferOffset = 0;
-        region.bufferRowLength = 0;   // tightly packed
-        region.bufferImageHeight = 0;
-        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        region.imageOffset = {0, 0, 0};
-        region.imageExtent = {w, h, 1};
-        vkCmdCopyImageToBuffer(cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging, 1, &region);
+    VkBufferImageCopy region{};
+    region.bufferOffset = 0;
+    region.bufferRowLength = 0;   // tightly packed
+    region.bufferImageHeight = 0;
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageOffset = {0, 0, 0};
+    region.imageExtent = {w, h, 1};
+    vkCmdCopyImageToBuffer(frame.cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           staging, 1, &region);
 
-        // Restore PRESENT_SRC so the image is valid for any later acquire/use.
-        transition_image(cmd, src, VK_IMAGE_ASPECT_COLOR_BIT,
-                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-                         VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
-                         VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
-    });
+    VkBufferMemoryBarrier2 host_barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
+    host_barrier.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    host_barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    host_barrier.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+    host_barrier.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+    host_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    host_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    host_barrier.buffer = staging;
+    host_barrier.offset = 0;
+    host_barrier.size = byte_size;
+    VkDependencyInfo host_dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    host_dep.bufferMemoryBarrierCount = 1;
+    host_dep.pBufferMemoryBarriers = &host_barrier;
+    vkCmdPipelineBarrier2(frame.cmd, &host_dep);
+
+    // end_frame records TRANSFER_SRC -> PRESENT, submits, and presents. The
+    // blocking wait below is acceptable for an explicit screenshot operation.
+    ctx.end_frame(frame, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    VK_CHECK(vkDeviceWaitIdle(ctx.device()));
 
     // Make host reads see the device writes (no-op on coherent memory).
-    vmaInvalidateAllocation(ctx.allocator(), staging_alloc, 0, byte_size);
+    VK_CHECK(vmaInvalidateAllocation(ctx.allocator(), staging_alloc, 0, byte_size));
 
     // Swizzle B8G8R8A8 -> R8G8B8A8 and force opaque alpha for the PNG.
     const auto* bgra = static_cast<const uint8_t*>(info.pMappedData);

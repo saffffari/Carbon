@@ -38,7 +38,11 @@ public:
 
     // Acquire + begin recording. Returns false if the swapchain was out of date.
     bool begin_frame(FrameContext& out);
-    void end_frame(const FrameContext& frame);
+    // Submit and present the frame. Screenshot capture may leave the swapchain
+    // image in TRANSFER_SRC_OPTIMAL after recording its copy; normal rendering
+    // leaves it in COLOR_ATTACHMENT_OPTIMAL.
+    void end_frame(const FrameContext& frame,
+                   VkImageLayout swapchain_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
     // HDR target (RGBA16F): the 3D scene renders here, then gets tonemapped.
     void begin_hdr_rendering(const FrameContext& f, const float clear[4]);
