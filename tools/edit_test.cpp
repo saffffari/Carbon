@@ -6,8 +6,11 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
+#include <vector>
 
 using namespace photon;
 
@@ -58,6 +61,71 @@ int main() {
         CHECK(em.feature_verts().size() == 8, "cube has 8 feature verts");
     }
 
+    // A localized edit can drop authored face ids only in its affected
+    // neighborhood. Those kNone seeds must region-grow again and expose a new
+    // crease instead of smoothing across the old logical-face boundary.
+    {
+        EditMesh bent;
+        bent.pos = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}};
+        bent.tris = {{0, 1, 2}, {0, 2, 3}};
+        bent.tri_material = {0, 0};
+        bent.tri_solid = {0, 0};
+        std::vector<uint32_t> authored = {7, 7};
+        bent.rebuild_topology(30.0f, &authored);
+        CHECK(bent.faces.size() == 1, "authored coplanar triangles begin as one face");
+
+        bent.pos[1].z = 1.0f;
+        std::vector<uint32_t> local = {EditMesh::kNone, EditMesh::kNone};
+        bent.rebuild_topology(30.0f, &local);
+        bool diagonal_feature = false;
+        for (const EditMesh::Edge& edge : bent.edges)
+            if (edge.v0 == 0 && edge.v1 == 2) diagonal_feature = edge.feature;
+        CHECK(bent.faces.size() == 2, "localized face seeds reclassify a bent surface");
+        CHECK(diagonal_feature, "localized reclassification exposes the new crease edge");
+    }
+
+    // Unseeded mesh imports keep source-vertex encounter order. Greedy epsilon
+    // clustering is non-transitive: A is near B and B is near C, while A and C
+    // are distinct. Encountering triangle corners first would let B absorb both
+    // and erase C even though the legacy source ordering preserves it.
+    {
+        Mesh chain;
+        for (glm::vec3 p : {glm::vec3(0, 0, 0), glm::vec3(0.09f, 0, 0),
+                            glm::vec3(0.18f, 0, 0), glm::vec3(0, 1, 0),
+                            glm::vec3(0, 0, 1)})
+            chain.verts.push_back({p, {0, 0, 1}, {200, 200, 205, 255}});
+        chain.indices = {1, 3, 4, 0, 3, 4, 2, 3, 4}; // encounter B before A and C
+        chain.bmin = {0, 0, 0};
+        chain.bmax = {0.18f, 1, 1};
+        EditMesh welded_chain = EditMesh::from_mesh(chain, 0.1f);
+        bool kept_c = false;
+        for (const glm::vec3& p : welded_chain.pos)
+            kept_c |= std::fabs(p.x - 0.18f) < 1e-6f;
+        CHECK(welded_chain.pos.size() == 4,
+              "non-manifold edge remains one component without vertex splitting");
+        CHECK(welded_chain.solid_count == 1,
+              "all triangles incident to one non-manifold edge share an object");
+        CHECK(kept_c, "non-transitive epsilon chain keeps the authored endpoint");
+    }
+
+    // Object discovery follows every triangle incident to a non-manifold edge,
+    // not only the first pair retained by Edge for shading adjacency.
+    {
+        Mesh fan;
+        for (glm::vec3 p : {glm::vec3(0, 0, 0), glm::vec3(1, 0, 0),
+                            glm::vec3(0, 1, 0), glm::vec3(0, -1, 0),
+                            glm::vec3(0, 0, 1)})
+            fan.verts.push_back({p, {0, 0, 1}, {200, 200, 205, 255}});
+        fan.indices = {0, 1, 2, 1, 0, 3, 0, 1, 4};
+        fan.bmin = {0, -1, 0};
+        fan.bmax = {1, 1, 1};
+        EditMesh nonmanifold = EditMesh::from_mesh(fan);
+        CHECK(nonmanifold.tris.size() == 3, "non-manifold fan keeps all triangles");
+        CHECK(nonmanifold.solid_count == 1, "non-manifold fan is one editable object");
+        CHECK(nonmanifold.pos.size() == 5,
+              "non-manifold fan keeps shared edge vertex ownership intact");
+    }
+
     // --- render mesh derivation -------------------------------------------------
     {
         std::vector<uint32_t> tri_src, vert_src;
@@ -80,6 +148,9 @@ int main() {
         CHECK(moving.size() == 4, "pushpull moves the 4 face verts");
         CHECK(pp.pos.size() == 12, "boundary verts duplicated (8 + 4)");
         CHECK(pp.tris.size() == 20, "12 + 8 wall tris");
+        bool walls_owned = pp.tri_solid.size() == pp.tris.size();
+        for (uint32_t s : pp.tri_solid) walls_owned &= (s == 0);
+        CHECK(walls_owned, "pushpull walls retain the pulled object's ownership");
 
         pp.transform_verts(moving, glm::translate(glm::mat4(1.0f), glm::vec3(0, 0, 1)));
         pp.rebuild_topology();
@@ -133,6 +204,191 @@ int main() {
         int alive = 0;
         for (uint32_t n : tc) alive += (n > 0);
         CHECK(alive == 4, "all four objects have geometry");
+    }
+
+    // --- touching seeded solids never share editable vertices -------------------------
+    {
+        // STEP assemblies commonly contain parts that touch at mating faces. The
+        // positional welder must not turn those coincident points into shared edit
+        // vertices: moving one object must leave every coordinate of its neighbor
+        // unchanged.
+        Mesh left = make_box({0, 0, 0}, {1, 1, 1});
+        Mesh right = make_box({1, 0, 0}, {2, 1, 1});
+        Mesh assembly = left;
+        const uint32_t base = (uint32_t)assembly.verts.size();
+        assembly.verts.insert(assembly.verts.end(), right.verts.begin(), right.verts.end());
+        for (uint32_t i : right.indices) assembly.indices.push_back(base + i);
+        assembly.bmin = {0, 0, 0};
+        assembly.bmax = {2, 1, 1};
+
+        std::vector<uint32_t> solid_seeds(left.indices.size() / 3, 0);
+        solid_seeds.resize(assembly.indices.size() / 3, 1);
+        // Deliberately reuse face ids 0..5 for each body. Some import paths
+        // provide only per-body face numbering; object ownership must still
+        // keep those logical faces distinct.
+        std::vector<uint32_t> face_seeds(assembly.indices.size() / 3);
+        for (uint32_t t = 0; t < (uint32_t)face_seeds.size(); ++t)
+            face_seeds[t] = (t % 12) / 2;
+        EditMesh touching = EditMesh::from_mesh(assembly, 1e-6f, 30.0f, &face_seeds,
+                                                &solid_seeds);
+        CHECK(touching.solid_count == 2, "touching STEP bodies remain separate objects");
+        CHECK(touching.faces.size() == 12,
+              "reused B-rep face ids stay local to their owning objects");
+        bool faces_have_one_owner = true;
+        for (const auto& f : touching.faces)
+            for (uint32_t t : f.tris)
+                faces_have_one_owner &= touching.tri_solid[t] == f.solid;
+        CHECK(faces_have_one_owner, "every logical face has exactly one object owner");
+
+        const auto left_verts = touching.solid_verts(0);
+        const auto right_verts = touching.solid_verts(1);
+        std::vector<uint32_t> shared;
+        std::set_intersection(left_verts.begin(), left_verts.end(), right_verts.begin(),
+                              right_verts.end(), std::back_inserter(shared));
+        CHECK(shared.empty(), "touching objects have disjoint editable vertex ids");
+        CHECK(touching.pos.size() == 16, "touching cubes retain eight object-local verts each");
+
+        // The live GPU preview is driven by render-vertex -> EditMesh-vertex
+        // mapping. No corner of the unselected object may inherit a moving id.
+        std::vector<uint32_t> render_tri_src, render_vert_src;
+        Mesh render = touching.to_render_mesh(&render_tri_src, &render_vert_src);
+        std::vector<uint8_t> selected_vertex(touching.pos.size(), 0);
+        for (uint32_t v : left_verts) selected_vertex[v] = 1;
+        bool neighbor_preview_static = true;
+        for (uint32_t rt = 0; rt < render_tri_src.size(); ++rt) {
+            const uint32_t source_tri = render_tri_src[rt];
+            if (touching.tri_solid[source_tri] != 1) continue;
+            for (int corner = 0; corner < 3; ++corner) {
+                const uint32_t render_v = render.indices[rt * 3 + corner];
+                neighbor_preview_static &= !selected_vertex[render_vert_src[render_v]];
+            }
+        }
+        CHECK(neighbor_preview_static,
+              "moving preview never flags render corners on another object");
+
+        // Feature lines are emitted as endpoint pairs and transformed per
+        // endpoint by the line shader. A cross-object welded vertex used to
+        // produce one moving and one static endpoint, stretching a short line
+        // across a shaded face during live transforms. Every complete object
+        // edge must now move as a pair (or remain wholly static).
+        const std::vector<glm::vec4> feature_lines =
+            touching.feature_edge_lines(&selected_vertex);
+        CHECK(feature_lines.size() == 48,
+              "touching cubes emit two independent sets of 12 feature edges");
+        bool feature_flags_paired = (feature_lines.size() % 2) == 0;
+        int moving_edges = 0;
+        int static_edges = 0;
+        for (size_t i = 0; i + 1 < feature_lines.size(); i += 2) {
+            feature_flags_paired &= feature_lines[i].w == feature_lines[i + 1].w;
+            moving_edges += feature_lines[i].w > 0.5f;
+            static_edges += feature_lines[i].w <= 0.5f;
+        }
+        CHECK(feature_flags_paired,
+              "feature-edge endpoints are never split between moving and static");
+        CHECK(moving_edges == 12 && static_edges == 12,
+              "selected and neighboring solids emit complete moving/static edge sets");
+
+        const std::vector<glm::vec3> before = touching.pos;
+        touching.transform_verts(
+            left_verts, glm::translate(glm::mat4(1.0f), glm::vec3(0, 0, 5)));
+
+        bool neighbor_unchanged = true;
+        for (uint32_t t = 0; t < touching.tris.size(); ++t) {
+            if (touching.tri_solid[t] != 1) continue;
+            const glm::uvec3 tri = touching.tris[t];
+            for (uint32_t v : {tri.x, tri.y, tri.z})
+                neighbor_unchanged &= glm::length(touching.pos[v] - before[v]) < 1e-7f;
+        }
+        CHECK(neighbor_unchanged, "moving one touching object leaves its neighbor unchanged");
+        touching.rebuild_topology();
+        CHECK(touching.solid_count == 2, "object ids survive movement and topology rebuild");
+    }
+
+    // --- near-coincident seeded solids preserve authored coordinates -----------------
+    {
+        // This gap is intentionally smaller than the requested weld tolerance.
+        // A global weld followed by an ownership split would give the right
+        // cube independent ids but silently copy x=1 from the left cube.
+        constexpr float gap = 0.0005f;
+        Mesh left = make_box({0, 0, 0}, {1, 1, 1});
+        Mesh right = make_box({1 + gap, 0, 0}, {2 + gap, 1, 1});
+        Mesh assembly = left;
+        const uint32_t base = (uint32_t)assembly.verts.size();
+        assembly.verts.insert(assembly.verts.end(), right.verts.begin(), right.verts.end());
+        for (uint32_t i : right.indices) assembly.indices.push_back(base + i);
+        assembly.bmin = {0, 0, 0};
+        assembly.bmax = {2 + gap, 1, 1};
+        std::vector<uint32_t> solid_seeds(left.indices.size() / 3, 0);
+        solid_seeds.resize(assembly.indices.size() / 3, 1);
+
+        EditMesh near = EditMesh::from_mesh(assembly, 1e-3f, 30.0f, nullptr,
+                                            &solid_seeds);
+        const auto right_verts = near.solid_verts(1);
+        float right_min_x = 1e30f;
+        for (uint32_t v : right_verts) right_min_x = std::min(right_min_x, near.pos[v].x);
+        CHECK(near.pos.size() == 16,
+              "near-coincident objects retain object-local edit vertices");
+        CHECK(std::fabs(right_min_x - (1 + gap)) < 1e-7f,
+              "solid-aware welding preserves each object's authored coordinates");
+    }
+
+    // --- pushpull walls inherit a nonzero solid id -----------------------------------
+    {
+        EditMesh pair = em;
+        auto copied = pair.duplicate_solids({0});
+        pair.transform_verts(copied,
+                             glm::translate(glm::mat4(1.0f), glm::vec3(5, 0, 0)));
+        pair.rebuild_topology();
+        uint32_t top_on_second = EditMesh::kNone;
+        for (uint32_t f = 0; f < pair.faces.size(); ++f)
+            if (pair.faces[f].solid == 1 && pair.faces[f].normal.z > 0.9f)
+                top_on_second = f;
+        CHECK(top_on_second != EditMesh::kNone,
+              "found a pushpull face on the second object");
+
+        // Fill any spare capacity so faces.emplace_back() is guaranteed to
+        // reallocate; stale Face references then become visible to ASan instead
+        // of coincidentally reading solid zero.
+        while (pair.faces.size() < pair.faces.capacity()) pair.faces.emplace_back();
+        const size_t old_tri_count = pair.tris.size();
+        auto moving = pair.pushpull_prepare(top_on_second);
+        bool walls_owned_by_second = !moving.empty() && pair.tri_solid.size() == pair.tris.size();
+        for (size_t t = old_tri_count; t < pair.tri_solid.size(); ++t)
+            walls_owned_by_second &= pair.tri_solid[t] == 1;
+        CHECK(walls_owned_by_second,
+              "pushpull walls retain a nonzero object owner after face reallocation");
+        pair.transform_verts(moving,
+                             glm::translate(glm::mat4(1.0f), glm::vec3(0, 0, 1)));
+        pair.rebuild_topology();
+        CHECK(pair.solid_count == 2,
+              "pushpull on the second object preserves both persistent objects");
+    }
+
+    // --- unseeded components touching at one point are independently editable -------
+    {
+        Mesh soup;
+        auto add_tri = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c) {
+            const uint32_t base = (uint32_t)soup.verts.size();
+            for (glm::vec3 p : {a, b, c})
+                soup.verts.push_back({p, {0, 0, 1}, {200, 200, 205, 255}});
+            soup.indices.insert(soup.indices.end(), {base, base + 1, base + 2});
+        };
+        add_tri({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+        add_tri({0, 0, 0}, {-1, 0, 0}, {0, -1, 0});
+        soup.bmin = {-1, -1, 0};
+        soup.bmax = {1, 1, 0};
+
+        EditMesh point_touch = EditMesh::from_mesh(soup);
+        CHECK(point_touch.solid_count == 2,
+              "edge-disconnected triangles remain separate objects");
+        CHECK(point_touch.pos.size() == 6,
+              "point-contact components receive object-local vertex ids");
+        auto a = point_touch.solid_verts(0);
+        auto b = point_touch.solid_verts(1);
+        std::vector<uint32_t> shared;
+        std::set_intersection(a.begin(), a.end(), b.begin(), b.end(),
+                              std::back_inserter(shared));
+        CHECK(shared.empty(), "point-contact objects share no editable vertex id");
     }
 
     // --- materials (preset ids ride every topology op) ------------------------------

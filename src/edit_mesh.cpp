@@ -32,6 +32,42 @@ struct EdgeHash {
     }
 };
 
+// A position index is an editable degree of freedom, so it may belong to only
+// one persistent object. Import welding can encounter coincident vertices from
+// separate STEP solids (mating faces are the common case); sharing those
+// indices makes an object transform deform its neighbor. Split such indices
+// before deriving any adjacency, faces, or render data.
+bool split_cross_solid_vertices(std::vector<glm::vec3>& pos,
+                                std::vector<glm::uvec3>& tris,
+                                const std::vector<uint32_t>& tri_solid) {
+    if (tri_solid.size() != tris.size() || pos.empty()) return false;
+
+    const size_t original_pos_count = pos.size();
+    std::vector<uint32_t> owner(original_pos_count, EditMesh::kNone);
+    std::unordered_map<uint64_t, uint32_t> split;
+    split.reserve(original_pos_count / 8 + 1);
+
+    for (uint32_t t = 0; t < (uint32_t)tris.size(); ++t) {
+        const uint32_t solid = tri_solid[t];
+        if (solid == EditMesh::kNone) continue;
+        for (int corner = 0; corner < 3; ++corner) {
+            uint32_t& v = tris[t][corner];
+            if (v >= original_pos_count) continue;
+            if (owner[v] == EditMesh::kNone) {
+                owner[v] = solid;
+                continue;
+            }
+            if (owner[v] == solid) continue;
+
+            const uint64_t key = ((uint64_t)v << 32) | solid;
+            auto [it, inserted] = split.emplace(key, (uint32_t)pos.size());
+            if (inserted) pos.push_back(pos[v]);
+            v = it->second;
+        }
+    }
+    return !split.empty();
+}
+
 } // namespace
 
 glm::vec3 EditMesh::tri_normal(uint32_t t) const {
@@ -52,16 +88,24 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
     EditMesh em;
     if (soup.empty()) return em;
 
+    const size_t input_tri_count = soup.indices.size() / 3;
+    const bool seeded = tri_face_seeds && tri_face_seeds->size() == input_tri_count;
+    const bool sseeded = tri_solid_seeds && tri_solid_seeds->size() == input_tri_count;
+
     const float diag = glm::length(soup.bmax - soup.bmin);
     const float eps = std::max(diag, 1e-6f) * rel_weld_eps;
     const float inv_cell = 1.0f / std::max(eps, 1e-30f);
 
     std::unordered_map<CellKey, std::vector<uint32_t>, CellHash> grid;
     grid.reserve(soup.verts.size());
-    std::vector<uint32_t> remap(soup.verts.size());
-
-    for (size_t i = 0; i < soup.verts.size(); ++i) {
-        const glm::vec3 p = soup.verts[i].pos;
+    // Position ids are editable degrees of freedom. When an importer supplies
+    // object ownership, weld only inside that object's namespace: two mating
+    // STEP parts may be exactly (or nearly) coincident without being the same
+    // editable vertex. The owner array parallels em.pos and keeps a single
+    // spatial grid fast while making candidate acceptance object-local.
+    std::vector<uint32_t> pos_owner;
+    pos_owner.reserve(soup.verts.size());
+    auto weld = [&](const glm::vec3& p, uint32_t owner) {
         // Probe every cell the epsilon-ball around p can touch (<= 2 per axis).
         const int64_t lo[3] = {(int64_t)std::floor((p.x - eps) * inv_cell),
                                (int64_t)std::floor((p.y - eps) * inv_cell),
@@ -76,7 +120,8 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
                     auto it = grid.find({cx, cy, cz});
                     if (it == grid.end()) continue;
                     for (uint32_t cand : it->second)
-                        if (glm::length(em.pos[cand] - p) <= eps) {
+                        if (pos_owner[cand] == owner &&
+                            glm::length(em.pos[cand] - p) <= eps) {
                             found = cand;
                             break;
                         }
@@ -84,22 +129,37 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
         if (found == kNone) {
             found = (uint32_t)em.pos.size();
             em.pos.push_back(p);
+            pos_owner.push_back(owner);
             grid[{(int64_t)std::floor(p.x * inv_cell), (int64_t)std::floor(p.y * inv_cell),
                   (int64_t)std::floor(p.z * inv_cell)}]
                 .push_back(found);
         }
-        remap[i] = found;
+        return found;
+    };
+
+    // Preserve the legacy soup-vertex encounter order for ordinary mesh
+    // imports. Epsilon welding is intentionally greedy/non-transitive, so
+    // changing this order can erase a narrow feature even when ownership is
+    // not available. Seeded CAD imports must instead weld per triangle corner
+    // because a single soup index may be referenced by more than one solid.
+    std::vector<uint32_t> remap;
+    if (!sseeded) {
+        remap.resize(soup.verts.size());
+        for (size_t i = 0; i < soup.verts.size(); ++i)
+            remap[i] = weld(soup.verts[i].pos, 0);
     }
 
     em.tris.reserve(soup.indices.size() / 3);
     std::vector<uint32_t> seeds; // filtered in sync with degenerate-tri drops
     std::vector<uint32_t> sseeds;
-    const bool seeded = tri_face_seeds && tri_face_seeds->size() == soup.indices.size() / 3;
-    const bool sseeded = tri_solid_seeds && tri_solid_seeds->size() == soup.indices.size() / 3;
     for (size_t i = 0; i + 2 < soup.indices.size(); i += 3) {
-        uint32_t a = remap[soup.indices[i]];
-        uint32_t b = remap[soup.indices[i + 1]];
-        uint32_t c = remap[soup.indices[i + 2]];
+        const uint32_t owner = sseeded ? (*tri_solid_seeds)[i / 3] : 0;
+        const uint32_t a = sseeded ? weld(soup.verts[soup.indices[i]].pos, owner)
+                                   : remap[soup.indices[i]];
+        const uint32_t b = sseeded ? weld(soup.verts[soup.indices[i + 1]].pos, owner)
+                                   : remap[soup.indices[i + 1]];
+        const uint32_t c = sseeded ? weld(soup.verts[soup.indices[i + 2]].pos, owner)
+                                   : remap[soup.indices[i + 2]];
         if (a == b || b == c || a == c) continue; // collapsed by welding
         em.tris.push_back({a, b, c});
         if (seeded) seeds.push_back((*tri_face_seeds)[i / 3]);
@@ -114,7 +174,21 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
 
 void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* seed_face_ids,
                                 const std::vector<uint32_t>* seed_solid_ids) {
+    // Copy caller seeds before clearing derived state. This also makes passing
+    // a snapshot of the current tri_face safe and retains each old face as a
+    // local reclassification group for kNone (partially edited) triangles.
+    const bool have_face_seeds = seed_face_ids && seed_face_ids->size() == tris.size();
+    const std::vector<uint32_t> face_seed = have_face_seeds
+                                                ? *seed_face_ids
+                                                : std::vector<uint32_t>{};
+    const std::vector<uint32_t> reclass_group =
+        have_face_seeds && tri_face.size() == tris.size()
+            ? tri_face
+            : std::vector<uint32_t>{};
     if (seed_solid_ids && seed_solid_ids->size() == tris.size()) tri_solid = *seed_solid_ids;
+    // Enforce object-local edit vertices for seeded imports and also repair old
+    // recovery files produced before this invariant existed.
+    split_cross_solid_vertices(pos, tris, tri_solid);
     faces.clear();
     edges.clear();
     tri_face.assign(tris.size(), kNone);
@@ -128,6 +202,22 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
     edge_of.reserve(tris.size() * 3 / 2);
     // Per-tri: the 3 edge ids (for region growing).
     std::vector<std::array<uint32_t, 3>> tri_edges(tris.size());
+    // Object discovery must include every incident triangle on a non-manifold
+    // edge even though Edge retains only t0/t1 for ordinary shading adjacency.
+    std::vector<uint32_t> component_parent(tris.size());
+    for (uint32_t t = 0; t < (uint32_t)tris.size(); ++t) component_parent[t] = t;
+    auto component_root = [&](uint32_t t) {
+        while (component_parent[t] != t) {
+            component_parent[t] = component_parent[component_parent[t]];
+            t = component_parent[t];
+        }
+        return t;
+    };
+    auto join_components = [&](uint32_t a, uint32_t b) {
+        a = component_root(a);
+        b = component_root(b);
+        if (a != b) component_parent[b] = a;
+    };
 
     for (uint32_t t = 0; t < (uint32_t)tris.size(); ++t) {
         const glm::uvec3& tr = tris[t];
@@ -143,12 +233,41 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
                 tri_edges[t][k] = id;
             } else {
                 Edge& e = edges[it->second];
+                join_components(e.t0, t);
                 if (e.t1 == kNone) e.t1 = t;
-                // Non-manifold (3+ tris on an edge): keep first two, still works.
+                // Non-manifold (3+ tris on an edge): t0/t1 keep the first two
+                // for shading; component_parent above still connects them all.
                 tri_edges[t][k] = it->second;
             }
         }
     }
+
+    // --- objects ---------------------------------------------------------------
+    // Persistent identity when we have it; otherwise derive connected
+    // components over shared edges ONCE and remember them. Never re-derived,
+    // so objects cannot fracture when an edit splits a connectivity island.
+    if (tri_solid.size() != tris.size()) {
+        tri_solid.resize(tris.size());
+        std::unordered_map<uint32_t, uint32_t> solid_for_root;
+        solid_for_root.reserve(tris.size());
+        uint32_t next = 0;
+        for (uint32_t t = 0; t < (uint32_t)tris.size(); ++t) {
+            const uint32_t root = component_root(t);
+            auto [it, inserted] = solid_for_root.emplace(root, next);
+            if (inserted) ++next;
+            tri_solid[t] = it->second;
+        }
+
+        // Components that meet only at a welded point have different solid ids
+        // but still alias that position. Split them, then rebuild adjacency once
+        // with the now-persistent ownership map.
+        if (split_cross_solid_vertices(pos, tris, tri_solid)) {
+            rebuild_topology(crease_deg, seed_face_ids, nullptr);
+            return;
+        }
+    }
+    for (uint32_t id : tri_solid)
+        if (id != kNone) solid_count = std::max(solid_count, id + 1);
 
     // --- smooth vs feature edges ---------------------------------------------
     const float cos_crease = std::cos(glm::radians(crease_deg));
@@ -162,14 +281,52 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
     }
 
     // --- logical faces --------------------------------------------------------
-    if (seed_face_ids && seed_face_ids->size() == tris.size()) {
-        // STEP path: face ids come from the B-rep tessellation.
-        uint32_t max_id = 0;
-        for (uint32_t id : *seed_face_ids) max_id = std::max(max_id, id);
-        faces.resize(max_id + 1);
+    if (have_face_seeds) {
+        // STEP path: group by both B-rep face and owning solid. A malformed or
+        // reused face seed must never merge selection across object boundaries.
+        // kNone is deliberately left unseeded: localized topology edits can
+        // reclassify only the affected triangles without discarding authored
+        // face identity everywhere else in an assembly.
+        std::unordered_map<uint64_t, uint32_t> face_for_seed;
+        face_for_seed.reserve(tris.size() / 2 + 1);
         for (uint32_t t = 0; t < (uint32_t)tris.size(); ++t) {
-            tri_face[t] = (*seed_face_ids)[t];
-            faces[tri_face[t]].tris.push_back(t);
+            if (face_seed[t] == kNone) continue;
+            const uint64_t key = ((uint64_t)face_seed[t] << 32) | tri_solid[t];
+            auto [it, inserted] = face_for_seed.emplace(key, (uint32_t)faces.size());
+            if (inserted) faces.emplace_back();
+            tri_face[t] = it->second;
+            faces[it->second].tris.push_back(t);
+        }
+
+        // Region-grow only the explicitly unseeded edit neighborhood. It may
+        // split/merge as geometry changes, but cannot absorb an untouched
+        // imported face. Material boundaries remain hard while reclassifying.
+        std::vector<uint32_t> stack;
+        for (uint32_t t = 0; t < (uint32_t)tris.size(); ++t) {
+            if (face_seed[t] != kNone || tri_face[t] != kNone) continue;
+            const uint32_t fid = (uint32_t)faces.size();
+            faces.emplace_back();
+            stack.push_back(t);
+            tri_face[t] = fid;
+            while (!stack.empty()) {
+                const uint32_t cur = stack.back();
+                stack.pop_back();
+                faces[fid].tris.push_back(cur);
+                for (uint32_t eid : tri_edges[cur]) {
+                    if (!smooth[eid]) continue;
+                    const Edge& e = edges[eid];
+                    const uint32_t other = (e.t0 == cur) ? e.t1 : e.t0;
+                    if (other != kNone && face_seed[other] == kNone &&
+                        tri_face[other] == kNone &&
+                        tri_solid[other] == tri_solid[cur] &&
+                        tri_material[other] == tri_material[cur] &&
+                        (reclass_group.empty() ||
+                         reclass_group[other] == reclass_group[cur])) {
+                        tri_face[other] = fid;
+                        stack.push_back(other);
+                    }
+                }
+            }
         }
     } else {
         // Region-grow across smooth edges.
@@ -188,7 +345,8 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
                     if (!smooth[eid]) continue;
                     const Edge& e = edges[eid];
                     uint32_t other = (e.t0 == cur) ? e.t1 : e.t0;
-                    if (other != kNone && tri_face[other] == kNone) {
+                    if (other != kNone && tri_face[other] == kNone &&
+                        tri_solid[other] == tri_solid[cur]) {
                         tri_face[other] = fid;
                         stack.push_back(other);
                     }
@@ -233,42 +391,8 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
                 f.planar = false;
                 break;
             }
-    }
-
-    // --- objects ---------------------------------------------------------------
-    // Persistent identity when we have it; otherwise derive connected
-    // components over shared edges ONCE and remember them. Never re-derived,
-    // so objects can't fracture when an edit splits a connectivity island.
-    if (tri_solid.size() != tris.size()) {
-        tri_solid.assign(tris.size(), kNone);
-        std::vector<uint32_t> stack;
-        uint32_t next = 0;
-        for (uint32_t t = 0; t < (uint32_t)tris.size(); ++t) {
-            if (tri_solid[t] != kNone) continue;
-            uint32_t sid = next++;
-            stack.push_back(t);
-            tri_solid[t] = sid;
-            while (!stack.empty()) {
-                uint32_t cur = stack.back();
-                stack.pop_back();
-                for (uint32_t eid : tri_edges[cur]) {
-                    const Edge& e = edges[eid];
-                    uint32_t other = (e.t0 == cur) ? e.t1 : e.t0;
-                    if (other != kNone && tri_solid[other] == kNone) {
-                        tri_solid[other] = sid;
-                        stack.push_back(other);
-                    }
-                }
-            }
-        }
-    }
-    for (uint32_t id : tri_solid) solid_count = std::max(solid_count, id + 1);
-    for (Face& f : faces)
         if (!f.tris.empty()) f.solid = tri_solid[f.tris[0]];
-    // A logical face spanning two objects (possible with seeded faces on messy
-    // tessellations) follows its first tri; harmonize so selection stays sane.
-    for (const Face& f : faces)
-        for (uint32_t t : f.tris) tri_solid[t] = f.solid;
+    }
 }
 
 Mesh EditMesh::to_render_mesh(std::vector<uint32_t>* out_tri_src,
@@ -385,13 +509,13 @@ std::vector<uint32_t> EditMesh::face_verts(uint32_t face) const {
 
 std::vector<uint32_t> EditMesh::solid_verts(uint32_t solid) const {
     std::vector<uint32_t> out;
-    for (const Face& f : faces) {
-        if (f.solid != solid) continue;
-        for (uint32_t t : f.tris) {
-            out.push_back(tris[t].x);
-            out.push_back(tris[t].y);
-            out.push_back(tris[t].z);
-        }
+    // tri_solid is persistent object identity; faces are only a derived
+    // selection view and may be temporarily stale during topology edits.
+    for (uint32_t t = 0; t < (uint32_t)tris.size(); ++t) {
+        if (t >= tri_solid.size() || tri_solid[t] != solid) continue;
+        out.push_back(tris[t].x);
+        out.push_back(tris[t].y);
+        out.push_back(tris[t].z);
     }
     std::sort(out.begin(), out.end());
     out.erase(std::unique(out.begin(), out.end()), out.end());
@@ -520,7 +644,7 @@ std::vector<uint32_t> EditMesh::pushpull_prepare(uint32_t face) {
     }
 
     // Walls belong to the same object as the pulled face.
-    if (tri_solid.size() < tris.size()) tri_solid.resize(tris.size(), F.solid);
+    if (tri_solid.size() < tris.size()) tri_solid.resize(tris.size(), wall_solid);
 
     // Moving set = every vert the face's tris now reference. (faces[face], not
     // F: the emplace_back above may have reallocated the vector.)
@@ -581,14 +705,17 @@ namespace {
 // tri_material is filtered in lockstep so it stays sized == tris.
 void compact(EditMesh& em, const std::vector<uint8_t>& keep_tri) {
     em.tri_material.resize(em.tris.size(), 0); // guard hand-built meshes
+    const bool have_faces = em.tri_face.size() == em.tris.size();
     std::vector<glm::uvec3> kept;
     std::vector<uint8_t> kept_mat;
     std::vector<uint32_t> kept_solid;
+    std::vector<uint32_t> kept_face;
     for (size_t t = 0; t < em.tris.size(); ++t)
         if (keep_tri[t]) {
             kept.push_back(em.tris[t]);
             kept_mat.push_back(em.tri_material[t]);
             kept_solid.push_back(em.tri_solid.size() == em.tris.size() ? em.tri_solid[t] : 0);
+            if (have_faces) kept_face.push_back(em.tri_face[t]);
         }
     std::vector<uint32_t> vmap(em.pos.size(), EditMesh::kNone);
     std::vector<glm::vec3> np;
@@ -604,6 +731,7 @@ void compact(EditMesh& em, const std::vector<uint8_t>& keep_tri) {
     em.tris = std::move(kept);
     em.tri_material = std::move(kept_mat);
     em.tri_solid = std::move(kept_solid);
+    em.tri_face = have_faces ? std::move(kept_face) : std::vector<uint32_t>{};
 }
 } // namespace
 
@@ -632,6 +760,13 @@ void EditMesh::transform_verts(const std::vector<uint32_t>& verts, const glm::ma
 }
 
 void EditMesh::append(const EditMesh& other) {
+    std::vector<uint32_t> face_seeds;
+    const bool preserve_faces = tri_face.size() == tris.size() &&
+                                other.tri_face.size() == other.tris.size();
+    if (preserve_faces) {
+        face_seeds = tri_face;
+        face_seeds.insert(face_seeds.end(), other.tri_face.begin(), other.tri_face.end());
+    }
     const uint32_t vbase = (uint32_t)pos.size();
     const uint32_t sbase = solid_count;
     pos.insert(pos.end(), other.pos.begin(), other.pos.end());
@@ -641,7 +776,7 @@ void EditMesh::append(const EditMesh& other) {
                         other.tri_material.end());
     for (uint32_t s : other.tri_solid) tri_solid.push_back(sbase + s);
     solid_count = sbase + other.solid_count;
-    rebuild_topology();
+    rebuild_topology(30.0f, preserve_faces ? &face_seeds : nullptr);
 }
 
 void EditMesh::recompute_bounds() {
