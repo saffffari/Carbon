@@ -59,6 +59,7 @@ void main() {
     // CONTOUR mode (wireframe view of smooth surfaces): ink only where the
     // surface grazes the view direction — a view-dependent silhouette band.
     if (pc.eye_mode.w > 0.5) {
+        if (v_color.g < 0.5) discard; // flat faces: feature edges outline them
         vec3 V = normalize(pc.eye_mode.xyz - v_world);
         float ndv = abs(dot(N, V));
         if (ndv > 0.32) discard;

@@ -289,6 +289,25 @@ Mesh EditMesh::to_render_mesh(std::vector<uint32_t>* out_tri_src,
         out_tri_src->reserve(tris.size());
     }
 
+    // Curved logical faces (tri normals disagree) get the wireframe contour
+    // band; flat faces must NOT — at grazing view angles the band floods an
+    // entire plate white. Flat outlines come from feature edges alone.
+    std::vector<uint8_t> face_curved(faces.size(), 0);
+    for (size_t fi = 0; fi < faces.size(); ++fi) {
+        const Face& F = faces[fi];
+        if (F.tris.size() < 2) continue;
+        glm::vec3 n0(0.0f);
+        for (uint32_t t : F.tris) {
+            const glm::uvec3& tr = tris[t];
+            glm::vec3 n = glm::cross(pos[tr.y] - pos[tr.x], pos[tr.z] - pos[tr.x]);
+            float l = glm::length(n);
+            if (l < 1e-12f) continue;
+            n /= l;
+            if (glm::length(n0) < 0.5f) { n0 = n; continue; }
+            if (glm::dot(n0, n) < 0.9962f) { face_curved[fi] = 255; break; } // ~5 deg
+        }
+    }
+
     auto tri_hidden = [&](uint32_t t) {
         if (!solid_hidden) return false;
         uint32_t s = faces[tri_face[t]].solid;
@@ -309,7 +328,8 @@ Mesh EditMesh::to_render_mesh(std::vector<uint32_t>* out_tri_src,
                 // color.r = material preset id (faces are material-uniform, so
                 // corner sharing is safe); g/b spare; a = editor moving flag
                 // (255 = static — app flips it to 0 on dragged verts).
-                m.verts.push_back({pos[v[k]], glm::vec3(0.0f), {tri_material[t], 0, 0, 255}});
+                m.verts.push_back({pos[v[k]], glm::vec3(0.0f),
+                                   {tri_material[t], face_curved[f], 0, 255}});
                 if (out_vert_src) out_vert_src->push_back(v[k]);
                 corner.emplace(key, ridx);
             } else {

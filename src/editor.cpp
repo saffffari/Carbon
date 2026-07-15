@@ -1064,8 +1064,8 @@ void App::draw_editor_overlay() {
             if (world_px(vert_pos(e.v0), &a) && world_px(vert_pos(e.v1), &b)) {
                 bool hidden = e.v0 < vert_occluded_.size() && e.v1 < vert_occluded_.size() &&
                               vert_occluded_[e.v0] && vert_occluded_[e.v1];
-                if (hidden && display_ != DisplayMode::Wireframe)
-                    continue; // hidden lines belong to wireframe mode only
+                if (hidden && !show_hidden_)
+                    continue; // hidden lines obey the HIDDEN toggle
                 dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), hidden ? dim : col, 2.0f);
             }
         }

@@ -72,6 +72,7 @@ struct SidebarState {
     float* panel_obj_h = nullptr; // adjustable panel heights; <=0 = auto
     float* panel_mat_h = nullptr;
     float* panel_env_h = nullptr;
+    bool* show_hidden = nullptr; // hidden-line overlay toggle
     bool has_recovery = false;   // FILE > OPEN RECOVERY enabled
     bool exit_prompt = false;    // draw the unsaved-edits modal this frame
 

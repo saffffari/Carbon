@@ -3,6 +3,7 @@
 #include "edit_mesh.hpp"
 #include "hdri.hpp"
 #include "bg_pass.hpp"
+#include "grid_pass.hpp"
 #include "line_renderer.hpp"
 #include "mesh.hpp"
 #include "accum_pass.hpp"
@@ -107,6 +108,7 @@ private:
     VkContext ctx_;
     MeshRenderer mesh_renderer_;
     BgPass bg_;
+    GridPass grid_pass_;
     LineRenderer lines_;
     LineRenderer grid_;
     uint32_t grid_axis_x_first_ = 0; // vertex offsets of the colored axis segments
@@ -196,6 +198,7 @@ private:
     Camera views_[4];
     int active_view_ = 0;
     int view_layout_ = 1;       // 1 | 2 | 4 (persisted)
+    bool show_hidden_ = true;   // hidden-line overlay, any display mode (persisted)
     float panel_obj_h_ = 0.0f;  // sidebar panel heights; 0 = auto (persisted)
     float panel_mat_h_ = 0.0f;
     float panel_env_h_ = 0.0f;

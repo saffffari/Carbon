@@ -458,21 +458,24 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     }
     ImGui::Dummy(ImVec2(0, 4));
 
-    // Snap toggle.
+    // Toggle row: snap / gumball / grid / hidden lines — every mode switch a
+    // click away, color = its state.
     {
-        float half = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
-        bool on = *s.snap_on;
-        ImGui::PushStyleColor(ImGuiCol_Text, on ? lin(GREEN) : lin(MUTE));
-        ImGui::PushStyleColor(ImGuiCol_Border, on ? lin(GREEN) : lin(BG_RAISED));
-        if (ImGui::Button(on ? "SNAP ON" : "SNAP OFF", ImVec2(half, 0))) *s.snap_on = !on;
-        ImGui::PopStyleColor(2);
-        if (s.gumball_on) {
-            ImGui::SameLine(0, 4.0f);
-            bool gb = *s.gumball_on;
-            ImGui::PushStyleColor(ImGuiCol_Text, gb ? lin(ORANGE) : lin(MUTE));
-            ImGui::PushStyleColor(ImGuiCol_Border, gb ? lin(ORANGE) : lin(BG_RAISED));
-            if (ImGui::Button(gb ? "GUMBALL ON" : "GUMBALL OFF", ImVec2(half, 0)))
-                *s.gumball_on = !gb;
+        float qw = (ImGui::GetContentRegionAvail().x - 3 * 4.0f) * 0.25f;
+        struct TB { const char* on_l; const char* off_l; bool* v; C col; };
+        TB tbs[4] = {{"SNAP", "SNAP", s.snap_on, GREEN},
+                     {"GUMBALL", "GUMBALL", s.gumball_on, ORANGE},
+                     {"GRID", "GRID", s.show_grid, GREEN},
+                     {"HIDDEN", "HIDDEN", s.show_hidden, BLUE}};
+        for (int i = 0; i < 4; ++i) {
+            if (!tbs[i].v) continue;
+            if (i) ImGui::SameLine(0, 4.0f);
+            bool on = *tbs[i].v;
+            ImGui::PushStyleColor(ImGuiCol_Text, on ? lin(tbs[i].col) : lin(MUTE));
+            ImGui::PushStyleColor(ImGuiCol_Border, on ? lin(tbs[i].col) : lin(BG_RAISED));
+            ImGui::PushID(9100 + i);
+            if (ImGui::Button(tbs[i].on_l, ImVec2(qw, 0))) *tbs[i].v = !on;
+            ImGui::PopID();
             ImGui::PopStyleColor(2);
         }
     }
@@ -863,6 +866,8 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
                 *s.snap_on = !*s.snap_on;
             if (s.gumball_on && ImGui::MenuItem("GUMBALL", nullptr, *s.gumball_on))
                 *s.gumball_on = !*s.gumball_on;
+            if (s.show_hidden && ImGui::MenuItem("HIDDEN LINES", nullptr, *s.show_hidden))
+                *s.show_hidden = !*s.show_hidden;
             if (s.env_ground && ImGui::MenuItem("HDRI GROUND", nullptr, *s.env_ground))
                 *s.env_ground = !*s.env_ground;
             ImGui::Separator();

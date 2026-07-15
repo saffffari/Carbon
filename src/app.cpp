@@ -31,6 +31,7 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode,
     ctx_.init(window_);
     mesh_renderer_.init(ctx_);
     bg_.init(ctx_);
+    grid_pass_.init(ctx_);
     lines_.init(ctx_);
     grid_.init(ctx_);
     ssao_.init(ctx_);
@@ -653,6 +654,7 @@ void App::main_loop() {
             sb.env_ambient = &env_ambient_;
             sb.env_ground = &env_ground_;
             sb.show_grid = &show_grid_;
+            sb.show_hidden = &show_hidden_;
             sb.view_layout = view_layout_;
             sb.panel_obj_h = &panel_obj_h_;
             sb.panel_mat_h = &panel_mat_h_;
@@ -944,18 +946,11 @@ void App::main_loop() {
         ctx_.begin_hdr_rendering_load(frame);
         for (int v = 0; v < view_count_; ++v) {
         ctx_.set_region(frame, view_fb[v].x, view_fb[v].y, view_fb[v].z, view_fb[v].w, true);
-        if (show_grid_ && !pt_active && grid_.ready()) {
-            LinePush gp{};
-            gp.mvp = view_vps[v];
-            gp.params = glm::vec4(-2e-5f, 0.0f, 0.0f, 0.0f); // sit BEHIND coplanar faces
-            gp.color = glm::vec4(ink_lin * 0.8f, 0.08f);      // very light
-            grid_.draw(frame.cmd, gp, true, 0, grid_axis_x_first_);
-            gp.color = glm::vec4(srgb_to_linear(RED.r), srgb_to_linear(RED.g),
-                                 srgb_to_linear(RED.b), 0.45f);
-            grid_.draw(frame.cmd, gp, true, grid_axis_x_first_, 2);
-            gp.color = glm::vec4(srgb_to_linear(GREEN.r), srgb_to_linear(GREEN.g),
-                                 srgb_to_linear(GREEN.b), 0.45f);
-            grid_.draw(frame.cmd, gp, true, grid_axis_y_first_, 2);
+        if (show_grid_ && !pt_active) {
+            // Adaptive grid: minor/major power-of-ten ladder that follows the
+            // camera — zoom in and finer lines condense up, majors persist.
+            grid_pass_.draw(frame.cmd, view_vps[v], views_[v].position(), 0.0f,
+                            scene_radius_, 0.45f);
         }
         if (have_mesh) {
             LinePush lp{};
@@ -966,8 +961,10 @@ void App::main_loop() {
                 case DisplayMode::Wireframe:
                     // Hidden edges first, whisper-faint and depth-free; then
                     // visible edges solid, depth-tested against the prepass.
-                    lp.color = glm::vec4(ink_lin * 1.0f, 0.10f);
-                    lines_.draw(frame.cmd, lp, false);
+                    if (show_hidden_) {
+                        lp.color = glm::vec4(ink_lin * 1.0f, 0.10f);
+                        lines_.draw(frame.cmd, lp, false);
+                    }
                     lp.color = glm::vec4(ink_lin * 2.2f, 1.0f);
                     lines_.draw(frame.cmd, lp, true);
                     break;
@@ -986,6 +983,10 @@ void App::main_loop() {
                     break;
                 case DisplayMode::Shaded:
                 case DisplayMode::PathTraced:
+                    if (show_hidden_) { // hidden structure, whisper-faint
+                        lp.color = glm::vec4(ink_lin * 1.0f, 0.08f);
+                        lines_.draw(frame.cmd, lp, false);
+                    }
                     lp.color = light_object_ ? glm::vec4(ink_dark, 1.0f)
                                              : glm::vec4(ink_lin * 1.8f, 1.0f);
                     lines_.draw(frame.cmd, lp, true); // depth-tested edge overlay
@@ -1036,6 +1037,7 @@ void App::load_settings() {
         else if (k == "panel_obj_h") panel_obj_h_ = v;
         else if (k == "panel_mat_h") panel_mat_h_ = v;
         else if (k == "panel_env_h") panel_env_h_ = v;
+        else if (k == "show_hidden") show_hidden_ = (v != 0.0f);
     }
 }
 
@@ -1054,7 +1056,8 @@ void App::save_settings() {
       << "view_layout " << view_layout_ << "\n"
       << "panel_obj_h " << panel_obj_h_ << "\n"
       << "panel_mat_h " << panel_mat_h_ << "\n"
-      << "panel_env_h " << panel_env_h_ << "\n";
+      << "panel_env_h " << panel_env_h_ << "\n"
+      << "show_hidden " << (show_hidden_ ? 1 : 0) << "\n";
 }
 
 void App::cleanup() {
@@ -1066,6 +1069,7 @@ void App::cleanup() {
     ssao_.shutdown(ctx_);
     lines_.shutdown(ctx_);
     grid_.shutdown(ctx_);
+    grid_pass_.shutdown(ctx_);
     bg_.shutdown(ctx_);
     mesh_renderer_.shutdown(ctx_);
     ctx_.shutdown();
@@ -1248,14 +1252,14 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
     }
 
     // MX Master thumb buttons: FRONT (forward) drags orbit, BACK drags pan.
-    if (button == GLFW_MOUSE_BUTTON_5) {
+    if (button == GLFW_MOUSE_BUTTON_4) { // BACK: orbit
         app->orbiting_ = down;
         app->camera_.set_orbiting(down);
         if (!down) app->panning_ = false;
         glfwGetCursorPos(w, &app->last_x_, &app->last_y_);
         return;
     }
-    if (button == GLFW_MOUSE_BUTTON_4) {
+    if (button == GLFW_MOUSE_BUTTON_5) { // FRONT: pan
         app->panning_ = down;
         if (down) app->pan_depth_pending_ = true;
         glfwGetCursorPos(w, &app->last_x_, &app->last_y_);
