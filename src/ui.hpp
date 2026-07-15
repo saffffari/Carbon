@@ -34,7 +34,7 @@ enum class SidebarAction {
     // menu / help-palette actions
     Open, ExportStl, ExportPly, Screenshot, Quit,
     SelectAll, InvertSel, CopyClip, Paste, FrameAll, ToggleOrtho,
-    Layout1, Layout2, Layout4
+    Layout1, Layout2, Layout4, OpenRecovery, QuitDiscard, ExportStlQuit
 };
 
 // One object-tree row.
@@ -72,6 +72,8 @@ struct SidebarState {
     float* panel_obj_h = nullptr; // adjustable panel heights; <=0 = auto
     float* panel_mat_h = nullptr;
     float* panel_env_h = nullptr;
+    bool has_recovery = false;   // FILE > OPEN RECOVERY enabled
+    bool exit_prompt = false;    // draw the unsaved-edits modal this frame
 
     int clicked_solid = -1;
     int toggled_visible = -1; // solid whose eye was clicked
@@ -122,7 +124,8 @@ public:
     void help_palette(SidebarState& s);
 
     bool wants_mouse() const { return ImGui::GetIO().WantCaptureMouse; }
-    bool wants_keyboard() const { return ImGui::GetIO().WantCaptureKeyboard; }
+    // Only while typing in a text field — nav focus must not eat shortcuts.
+    bool wants_keyboard() const { return ImGui::GetIO().WantTextInput; }
 
     ImFont* mono() const { return font_mono_; }
     ImFont* mono_big() const { return font_big_; }

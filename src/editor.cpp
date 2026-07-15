@@ -165,6 +165,7 @@ void App::selection_verts(std::vector<uint32_t>* out) const {
 }
 
 void App::push_undo() {
+    dirty_ = true; // an edit is now only in RAM — autosave has work to do
     undo_stack_.push_back(backup_);
     if (undo_stack_.size() > kUndoCap)
         undo_stack_.erase(undo_stack_.begin());
@@ -1024,6 +1025,12 @@ void App::draw_editor_overlay() {
     // --- face/solid fills ------------------------------------------------------
     auto fill_face = [&](uint32_t f, ImU32 col) {
         if (f >= emesh_.faces.size()) return;
+        // Adjacent tris must tile EXACTLY: AA fill overlaps shared edges and
+        // draws the triangulation as seams over what is ONE logical face.
+        ImDrawListFlags keep = dl->Flags;
+        dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;
+        struct Restore { ImDrawList* d; ImDrawListFlags f; ~Restore() { d->Flags = f; } }
+            restore{dl, keep};
         for (uint32_t t : emesh_.faces[f].tris) {
             const glm::uvec3& tr = emesh_.tris[t];
             glm::vec2 a, b, c;

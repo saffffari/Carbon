@@ -55,6 +55,12 @@ private:
     void open_file_dialog();
     void poll_file_dialog();
     void export_mesh(bool ply);
+    // Crash insurance: every 5 min of dirty state, the WHOLE edit mesh dumps
+    // to a single recovery slot (never the original file). FILE > OPEN
+    // RECOVERY brings it back after a crash.
+    void save_recovery();
+    bool load_recovery();
+    static std::string recovery_path();
     // Multi-view: 1 / 2 / 4 tiled views. camera_ IS the active view; the
     // others sleep in views_[] and swap in when the cursor enters their tile.
     void set_view_layout(int n);
@@ -235,6 +241,10 @@ private:
     float env_ambient_ = 0.0f; // white dome fill; lifts shadows
 
     std::string current_path_; // full path of the open file
+    bool dirty_ = false;           // edits since load/export (gates autosave + exit prompt)
+    bool exit_prompt_ = false;     // "unsaved edits" modal is up
+    bool quit_confirmed_ = false;
+    double last_autosave_ = 0.0;   // glfwGetTime of the last recovery write
     std::string file_name_;    // stem, for the HUD
     float scene_radius_ = 1.0f;
     bool light_object_ = true; // mean albedo is light -> edges draw in dark ink

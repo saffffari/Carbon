@@ -140,7 +140,7 @@ void main() {
                 throughput /= p;
             }
         }
-        total += radiance;
+        total += min(radiance, vec3(48.0)); // firefly clamp: kill hot sparkles
     }
 
     imageStore(outImage, ivec2(gl_LaunchIDEXT.xy), vec4(total / float(spp), 1.0));

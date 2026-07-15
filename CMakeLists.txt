@@ -139,6 +139,24 @@ target_compile_definitions(edit_test PRIVATE
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
 target_link_libraries(edit_test PRIVATE glm::glm)
 
+# ufbx — FBX import, vendored single-file library (committed).
+target_sources(6photon PRIVATE ${CMAKE_SOURCE_DIR}/third_party/ufbx/ufbx.c)
+target_include_directories(6photon PRIVATE ${CMAKE_SOURCE_DIR}/third_party/ufbx)
+
+# openNURBS — Rhino .3dm import. Vendored like OCCT (gitignored; clone
+# https://github.com/mcneel/opennurbs into third_party/opennurbs to enable).
+if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/opennurbs/CMakeLists.txt)
+  add_subdirectory(third_party/opennurbs EXCLUDE_FROM_ALL)
+  target_compile_definitions(6photon PRIVATE SIXP_HAS_OPENNURBS)
+  target_include_directories(6photon PRIVATE ${CMAKE_SOURCE_DIR}/third_party/opennurbs)
+  # zlib (inside openNURBS) calls back into opennurbs' zcalloc — repeat the
+  # archive after zlib to close the static-link cycle.
+  target_link_libraries(6photon PRIVATE opennurbsStatic zlib opennurbsStatic)
+  message(STATUS "6photon: openNURBS found — .3dm import enabled")
+else()
+  message(STATUS "6photon: third_party/opennurbs missing — building without .3dm import")
+endif()
+
 if(OpenCASCADE_FOUND)
   message(STATUS "6photon: OpenCASCADE ${OpenCASCADE_VERSION} found — STEP import enabled")
   target_compile_definitions(6photon PRIVATE SIXP_HAS_OCCT)

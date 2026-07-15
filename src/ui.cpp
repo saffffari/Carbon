@@ -53,7 +53,7 @@ void Ui::init(VkContext& ctx, GLFWwindow* window) {
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    // NO keyboard nav: every key belongs to the viewport (shortcuts).
 
     float xs = 1.0f, ys = 1.0f;
     glfwGetWindowContentScale(window, &xs, &ys);
@@ -829,6 +829,8 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
 
         if (ImGui::BeginMenu("FILE")) {
             if (ImGui::MenuItem("OPEN...", "CTRL+O")) s.action = SidebarAction::Open;
+            if (ImGui::MenuItem("OPEN RECOVERY", nullptr, false, s.has_recovery))
+                s.action = SidebarAction::OpenRecovery;
             ImGui::Separator();
             if (ImGui::MenuItem("EXPORT STL", "CTRL+S")) s.action = SidebarAction::ExportStl;
             if (ImGui::MenuItem("EXPORT PLY", "CTRL+SHIFT+S")) s.action = SidebarAction::ExportPly;
@@ -923,6 +925,34 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
     }
     ImGui::PopStyleVar();
     menu_h_ = bar_h;
+
+    // Exit guard: edits only live in RAM (and the recovery slot). Ask.
+    if (s.exit_prompt) ImGui::OpenPopup("##unsaved");
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f,
+                                   ImGui::GetIO().DisplaySize.y * 0.4f),
+                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal("##unsaved", nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize |
+                                   ImGuiWindowFlags_NoTitleBar)) {
+        ImGui::TextUnformatted("UNSAVED EDITS");
+        ImGui::PushStyleColor(ImGuiCol_Text, lin(MUTE));
+        ImGui::TextUnformatted("your edits are not in the original file.");
+        ImGui::TextUnformatted("a recovery snapshot is written either way.");
+        ImGui::PopStyleColor();
+        ImGui::Dummy(ImVec2(0, 6));
+        if (ImGui::Button("EXPORT STL + QUIT", ImVec2(180, 0))) {
+            s.action = SidebarAction::ExportStlQuit;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("QUIT WITHOUT SAVING", ImVec2(200, 0))) {
+            s.action = SidebarAction::QuitDiscard;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("CANCEL", ImVec2(100, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
     return bar_h;
 }
 
@@ -973,6 +1003,9 @@ void Ui::help_palette(SidebarState& s) {
         {"NUMERIC INPUT DURING COMMANDS", "TYPE DIGITS + ENTER", SidebarAction::None, -1},
         {"HDRI SATURATION / AMBIENT FILL", "SAT + AMBIENT KNOBS", SidebarAction::None, -1},
         {"CANCEL COMMAND / DESELECT", "ESC", SidebarAction::None, -1},
+        {"FORMATS: STEP IGES STL OBJ PLY FBX 3DM", "OPEN / DRAG-DROP", SidebarAction::None, -1},
+        {"SOLIDWORKS: EXPORT STEP FROM SW (PROPRIETARY FORMAT)", "", SidebarAction::None, -1},
+        {"3DM: BREPS NEED SAVED RENDER MESHES", "RE-SAVE FROM RHINO", SidebarAction::None, -1},
     };
 
     static char query[64] = {0};

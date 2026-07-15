@@ -6,6 +6,7 @@
 #include "ply_writer.hpp"
 #include "screenshot.hpp"
 #include "step_loader.hpp"
+#include "rich_loader.hpp"
 #include "theme.hpp"
 
 #include <thread>
@@ -105,6 +106,13 @@ void App::load_file(const std::string& path) {
         if (!load_step(path, &loaded, &err)) {
             std::fprintf(stderr, "[6photon] load failed: %s (%s)\n", path.c_str(),
                          err.empty() ? "unknown" : err.c_str());
+            return;
+        }
+    } else if (file_is_rich(path)) {
+        if (!load_rich(path, &loaded, &err)) {
+            std::fprintf(stderr, "[6photon] load failed: %s (%s)\n", path.c_str(),
+                         err.empty() ? "unknown" : err.c_str());
+            hint_ = "LOAD FAILED: " + err;
             return;
         }
     } else {
@@ -278,7 +286,7 @@ void App::open_file_dialog() {
         const char* cmd =
             system("command -v kdialog > /dev/null 2>&1") == 0
                 ? "kdialog --getopenfilename \"$HOME\" "
-                  "'3D models (*.step *.stp *.iges *.igs *.stl *.obj *.ply)' 2>/dev/null"
+                  "'3D models (*.step *.stp *.iges *.igs *.stl *.obj *.ply *.fbx *.3dm)' 2>/dev/null"
                 : "zenity --file-selection --title='OPEN' --file-filter='3D models | "
                   "*.step *.stp *.iges *.igs *.stl *.obj *.ply' 2>/dev/null";
         std::string path;
@@ -317,8 +325,85 @@ void App::export_mesh(bool ply) {
         out = edited_path(current_path_, ".stl");
         ok = save_stl(out, emesh_, &err);
     }
+    if (ok) dirty_ = false; // edits are on disk (as an export copy)
     hint_ = ok ? ("SAVED " + out) : ("SAVE FAILED: " + err);
     std::printf("[6photon] %s\n", hint_.c_str());
+}
+
+std::string App::recovery_path() {
+    const char* home = std::getenv("HOME");
+    return std::string(home ? home : ".") + "/.local/share/6photon/recovery.6pr";
+}
+
+// 6PREC1: verbatim EditMesh state — positions, tris, materials, object ids,
+// source path. Loads back to exactly the mesh that was on screen.
+void App::save_recovery() {
+    if (emesh_.empty()) return;
+    std::filesystem::create_directories(
+        std::filesystem::path(recovery_path()).parent_path());
+    std::ofstream f(recovery_path(), std::ios::binary | std::ios::trunc);
+    if (!f) return;
+    char magic[8] = {'6', 'P', 'R', 'E', 'C', '1', 0, 0};
+    uint32_t nv = (uint32_t)emesh_.pos.size(), nt = (uint32_t)emesh_.tris.size();
+    uint32_t np = (uint32_t)current_path_.size(), sc = emesh_.solid_count;
+    f.write(magic, 8);
+    f.write((const char*)&nv, 4);
+    f.write((const char*)&nt, 4);
+    f.write((const char*)&sc, 4);
+    f.write((const char*)&np, 4);
+    f.write((const char*)emesh_.pos.data(), (std::streamsize)nv * sizeof(glm::vec3));
+    f.write((const char*)emesh_.tris.data(), (std::streamsize)nt * sizeof(glm::uvec3));
+    f.write((const char*)emesh_.tri_material.data(), (std::streamsize)nt);
+    f.write((const char*)emesh_.tri_solid.data(), (std::streamsize)nt * 4);
+    f.write(current_path_.data(), (std::streamsize)np);
+    last_autosave_ = glfwGetTime();
+    std::printf("[6photon] recovery saved (%u verts, %u tris)\n", nv, nt);
+}
+
+bool App::load_recovery() {
+    std::ifstream f(recovery_path(), std::ios::binary);
+    if (!f) { hint_ = "NO RECOVERY FILE"; return false; }
+    char magic[8] = {};
+    uint32_t nv = 0, nt = 0, sc = 0, np = 0;
+    f.read(magic, 8);
+    if (std::memcmp(magic, "6PREC1", 6) != 0) { hint_ = "RECOVERY FILE UNREADABLE"; return false; }
+    f.read((char*)&nv, 4);
+    f.read((char*)&nt, 4);
+    f.read((char*)&sc, 4);
+    f.read((char*)&np, 4);
+    EditMesh em;
+    em.pos.resize(nv);
+    em.tris.resize(nt);
+    em.tri_material.resize(nt);
+    em.tri_solid.resize(nt);
+    em.solid_count = sc;
+    f.read((char*)em.pos.data(), (std::streamsize)nv * sizeof(glm::vec3));
+    f.read((char*)em.tris.data(), (std::streamsize)nt * sizeof(glm::uvec3));
+    f.read((char*)em.tri_material.data(), (std::streamsize)nt);
+    f.read((char*)em.tri_solid.data(), (std::streamsize)nt * 4);
+    std::string src(np, ' ');
+    f.read(src.data(), (std::streamsize)np);
+    if (!f) { hint_ = "RECOVERY FILE TRUNCATED"; return false; }
+    em.recompute_bounds();
+    em.rebuild_topology();
+    if (em.empty()) { hint_ = "RECOVERY FILE EMPTY"; return false; }
+    emesh_ = std::move(em);
+    undo_stack_.clear();
+    redo_stack_.clear();
+    sel_.clear();
+    hover_ = -1;
+    current_path_ = src.empty() ? "recovered.stl" : src;
+    file_name_ = std::filesystem::path(current_path_).filename().string() +
+                 " (RECOVERED)";
+    for (auto& ch : file_name_) ch = (char)std::toupper((unsigned char)ch);
+    scene_radius_ = std::max(emesh_.radius(), 1e-4f);
+    camera_.set_scene_scale(scene_radius_);
+    rebuild_grid();
+    rebuild_render_data();
+    refit();
+    dirty_ = true; // recovered state still lives only in RAM + the slot
+    hint_ = "RECOVERED " + std::to_string(emesh_.tris.size()) + " TRIS";
+    return true;
 }
 
 void App::poll_file_dialog() {
@@ -479,6 +564,11 @@ void App::main_loop() {
     while (!glfwWindowShouldClose(window_)) {
         glfwPollEvents();
         poll_file_dialog();
+        if (dirty_ && glfwGetTime() - last_autosave_ > 300.0) save_recovery();
+        if (glfwWindowShouldClose(window_) && dirty_ && !quit_confirmed_) {
+            glfwSetWindowShouldClose(window_, GLFW_FALSE);
+            exit_prompt_ = true; // ask first; recovery is written either way
+        }
 
         double now = glfwGetTime();
         float dt = (float)std::clamp(now - prev_t, 0.0, 0.1);
@@ -567,6 +657,9 @@ void App::main_loop() {
             sb.panel_obj_h = &panel_obj_h_;
             sb.panel_mat_h = &panel_mat_h_;
             sb.panel_env_h = &panel_env_h_;
+            sb.has_recovery = std::filesystem::exists(recovery_path());
+            sb.exit_prompt = exit_prompt_;
+            exit_prompt_ = false; // one-shot: the popup owns itself after open
             ui_.main_menu(sb, &show_ui_);
             ui_.sidebar(sb, &show_ui_, &sidebar_w_px_);
             if (edit_mode_ != mode_before && cmd_ == Cmd::None) {
@@ -593,6 +686,13 @@ void App::main_loop() {
                 case SidebarAction::Frame: refit_selection(); break;
                 case SidebarAction::Open: open_file_dialog(); break;
                 case SidebarAction::ExportStl: export_mesh(false); break;
+                case SidebarAction::ExportStlQuit:
+                    export_mesh(false);
+                    if (!dirty_) { // export succeeded — safe to leave
+                        quit_confirmed_ = true;
+                        glfwSetWindowShouldClose(window_, GLFW_TRUE);
+                    }
+                    break;
                 case SidebarAction::ExportPly: export_mesh(true); break;
                 case SidebarAction::Screenshot: screenshot_pending_ = true; break;
                 case SidebarAction::Quit: glfwSetWindowShouldClose(window_, GLFW_TRUE); break;
@@ -605,6 +705,12 @@ void App::main_loop() {
                 case SidebarAction::Layout1: set_view_layout(1); break;
                 case SidebarAction::Layout2: set_view_layout(2); break;
                 case SidebarAction::Layout4: set_view_layout(4); break;
+                case SidebarAction::OpenRecovery: load_recovery(); break;
+                case SidebarAction::QuitDiscard:
+                    save_recovery(); // last insurance before the edits vanish
+                    quit_confirmed_ = true;
+                    glfwSetWindowShouldClose(window_, GLFW_TRUE);
+                    break;
                 default: break;
             }
             if (sb.clicked_solid >= 0 && cmd_ == Cmd::None) {
