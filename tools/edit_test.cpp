@@ -84,6 +84,32 @@ int main() {
         CHECK(diagonal_feature, "localized reclassification exposes the new crease edge");
     }
 
+    // Reclassifying one edited face must not merge or recolor unrelated
+    // authored faces elsewhere in the same persistent object.
+    {
+        EditMesh local;
+        local.pos = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
+                     {3, 0, 0}, {4, 0, 0}, {4, 1, 0}, {3, 1, 0}};
+        local.tris = {{0, 1, 2}, {0, 2, 3}, {4, 5, 6}, {4, 6, 7}};
+        local.tri_material = {0, 0, 2, 6};
+        local.tri_solid = {0, 0, 0, 0};
+        std::vector<uint32_t> authored = {7, 7, 8, 9};
+        local.rebuild_topology(30.0f, &authored);
+        const uint32_t untouched_a = local.tri_face[2];
+        const uint32_t untouched_b = local.tri_face[3];
+
+        local.pos[1].z = 1.0f;
+        std::vector<uint32_t> mixed = {EditMesh::kNone, EditMesh::kNone,
+                                       untouched_a, untouched_b};
+        local.rebuild_topology(30.0f, &mixed);
+        CHECK(local.faces.size() == 4,
+              "localized rebuild splits the edit without merging untouched faces");
+        CHECK(local.tri_face[2] != local.tri_face[3],
+              "untouched authored face boundary remains exact");
+        CHECK(local.tri_material[2] == 2 && local.tri_material[3] == 6,
+              "localized rebuild preserves unrelated per-face materials");
+    }
+
     // Unseeded mesh imports keep source-vertex encounter order. Greedy epsilon
     // clustering is non-transitive: A is near B and B is near C, while A and C
     // are distinct. Encountering triangle corners first would let B absorb both
@@ -493,6 +519,33 @@ int main() {
               "sphere rests on the floor");
         EditMesh cone = EditMesh::from_mesh(make_cone(60, 100));
         CHECK(cone.solid_count == 1, "cone welds to one solid");
+    }
+
+    // Appending/deleting other objects must not reclassify surviving authored
+    // coplanar faces or harmonize their distinct materials.
+    {
+        EditMesh authored;
+        authored.pos = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}};
+        authored.tris = {{0, 1, 2}, {0, 2, 3}};
+        authored.tri_material = {2, 6};
+        authored.tri_solid = {0, 0};
+        std::vector<uint32_t> seeds = {10, 11};
+        authored.rebuild_topology(30.0f, &seeds);
+
+        EditMesh added = EditMesh::from_mesh(make_box(1, 1, 1));
+        authored.append(added);
+        CHECK(authored.tri_face[0] != authored.tri_face[1],
+              "append preserves authored coplanar face boundaries");
+        CHECK(authored.tri_material[0] == 2 && authored.tri_material[1] == 6,
+              "append preserves authored per-face materials");
+
+        authored.delete_solids({1});
+        seeds = authored.tri_face;
+        authored.rebuild_topology(30.0f, &seeds);
+        CHECK(authored.tri_face[0] != authored.tri_face[1],
+              "delete compaction preserves surviving authored face boundaries");
+        CHECK(authored.tri_material[0] == 2 && authored.tri_material[1] == 6,
+              "delete compaction preserves surviving face materials");
     }
 
     std::printf("edit_test: %d checks, %d failures\n", checks, fails);

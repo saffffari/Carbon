@@ -17,6 +17,7 @@
 #include <atomic>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 struct GLFWwindow;
@@ -80,6 +81,8 @@ private:
     void advance_command();                   // click / enter progresses the stage
     void cancel_command(bool restore);
     void commit_edit(const glm::mat4& M, bool keep_selection = false);
+    bool transform_active() const;
+    void reset_transform_state();
     void apply_numeric();
     void begin_drag_flags();
     void push_undo();
@@ -158,8 +161,9 @@ private:
 
     // --- selection -------------------------------------------------------------
     std::vector<uint32_t> sel_;           // ids; meaning depends on sel_kind_
-    std::vector<uint32_t> clip_solids_;   // ctrl+C buffer (object ids)
+    EditMesh clip_mesh_;                  // ctrl+C geometry snapshot (cross-file safe)
     std::atomic<bool> dialog_active_{false}; // ctrl+O picker (background thread)
+    std::thread dialog_thread_;
     std::mutex dialog_mx_;
     std::string dialog_path_;
     EditMode sel_kind_ = EditMode::Object;
@@ -232,6 +236,8 @@ private:
     float prev_env_gain_ = -1.0f, prev_env_rot_ = -1.0f;
     float prev_env_sat_ = -1.0f, prev_env_amb_ = -1.0f;
     bool prev_env_ground_ = false;
+    float prev_env_ground_z_scale_ = -1.0f;
+    float prev_env_ground_z_offset_ = 2.0f;
     uint32_t prev_pt_w_ = 0, prev_pt_h_ = 0;
 
     DisplayMode display_ = DisplayMode::Shaded;
@@ -242,6 +248,8 @@ private:
     float env_rot_deg_ = 0.0f;
     float env_gain_ = 1.0f;
     bool env_ground_ = false;  // HDRI ground projection (dome + shadow floor)
+    float env_ground_z_scale_ = 1.0f;  // projected floor footprint multiplier
+    float env_ground_z_offset_ = 0.0f; // floor shift from model min, in scene radii
     float env_sat_ = 1.0f;     // HDRI saturation grade (1 = as shot)
     float env_ambient_ = 0.05f; // white dome fill; lifts shadows (env-scaled)
 

@@ -9,14 +9,15 @@ namespace photon {
 
 struct Mesh;
 
-// Push constants for the RT pipeline (112 bytes; < the 128-byte guaranteed min).
+// Push constants for the RT pipeline (exactly the Vulkan-guaranteed 128 bytes).
 struct RtPush {
     glm::mat4 inv_viewproj; // clip -> world, to spawn primary rays
     glm::vec4 cam_pos;      // xyz = eye
     glm::vec4 light_dir;    // x = env rotation (radians)
     glm::vec4 params;       // x = frame idx, y = env gain, z = env bg on, w = scene radius
-    glm::vec4 ground;       // xy = dome center, z = floor height, w = projection on/off
+    glm::vec4 ground;       // xy = dome center, z = floor height, w = 0 disabled else Z scale
 };
+static_assert(sizeof(RtPush) == 128, "RtPush must match the shader push-constant block");
 
 // Hardware path tracer: BLAS/TLAS from the render mesh, a real rgen / rmiss /
 // rchit pipeline + SBT. rgen runs a progressive path trace (cosine diffuse +

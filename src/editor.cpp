@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <unordered_map>
 
 namespace photon {
 
@@ -44,6 +45,120 @@ glm::mat4 scale_axis(const glm::vec3& o, const glm::vec3& a, float f) {
 glm::mat4 rotate_about(const glm::vec3& c, const glm::vec3& axis, float angle) {
     return glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), angle, axis) *
            glm::translate(glm::mat4(1.0f), -c);
+}
+
+bool near_identity(const glm::mat4& m) {
+    const glm::mat4 identity(1.0f);
+    for (int c = 0; c < 4; ++c)
+        for (int r = 0; r < 4; ++r)
+            if (std::fabs(m[c][r] - identity[c][r]) > 1e-7f) return false;
+    return true;
+}
+
+// duplicate_solids() emits triangles in face/tris order. Mirror that order so
+// the subsequent rebuild retains imported B-rep face and material boundaries
+// on both the source objects and their copies.
+std::vector<uint32_t> face_seeds_for_duplicate(const EditMesh& em,
+                                               const std::vector<uint32_t>& solids) {
+    if (em.tri_face.size() != em.tris.size()) return {};
+    std::vector<uint8_t> take(em.solid_count, 0);
+    for (uint32_t s : solids)
+        if (s < take.size()) take[s] = 1;
+
+    std::vector<uint32_t> seeds = em.tri_face;
+    for (const EditMesh::Face& f : em.faces) {
+        if (f.solid >= take.size() || !take[f.solid]) continue;
+        for (uint32_t t : f.tris) seeds.push_back(em.tri_face[t]);
+    }
+    return seeds;
+}
+
+// Keep authored ids for untouched/whole-moved faces and mark only partially
+// deformed faces for local region-growing. EditMesh::rebuild_topology treats
+// kNone seeds as that reclassification neighborhood.
+std::vector<uint32_t> face_seeds_for_transform(const EditMesh& em,
+                                               const std::vector<uint32_t>& verts) {
+    if (em.tri_face.size() != em.tris.size()) return {};
+    std::vector<uint32_t> seeds = em.tri_face;
+    std::vector<uint8_t> moving(em.pos.size(), 0);
+    for (uint32_t v : verts)
+        if (v < moving.size()) moving[v] = 1;
+
+    for (const EditMesh::Face& face : em.faces) {
+        bool any = false;
+        bool all = true;
+        for (uint32_t t : face.tris) {
+            if (t >= em.tris.size()) continue;
+            const glm::uvec3& tri = em.tris[t];
+            for (uint32_t v : {tri.x, tri.y, tri.z}) {
+                const bool moved = v < moving.size() && moving[v];
+                any |= moved;
+                all &= moved;
+            }
+        }
+        if (any && !all)
+            for (uint32_t t : face.tris)
+                if (t < seeds.size()) seeds[t] = EditMesh::kNone;
+    }
+    return seeds;
+}
+
+// PushPull changes topology, but only around the pulled face. Preserve every
+// pre-existing logical face and classify each new wall pair against the old
+// face on its stationary boundary edge. Smooth continuations inherit that
+// face seed; genuinely new/sharp walls receive a fresh seed.
+std::vector<uint32_t> face_seeds_for_pushpull(const EditMesh& prepared,
+                                              const EditMesh& before,
+                                              const std::vector<uint8_t>& moving) {
+    const size_t old_tri_count = before.tris.size();
+    if (before.tri_face.size() != old_tri_count || old_tri_count > prepared.tris.size())
+        return {};
+
+    std::vector<uint32_t> seeds(prepared.tris.size(), EditMesh::kNone);
+    std::copy(before.tri_face.begin(), before.tri_face.end(), seeds.begin());
+    uint32_t next_seed = 0;
+    for (uint32_t f : before.tri_face)
+        if (f != EditMesh::kNone) next_seed = std::max(next_seed, f + 1);
+
+    auto edge_key = [](uint32_t a, uint32_t b) {
+        if (a > b) std::swap(a, b);
+        return ((uint64_t)a << 32) | b;
+    };
+    std::unordered_map<uint64_t, uint32_t> old_edge_tri;
+    old_edge_tri.reserve(old_tri_count * 2);
+    for (uint32_t t = 0; t < old_tri_count; ++t) {
+        const glm::uvec3& tr = prepared.tris[t];
+        const uint32_t v[3] = {tr.x, tr.y, tr.z};
+        for (int k = 0; k < 3; ++k)
+            old_edge_tri.emplace(edge_key(v[k], v[(k + 1) % 3]), t);
+    }
+
+    const float cos_crease = std::cos(glm::radians(30.0f));
+    for (size_t t = old_tri_count; t < prepared.tris.size(); t += 2) {
+        if (t + 1 >= prepared.tris.size()) return {};
+        uint32_t stationary[2] = {EditMesh::kNone, EditMesh::kNone};
+        int stationary_count = 0;
+        for (uint32_t tri : {(uint32_t)t, (uint32_t)t + 1})
+            for (int k = 0; k < 3; ++k) {
+                const uint32_t v = prepared.tris[tri][k];
+                if (v < moving.size() && moving[v]) continue;
+                if (stationary[0] == v || stationary[1] == v) continue;
+                if (stationary_count < 2) stationary[stationary_count] = v;
+                ++stationary_count;
+            }
+
+        uint32_t seed = next_seed++;
+        if (stationary_count == 2) {
+            auto it = old_edge_tri.find(edge_key(stationary[0], stationary[1]));
+            if (it != old_edge_tri.end() && it->second < before.tri_face.size() &&
+                glm::dot(prepared.tri_normal((uint32_t)t),
+                         prepared.tri_normal(it->second)) >= cos_crease)
+                seed = before.tri_face[it->second];
+        }
+        seeds[t] = seed;
+        seeds[t + 1] = seed;
+    }
+    return seeds;
 }
 
 // Signed angle from va to vb around unit axis n (vectors get projected onto
@@ -136,15 +251,21 @@ int App::pick(EditMode mode) const {
 
 void App::selection_verts(std::vector<uint32_t>* out) const {
     out->clear();
+    auto blocked = [&](uint32_t solid) {
+        return (solid < solid_hidden_.size() && solid_hidden_[solid]) ||
+               (solid < solid_locked_.size() && solid_locked_[solid]);
+    };
     switch (sel_kind_) {
         case EditMode::Object:
             for (uint32_t s : sel_) {
+                if (blocked(s)) continue;
                 auto v = emesh_.solid_verts(s);
                 out->insert(out->end(), v.begin(), v.end());
             }
             break;
         case EditMode::Face:
             for (uint32_t f : sel_) {
+                if (f >= emesh_.faces.size() || blocked(emesh_.faces[f].solid)) continue;
                 auto v = emesh_.face_verts(f);
                 out->insert(out->end(), v.begin(), v.end());
             }
@@ -152,12 +273,17 @@ void App::selection_verts(std::vector<uint32_t>* out) const {
         case EditMode::Edge:
             for (uint32_t e : sel_)
                 if (e < emesh_.edges.size()) {
+                    const EditMesh::Edge& edge = emesh_.edges[e];
+                    const uint32_t t = edge.t0 != EditMesh::kNone ? edge.t0 : edge.t1;
+                    if (t >= emesh_.tri_solid.size() || blocked(emesh_.tri_solid[t]))
+                        continue;
                     out->push_back(emesh_.edges[e].v0);
                     out->push_back(emesh_.edges[e].v1);
                 }
             break;
         case EditMode::Point:
-            *out = sel_;
+            for (uint32_t v : sel_)
+                if (v < vert_solid_.size() && !blocked(vert_solid_[v])) out->push_back(v);
             break;
     }
     std::sort(out->begin(), out->end());
@@ -172,24 +298,64 @@ void App::push_undo() {
     redo_stack_.clear();
 }
 
+bool App::transform_active() const {
+    return cmd_ != Cmd::None || preview_active_ || gum_.kind != 0 || gum_try_ ||
+           gum_release_;
+}
+
+void App::reset_transform_state() {
+    cmd_ = Cmd::None;
+    cmd_stage_ = 0;
+    cmd_base_ = glm::vec3(0.0f);
+    cmd_dir_ = glm::vec3(0.0f);
+    cmd_axis_ = glm::vec3(0.0f, 0.0f, 1.0f);
+    cmd_ref_ = glm::vec3(0.0f);
+    cmd_value_ = 0.0f;
+    preview_active_ = false;
+    preview_ = glm::mat4(1.0f);
+    moving_flags_.clear();
+    cmd_verts_.clear();
+    numbuf_.clear();
+    backup_ = EditMesh{};
+
+    gum_ = GumballDrag{};
+    gum_center_ = glm::vec3(0.0f);
+    gum_valid_ = false;
+    gum_try_ = false;
+    gum_release_ = false;
+    gum_value_ = 0.0f;
+    click_pending_ = false;
+    lmb_down_ = false;
+    marquee_ = false;
+    marquee_finalize_ = false;
+}
+
 void App::undo() {
-    if (cmd_ != Cmd::None || undo_stack_.empty()) return;
+    if (transform_active() || undo_stack_.empty()) return;
     redo_stack_.push_back(emesh_);
     emesh_ = std::move(undo_stack_.back());
     undo_stack_.pop_back();
     sel_.clear();
     hover_ = -1;
+    dirty_ = true;
+    scene_radius_ = std::max(emesh_.radius(), 1e-4f);
+    camera_.set_scene_scale(scene_radius_);
+    rebuild_grid();
     rebuild_render_data();
     hint_ = "UNDO";
 }
 
 void App::redo() {
-    if (cmd_ != Cmd::None || redo_stack_.empty()) return;
+    if (transform_active() || redo_stack_.empty()) return;
     undo_stack_.push_back(emesh_);
     emesh_ = std::move(redo_stack_.back());
     redo_stack_.pop_back();
     sel_.clear();
     hover_ = -1;
+    dirty_ = true;
+    scene_radius_ = std::max(emesh_.radius(), 1e-4f);
+    camera_.set_scene_scale(scene_radius_);
+    rebuild_grid();
     rebuild_render_data();
     hint_ = "REDO";
 }
@@ -216,6 +382,7 @@ static void all_ids(const photon::EditMesh& em, photon::EditMode mode,
             if (!blocked(em.faces[f].solid)) out->push_back(f);
     } else if (mode == EditMode::Edge) {
         for (uint32_t e = 0; e < (uint32_t)em.edges.size(); ++e) {
+            if (!em.edges[e].feature) continue;
             uint32_t t = (em.edges[e].t0 != photon::EditMesh::kNone) ? em.edges[e].t0
                                                                      : em.edges[e].t1;
             if (t < em.tri_solid.size() && !blocked(em.tri_solid[t])) out->push_back(e);
@@ -227,7 +394,7 @@ static void all_ids(const photon::EditMesh& em, photon::EditMode mode,
 }
 
 void App::select_all() {
-    if (cmd_ != Cmd::None || emesh_.empty()) return;
+    if (transform_active() || emesh_.empty()) return;
     all_ids(emesh_, edit_mode_, solid_hidden_, solid_locked_, feature_verts_, vert_solid_,
             &sel_);
     sel_kind_ = edit_mode_;
@@ -235,7 +402,7 @@ void App::select_all() {
 }
 
 void App::invert_selection() {
-    if (cmd_ != Cmd::None || emesh_.empty()) return;
+    if (transform_active() || emesh_.empty()) return;
     std::vector<uint32_t> all;
     all_ids(emesh_, edit_mode_, solid_hidden_, solid_locked_, feature_verts_, vert_solid_,
             &all);
@@ -249,31 +416,64 @@ void App::invert_selection() {
 }
 
 void App::copy_selection() {
+    if (transform_active()) return;
     if (sel_kind_ != EditMode::Object || sel_.empty()) {
         hint_ = "CTRL+C: SELECT OBJECTS FIRST";
         return;
     }
-    clip_solids_ = sel_;
-    hint_ = "COPIED " + std::to_string(clip_solids_.size()) +
-            (clip_solids_.size() == 1 ? " OBJECT" : " OBJECTS");
+    std::vector<uint8_t> take(emesh_.solid_count, 0);
+    size_t selected_count = 0;
+    for (uint32_t s : sel_)
+        if (s < emesh_.solid_count &&
+            !(s < solid_hidden_.size() && solid_hidden_[s]) &&
+            !(s < solid_locked_.size() && solid_locked_[s]) && !take[s]) {
+            take[s] = 1;
+            ++selected_count;
+        }
+    if (selected_count == 0) {
+        hint_ = "COPY: SELECTION IS HIDDEN OR LOCKED";
+        return;
+    }
+
+    // Own a geometry snapshot, not live solid ids. Later deletion, material
+    // edits, id reuse, or opening another file cannot change what Paste means.
+    clip_mesh_ = emesh_;
+    std::vector<uint32_t> remove;
+    for (uint32_t s = 0; s < emesh_.solid_count; ++s)
+        if (!take[s]) remove.push_back(s);
+    clip_mesh_.delete_solids(remove);
+
+    std::vector<uint32_t> dense(emesh_.solid_count, EditMesh::kNone);
+    uint32_t next = 0;
+    for (uint32_t& s : clip_mesh_.tri_solid) {
+        if (s >= dense.size()) continue;
+        if (dense[s] == EditMesh::kNone) dense[s] = next++;
+        s = dense[s];
+    }
+    clip_mesh_.solid_count = next;
+    const std::vector<uint32_t> face_seeds = clip_mesh_.tri_face;
+    clip_mesh_.rebuild_topology(
+        30.0f, face_seeds.size() == clip_mesh_.tris.size() ? &face_seeds : nullptr);
+
+    hint_ = "COPIED " + std::to_string(clip_mesh_.solid_count) +
+            (clip_mesh_.solid_count == 1 ? " OBJECT" : " OBJECTS");
 }
 
 void App::paste_clipboard() {
-    if (cmd_ != Cmd::None || clip_solids_.empty()) return;
-    // Drop ids whose object has since been deleted.
-    std::vector<uint8_t> live(emesh_.solid_count, 0);
-    for (uint32_t s : emesh_.tri_solid)
-        if (s < live.size()) live[s] = 1;
-    std::vector<uint32_t> src;
-    for (uint32_t s : clip_solids_)
-        if (s < live.size() && live[s]) src.push_back(s);
-    if (src.empty()) { hint_ = "PASTE: SOURCE OBJECTS GONE"; return; }
+    if (transform_active() || clip_mesh_.empty()) return;
 
     backup_ = emesh_;
     push_undo();
     uint32_t before = emesh_.solid_count;
-    emesh_.duplicate_solids(src);
-    emesh_.rebuild_topology();
+    const bool first = emesh_.empty();
+    emesh_.append(clip_mesh_);
+    if (first) {
+        current_path_ = "untitled.stl";
+        file_name_ = "UNTITLED";
+    }
+    scene_radius_ = std::max(emesh_.radius(), 1e-4f);
+    camera_.set_scene_scale(scene_radius_);
+    rebuild_grid();
     rebuild_render_data();
     // Pasted copies land in place, selected, gumball-ready to move away.
     edit_mode_ = EditMode::Object;
@@ -286,17 +486,40 @@ void App::paste_clipboard() {
 }
 
 void App::delete_selection() {
-    if (cmd_ != Cmd::None || sel_.empty()) return;
+    if (transform_active() || sel_.empty()) return;
     if (sel_kind_ == EditMode::Object || sel_kind_ == EditMode::Face) {
+        std::vector<uint32_t> targets;
+        for (uint32_t id : sel_) {
+            uint32_t solid = EditMesh::kNone;
+            if (sel_kind_ == EditMode::Object) {
+                if (id < emesh_.solid_count) solid = id;
+            } else if (id < emesh_.faces.size()) {
+                solid = emesh_.faces[id].solid;
+            }
+            if (solid == EditMesh::kNone ||
+                (solid < solid_hidden_.size() && solid_hidden_[solid]) ||
+                (solid < solid_locked_.size() && solid_locked_[solid]))
+                continue;
+            targets.push_back(id);
+        }
+        if (targets.empty()) {
+            hint_ = "DELETE: SELECTION IS HIDDEN OR LOCKED";
+            return;
+        }
         backup_ = emesh_;
         push_undo();
         if (sel_kind_ == EditMode::Object)
-            emesh_.delete_solids(sel_);
+            emesh_.delete_solids(targets);
         else
-            emesh_.delete_faces(sel_);
-        emesh_.rebuild_topology();
+            emesh_.delete_faces(targets);
+        const std::vector<uint32_t> face_seeds = emesh_.tri_face;
+        emesh_.rebuild_topology(
+            30.0f, face_seeds.size() == emesh_.tris.size() ? &face_seeds : nullptr);
         sel_.clear();
         hover_ = -1;
+        scene_radius_ = std::max(emesh_.radius(), 1e-4f);
+        camera_.set_scene_scale(scene_radius_);
+        rebuild_grid();
         rebuild_render_data();
         hint_ = "DELETED";
     } else {
@@ -314,7 +537,7 @@ void App::begin_drag_flags() {
 }
 
 void App::start_command(Cmd c) {
-    if (emesh_.empty() || cmd_ != Cmd::None) return;
+    if (emesh_.empty() || transform_active()) return;
 
     if (c == Cmd::PushPull) {
         // Face from the face-mode selection, else whatever face is hovered.
@@ -323,6 +546,12 @@ void App::start_command(Cmd c) {
             face = (int)sel_[0];
         else
             face = pick(EditMode::Face);
+        if (face >= 0 && (uint32_t)face < emesh_.faces.size()) {
+            const uint32_t solid = emesh_.faces[face].solid;
+            if ((solid < solid_hidden_.size() && solid_hidden_[solid]) ||
+                (solid < solid_locked_.size() && solid_locked_[solid]))
+                face = -1;
+        }
         if (face < 0) {
             hint_ = "PUSHPULL: HOVER OR SELECT A FACE";
             return;
@@ -350,7 +579,26 @@ void App::start_command(Cmd c) {
 
     backup_ = emesh_;
     if (c == Cmd::Copy) {
-        cmd_verts_ = emesh_.duplicate_solids(sel_);
+        std::vector<uint32_t> eligible;
+        for (uint32_t s : sel_)
+            if (s < emesh_.solid_count &&
+                !(s < solid_hidden_.size() && solid_hidden_[s]) &&
+                !(s < solid_locked_.size() && solid_locked_[s]))
+                eligible.push_back(s);
+        const std::vector<uint32_t> face_seeds =
+            face_seeds_for_duplicate(emesh_, eligible);
+        cmd_verts_ = emesh_.duplicate_solids(eligible);
+        if (cmd_verts_.empty()) {
+            emesh_ = backup_;
+            backup_ = EditMesh{};
+            hint_ = "NOTHING TO TRANSFORM";
+            return;
+        }
+        // duplicate_solids appends triangles, so tri_face/faces are stale until
+        // topology is rebuilt. Rendering that intermediate state can index past
+        // tri_face and is especially visible when Copy is started from a gizmo.
+        emesh_.rebuild_topology(
+            30.0f, face_seeds.size() == emesh_.tris.size() ? &face_seeds : nullptr);
         rebuild_render_data(); // the duplicate exists now; flags come at drag start
     } else {
         selection_verts(&cmd_verts_);
@@ -358,6 +606,7 @@ void App::start_command(Cmd c) {
     if (cmd_verts_.empty()) {
         hint_ = "NOTHING TO TRANSFORM";
         emesh_ = backup_;
+        backup_ = EditMesh{};
         return;
     }
     cmd_ = c;
@@ -367,37 +616,140 @@ void App::start_command(Cmd c) {
 }
 
 void App::cancel_command(bool restore) {
-    if (cmd_ == Cmd::None) return;
-    if (restore) emesh_ = backup_;
-    cmd_ = Cmd::None;
-    cmd_stage_ = 0;
-    preview_active_ = false;
-    preview_ = glm::mat4(1.0f);
-    moving_flags_.clear();
-    cmd_verts_.clear();
-    numbuf_.clear();
+    // Gumball drags share the preview machinery but intentionally do not claim
+    // cmd_. They still need their backup restored and moving flags cleared on
+    // Escape or a click-release with no motion.
+    if (!transform_active()) return;
+    // A queued gum_try_ has not captured a backup yet. Escape should simply
+    // discard that pending grab, never replace the scene with an older backup.
+    const bool has_geometry_backup = cmd_ != Cmd::None || preview_active_ || gum_.kind != 0;
+    if (restore && has_geometry_backup) emesh_ = backup_;
+    reset_transform_state();
     hint_.clear();
     rebuild_render_data();
 }
 
 void App::commit_edit(const glm::mat4& M, bool keep_selection) {
+    // Preparing PushPull mutates topology before preview, so a zero-distance
+    // confirmation must restore the backup. Other no-op transforms likewise
+    // should not create a dirty undo entry. Copy is the exception: an in-place
+    // duplicate is still an intentional result.
+    if (cmd_ != Cmd::Copy && near_identity(M)) {
+        cancel_command(true);
+        return;
+    }
+    // Ordinary transforms do not change triangle identity. Preserve logical
+    // face membership so moving an imported STEP part cannot merge adjacent
+    // coplanar B-rep faces or overwrite one face's material with another.
+    const bool pushpull = cmd_ == Cmd::PushPull;
+    std::vector<uint32_t> face_seeds = pushpull
+                                           ? std::vector<uint32_t>{}
+                                           : face_seeds_for_transform(emesh_, cmd_verts_);
+
+    struct EdgeHandle { uint32_t tri; int corner; };
+    struct PointHandle { uint32_t tri; int corner; };
+    std::vector<std::vector<uint32_t>> face_handles;
+    std::vector<EdgeHandle> edge_handles;
+    std::vector<PointHandle> point_handles;
+    if (keep_selection) {
+        if (sel_kind_ == EditMode::Face) {
+            for (uint32_t f : sel_)
+                if (f < emesh_.faces.size()) face_handles.push_back(emesh_.faces[f].tris);
+        } else if (sel_kind_ == EditMode::Edge) {
+            for (uint32_t e : sel_) {
+                if (e >= emesh_.edges.size()) continue;
+                const EditMesh::Edge& edge = emesh_.edges[e];
+                const uint32_t t = edge.t0 != EditMesh::kNone ? edge.t0 : edge.t1;
+                if (t >= emesh_.tris.size()) continue;
+                const glm::uvec3& tr = emesh_.tris[t];
+                const uint32_t v[3] = {tr.x, tr.y, tr.z};
+                for (int k = 0; k < 3; ++k) {
+                    const uint32_t a = v[k], b = v[(k + 1) % 3];
+                    if ((a == edge.v0 && b == edge.v1) ||
+                        (a == edge.v1 && b == edge.v0)) {
+                        edge_handles.push_back({t, k});
+                        break;
+                    }
+                }
+            }
+        } else if (sel_kind_ == EditMode::Point) {
+            // One topology scan, even for Select All on a large assembly.
+            std::vector<uint8_t> wanted(emesh_.pos.size(), 0);
+            size_t remaining = 0;
+            for (uint32_t selected : sel_)
+                if (selected < wanted.size() && !wanted[selected]) {
+                    wanted[selected] = 1;
+                    ++remaining;
+                }
+            for (uint32_t t = 0; t < emesh_.tris.size() && remaining; ++t)
+                for (int k = 0; k < 3; ++k) {
+                    const uint32_t v = emesh_.tris[t][k];
+                    if (v < wanted.size() && wanted[v]) {
+                        point_handles.push_back({t, k});
+                        wanted[v] = 0;
+                        --remaining;
+                    }
+                }
+        }
+    }
+
     push_undo(); // backup_ = pre-command mesh
     emesh_.transform_verts(cmd_verts_, M);
-    emesh_.rebuild_topology();
-    cmd_ = Cmd::None;
-    cmd_stage_ = 0;
-    preview_active_ = false;
-    preview_ = glm::mat4(1.0f);
-    moving_flags_.clear();
-    cmd_verts_.clear();
-    numbuf_.clear();
-    hint_.clear();
-    if (!keep_selection) {
+    if (pushpull) face_seeds = face_seeds_for_pushpull(emesh_, backup_, moving_flags_);
+    emesh_.rebuild_topology(
+        30.0f, face_seeds.size() == emesh_.tris.size() ? &face_seeds : nullptr);
+
+    hover_ = -1;
+    if (keep_selection) {
+        std::vector<uint32_t> remapped;
+        if (sel_kind_ == EditMode::Object) {
+            std::vector<uint8_t> live(emesh_.solid_count, 0);
+            for (uint32_t s : emesh_.tri_solid)
+                if (s < live.size()) live[s] = 1;
+            for (uint32_t s : sel_)
+                if (s < live.size() && live[s]) remapped.push_back(s);
+        } else if (sel_kind_ == EditMode::Face) {
+            for (const std::vector<uint32_t>& tris : face_handles)
+                for (uint32_t t : tris)
+                    if (t < emesh_.tri_face.size()) remapped.push_back(emesh_.tri_face[t]);
+        } else if (sel_kind_ == EditMode::Edge) {
+            std::unordered_map<uint64_t, uint32_t> feature_edge;
+            feature_edge.reserve(emesh_.edges.size());
+            for (uint32_t e = 0; e < emesh_.edges.size(); ++e) {
+                const EditMesh::Edge& edge = emesh_.edges[e];
+                if (!edge.feature) continue;
+                const uint32_t lo = std::min(edge.v0, edge.v1);
+                const uint32_t hi = std::max(edge.v0, edge.v1);
+                feature_edge[((uint64_t)lo << 32) | hi] = e;
+            }
+            for (const EdgeHandle& h : edge_handles) {
+                if (h.tri >= emesh_.tris.size()) continue;
+                const glm::uvec3& tr = emesh_.tris[h.tri];
+                const uint32_t a = tr[h.corner], b = tr[(h.corner + 1) % 3];
+                const uint32_t lo = std::min(a, b), hi = std::max(a, b);
+                auto it = feature_edge.find(((uint64_t)lo << 32) | hi);
+                if (it != feature_edge.end()) remapped.push_back(it->second);
+            }
+        } else {
+            const std::vector<uint32_t> feature = emesh_.feature_verts();
+            for (const PointHandle& h : point_handles) {
+                if (h.tri >= emesh_.tris.size()) continue;
+                const uint32_t v = emesh_.tris[h.tri][h.corner];
+                if (std::binary_search(feature.begin(), feature.end(), v))
+                    remapped.push_back(v);
+            }
+        }
+        std::sort(remapped.begin(), remapped.end());
+        remapped.erase(std::unique(remapped.begin(), remapped.end()), remapped.end());
+        sel_ = std::move(remapped);
+    } else {
         sel_.clear();
-        hover_ = -1;
     }
+    reset_transform_state();
+    hint_.clear();
     scene_radius_ = std::max(emesh_.radius(), 1e-4f);
     camera_.set_scene_scale(scene_radius_);
+    rebuild_grid();
     rebuild_render_data();
 }
 
@@ -531,12 +883,18 @@ void App::update_gumball() {
     // Centroid of the selection (preview-space while dragging).
     gum_valid_ = false;
     if (!show_gumball_ || emesh_.empty() || sel_.empty() || cmd_ != Cmd::None) {
-        if (gum_.kind == 0) return;
+        if (gum_.kind == 0) {
+            gum_try_ = false;
+            return;
+        }
     }
     if (gum_.kind == 0) {
         std::vector<uint32_t> verts;
         selection_verts(&verts);
-        if (verts.empty()) return;
+        if (verts.empty()) {
+            gum_try_ = false;
+            return;
+        }
         glm::vec3 c(0.0f);
         for (uint32_t v : verts) c += emesh_.pos[v];
         gum_center_ = c / (float)verts.size();

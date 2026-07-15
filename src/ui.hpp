@@ -40,6 +40,7 @@ enum class SidebarAction {
 
 // One object-tree row.
 struct SolidRow {
+    uint32_t id = 0; // persistent EditMesh solid id (rows may skip deleted-id gaps)
     std::string label;
     uint32_t tris = 0;
     bool visible = true;
@@ -68,6 +69,8 @@ struct SidebarState {
     float* env_sat = nullptr;
     float* env_ambient = nullptr;
     bool* env_ground = nullptr;
+    float* env_ground_z_scale = nullptr;
+    float* env_ground_z_offset = nullptr;
     bool* show_grid = nullptr;
     int view_layout = 1; // display only; switching goes through actions
     float* panel_obj_h = nullptr; // adjustable panel heights; <=0 = auto

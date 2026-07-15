@@ -364,11 +364,12 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
             h = std::clamp(*s.panel_obj_h, 60.0f, io.DisplaySize.y * 0.7f);
         ImGui::BeginChild("##objtree", ImVec2(0, h), ImGuiChildFlags_None);
         for (int i = 0; i < (int)s.solids.size(); ++i) {
+            const SolidRow& row = s.solids[i];
             bool selected = false;
             if (s.selected_solids)
                 for (uint32_t id : *s.selected_solids)
-                    if ((int)id == i) selected = true;
-            ImGui::PushID(i);
+                    if (id == row.id) selected = true;
+            ImGui::PushID((int)row.id);
             // Tiny isometric wire cube before the row (drawn over the indent).
             {
                 ImVec2 gp = ImGui::GetCursorScreenPos();
@@ -390,13 +391,12 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
                 gdl->AddLine(r1, bot, gc, 1.0f);
                 ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 16.0f);
             }
-            const SolidRow& row = s.solids[i];
             ImGui::PushStyleColor(ImGuiCol_Text,
                                   selected ? lin(ORANGE) : (row.visible ? lin(INK) : lin(MUTE)));
             float row_w = ImGui::GetContentRegionAvail().x;
             if (ImGui::Selectable(row.label.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick,
                                   ImVec2(row_w - 64.0f, 0))) {
-                s.clicked_solid = i;
+                s.clicked_solid = (int)row.id;
                 s.clicked_shift = io.KeyShift;
             }
             ImGui::PopStyleColor();
@@ -404,13 +404,15 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
             ImGui::SameLine(ImGui::GetContentRegionMax().x - 60.0f);
             ImGui::PushStyleColor(ImGuiCol_Text, row.visible ? lin(INK) : lin(MUTE));
             ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
-            if (ImGui::SmallButton(row.visible ? "O" : "-")) s.toggled_visible = i;
+            if (ImGui::SmallButton(row.visible ? "O" : "-"))
+                s.toggled_visible = (int)row.id;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip(row.visible ? "hide" : "show");
             ImGui::PopStyleColor(2);
             ImGui::SameLine(0, 2.0f);
             ImGui::PushStyleColor(ImGuiCol_Text, row.locked ? lin(ORANGE) : lin(MUTE));
             ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
-            if (ImGui::SmallButton(row.locked ? "L" : "l")) s.toggled_locked = i;
+            if (ImGui::SmallButton(row.locked ? "L" : "l"))
+                s.toggled_locked = (int)row.id;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip(row.locked ? "unlock" : "lock");
             ImGui::PopStyleColor(2);
             char buf[32];
@@ -556,6 +558,15 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
                               ImVec2(ImGui::GetContentRegionAvail().x, 0)))
                 *s.env_ground = !gon;
             ImGui::PopStyleColor(2);
+            if (*s.env_ground && s.env_ground_z_scale && s.env_ground_z_offset) {
+                ImGui::Dummy(ImVec2(0, 6));
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + kx * 0.5f - 46.0f - 18.0f);
+                knob("Z SCALE", s.env_ground_z_scale, 0.25f, 4.0f, BLUE,
+                     "%.2f", false, 1.0f);
+                ImGui::SameLine(0, 36.0f);
+                knob("Z OFFSET", s.env_ground_z_offset, -1.0f, 1.0f, BLUE,
+                     "%+.2f", false, 0.0f);
+            }
         }
     }
 

@@ -15,7 +15,7 @@ layout(push_constant) uniform PC {
     vec4 cam_pos;      // xyz = eye
     vec4 light_dir;    // x = env rotation (radians), y = saturation, z = ambient fill
     vec4 params;       // x = frame index, y = env gain, z = show env bg, w = scene radius
-    vec4 ground;       // xy = dome center, z = floor height, w = projection on/off
+    vec4 ground;       // xy = dome center, z = floor height, w = 0 disabled else Z scale
 } pc;                  // cam_pos.w = samples per frame
 
 struct Payload {
@@ -87,26 +87,28 @@ void main() {
             pay.t = -1.0;
             traceRayEXT(topLevelAS, gl_RayFlagsOpaqueEXT, 0xFFu, 0u, 0u, 0u,
                         origin, (bounce == 0) ? 1e-4 : eps, dir, tmax, 0);
+            // The projected ground is a real opaque plane in the path. Compare
+            // its analytic hit with the acceleration-structure hit so a raised
+            // Z OFFSET correctly hides geometry below it instead of behaving
+            // like a background decal.
+            float floor_t = -1.0;
+            if (pc.ground.w > 1e-6 && dir.z < -1e-5 && origin.z > pc.ground.z)
+                floor_t = (pc.ground.z - origin.z) / dir.z;
+            if (floor_t > 0.0 && (pay.t < 0.0 || floor_t < pay.t)) {
+                vec3 p = origin + dir * floor_t;
+                float H = pc.params.w * 1.8 * pc.ground.w; // virtual capture height
+                vec3 pd = normalize(p - vec3(pc.ground.xy, pc.ground.z + H));
+                vec3 base = env_radiance(pd);
+                vec3 sdir = cosine_sample(vec3(0.0, 0.0, 1.0), rng);
+                pay.t = -1.0;
+                traceRayEXT(topLevelAS, gl_RayFlagsOpaqueEXT, 0xFFu, 0u, 0u, 0u,
+                            p + vec3(0.0, 0.0, eps), eps, sdir, tmax, 0);
+                float vis = (pay.t < 0.0) ? 1.0 : 0.22; // caught shadow
+                if (bounce > 0 || pc.params.z > 0.5)
+                    radiance += throughput * base * vis;
+                break;
+            }
             if (pay.t < 0.0) {
-                // Escaped. Ground projection: downward rays land on a virtual
-                // floor whose color is the HDRI's lower hemisphere projected
-                // through the capture point — then one occlusion ray decides
-                // shadow, so the model stands IN the space and shades it.
-                if (pc.ground.w > 0.5 && dir.z < -1e-5 && origin.z > pc.ground.z) {
-                    float tf = (pc.ground.z - origin.z) / dir.z;
-                    vec3 p = origin + dir * tf;
-                    float H = pc.params.w * 1.8; // virtual capture height
-                    vec3 pd = normalize(p - vec3(pc.ground.xy, pc.ground.z + H));
-                    vec3 base = env_radiance(pd);
-                    vec3 sdir = cosine_sample(vec3(0.0, 0.0, 1.0), rng);
-                    pay.t = -1.0;
-                    traceRayEXT(topLevelAS, gl_RayFlagsOpaqueEXT, 0xFFu, 0u, 0u, 0u,
-                                p + vec3(0.0, 0.0, eps), eps, sdir, tmax, 0);
-                    float vis = (pay.t < 0.0) ? 1.0 : 0.22; // caught shadow
-                    if (bounce > 0 || pc.params.z > 0.5)
-                        radiance += throughput * base * vis;
-                    break;
-                }
                 // Primary rays show the sky only when the env-background flag
                 // is on (else the OP-1 void stays dark; the model still gets
                 // full HDRI light from bounce 1+).

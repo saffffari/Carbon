@@ -101,6 +101,10 @@ void App::init_window() {
 }
 
 void App::load_file(const std::string& path) {
+    if (transform_active()) {
+        hint_ = "FINISH OR CANCEL THE ACTIVE TRANSFORM FIRST";
+        return;
+    }
     std::string err;
     EditMesh loaded;
     if (file_is_step(path)) {
@@ -127,11 +131,13 @@ void App::load_file(const std::string& path) {
     }
     sel_.clear();
     hover_ = -1;
-    cmd_ = Cmd::None;
-    preview_active_ = false;
-    moving_flags_.clear();
+    reset_transform_state();
     undo_stack_.clear();
     redo_stack_.clear();
+    solid_hidden_.clear();
+    solid_locked_.clear();
+    hint_.clear();
+    dirty_ = false;
     emesh_ = std::move(loaded);
     if (mat_all_ >= 0) { // --mat N: whole-scene preset for headless smoke tests
         std::vector<uint32_t> all(emesh_.solid_count);
@@ -281,8 +287,13 @@ void App::refit_selection() {
 }
 
 void App::open_file_dialog() {
+    if (transform_active()) {
+        hint_ = "FINISH OR CANCEL THE ACTIVE TRANSFORM FIRST";
+        return;
+    }
     if (dialog_active_.exchange(true)) return; // one picker at a time
-    std::thread([this] {
+    if (dialog_thread_.joinable()) dialog_thread_.join();
+    dialog_thread_ = std::thread([this] {
         // kdialog (KDE) with a zenity fallback; both print the path on stdout.
         const char* cmd =
             system("command -v kdialog > /dev/null 2>&1") == 0
@@ -303,10 +314,11 @@ void App::open_file_dialog() {
             dialog_path_ = path;
         }
         dialog_active_ = false;
-    }).detach();
+    });
 }
 
 void App::add_primitive(int kind, float a, float b, float c) {
+    if (transform_active()) return;
     Mesh soup;
     const char* names[5] = {"BOX", "CYLINDER", "SPHERE", "CONE", "PLANE"};
     switch (kind) {
@@ -346,7 +358,7 @@ void App::add_primitive(int kind, float a, float b, float c) {
 }
 
 void App::export_mesh(bool ply) {
-    if (emesh_.empty()) return;
+    if (emesh_.empty() || transform_active()) return;
     std::string err, out;
     bool ok = false;
     if (ply) {
@@ -375,62 +387,107 @@ std::string App::recovery_path() {
     return std::string(home ? home : ".") + "/.local/share/6photon/recovery.6pr";
 }
 
-// 6PREC1: verbatim EditMesh state — positions, tris, materials, object ids,
-// source path. Loads back to exactly the mesh that was on screen.
+// 6PREC2: verbatim EditMesh state — positions, tris, materials, object ids,
+// logical face ids, and source path. V1 remains readable for older recovery
+// slots, though it did not contain exact imported face identity.
 void App::save_recovery() {
     if (emesh_.empty()) return;
+    // Copy and PushPull prepare topology before the user commits. During any
+    // live transform, recovery must serialize the last committed mesh rather
+    // than temporary duplicates, split vertices, or zero-height walls.
+    const bool have_backup = cmd_ != Cmd::None || preview_active_ || gum_.kind != 0;
+    const EditMesh& recovery = have_backup && !backup_.empty() ? backup_ : emesh_;
+    if (recovery.tri_material.size() != recovery.tris.size() ||
+        recovery.tri_solid.size() != recovery.tris.size() ||
+        recovery.tri_face.size() != recovery.tris.size())
+        return;
     std::filesystem::create_directories(
         std::filesystem::path(recovery_path()).parent_path());
     std::ofstream f(recovery_path(), std::ios::binary | std::ios::trunc);
     if (!f) return;
-    char magic[8] = {'6', 'P', 'R', 'E', 'C', '1', 0, 0};
-    uint32_t nv = (uint32_t)emesh_.pos.size(), nt = (uint32_t)emesh_.tris.size();
-    uint32_t np = (uint32_t)current_path_.size(), sc = emesh_.solid_count;
+    char magic[8] = {'6', 'P', 'R', 'E', 'C', '2', 0, 0};
+    uint32_t nv = (uint32_t)recovery.pos.size(), nt = (uint32_t)recovery.tris.size();
+    uint32_t np = (uint32_t)current_path_.size(), sc = recovery.solid_count;
     f.write(magic, 8);
     f.write((const char*)&nv, 4);
     f.write((const char*)&nt, 4);
     f.write((const char*)&sc, 4);
     f.write((const char*)&np, 4);
-    f.write((const char*)emesh_.pos.data(), (std::streamsize)nv * sizeof(glm::vec3));
-    f.write((const char*)emesh_.tris.data(), (std::streamsize)nt * sizeof(glm::uvec3));
-    f.write((const char*)emesh_.tri_material.data(), (std::streamsize)nt);
-    f.write((const char*)emesh_.tri_solid.data(), (std::streamsize)nt * 4);
+    f.write((const char*)recovery.pos.data(), (std::streamsize)nv * sizeof(glm::vec3));
+    f.write((const char*)recovery.tris.data(), (std::streamsize)nt * sizeof(glm::uvec3));
+    f.write((const char*)recovery.tri_material.data(), (std::streamsize)nt);
+    f.write((const char*)recovery.tri_solid.data(), (std::streamsize)nt * 4);
+    f.write((const char*)recovery.tri_face.data(), (std::streamsize)nt * 4);
     f.write(current_path_.data(), (std::streamsize)np);
     last_autosave_ = glfwGetTime();
     std::printf("[6photon] recovery saved (%u verts, %u tris)\n", nv, nt);
 }
 
 bool App::load_recovery() {
+    if (transform_active()) {
+        hint_ = "FINISH OR CANCEL THE ACTIVE TRANSFORM FIRST";
+        return false;
+    }
     std::ifstream f(recovery_path(), std::ios::binary);
     if (!f) { hint_ = "NO RECOVERY FILE"; return false; }
     char magic[8] = {};
     uint32_t nv = 0, nt = 0, sc = 0, np = 0;
     f.read(magic, 8);
-    if (std::memcmp(magic, "6PREC1", 6) != 0) { hint_ = "RECOVERY FILE UNREADABLE"; return false; }
+    const bool v1 = std::memcmp(magic, "6PREC1", 6) == 0;
+    const bool v2 = std::memcmp(magic, "6PREC2", 6) == 0;
+    if (!v1 && !v2) { hint_ = "RECOVERY FILE UNREADABLE"; return false; }
     f.read((char*)&nv, 4);
     f.read((char*)&nt, 4);
     f.read((char*)&sc, 4);
     f.read((char*)&np, 4);
+    constexpr uint32_t kMaxRecoveryVerts = 100000000;
+    constexpr uint32_t kMaxRecoveryTris = 100000000;
+    constexpr uint32_t kMaxRecoveryPath = 1u << 20;
+    if (!f || nv > kMaxRecoveryVerts || nt > kMaxRecoveryTris ||
+        sc > kMaxRecoveryTris ||
+        np > kMaxRecoveryPath) {
+        hint_ = "RECOVERY FILE UNREADABLE";
+        return false;
+    }
+    const uint64_t expected = 24ull + (uint64_t)nv * sizeof(glm::vec3) +
+                              (uint64_t)nt * sizeof(glm::uvec3) +
+                              (uint64_t)nt * (1 + 4 + (v2 ? 4 : 0)) + np;
+    std::error_code size_ec;
+    if (std::filesystem::file_size(recovery_path(), size_ec) != expected || size_ec) {
+        hint_ = "RECOVERY FILE TRUNCATED";
+        return false;
+    }
     EditMesh em;
     em.pos.resize(nv);
     em.tris.resize(nt);
     em.tri_material.resize(nt);
     em.tri_solid.resize(nt);
+    if (v2) em.tri_face.resize(nt);
     em.solid_count = sc;
     f.read((char*)em.pos.data(), (std::streamsize)nv * sizeof(glm::vec3));
     f.read((char*)em.tris.data(), (std::streamsize)nt * sizeof(glm::uvec3));
     f.read((char*)em.tri_material.data(), (std::streamsize)nt);
     f.read((char*)em.tri_solid.data(), (std::streamsize)nt * 4);
+    if (v2) f.read((char*)em.tri_face.data(), (std::streamsize)nt * 4);
     std::string src(np, ' ');
     f.read(src.data(), (std::streamsize)np);
     if (!f) { hint_ = "RECOVERY FILE TRUNCATED"; return false; }
+    for (const glm::uvec3& tri : em.tris)
+        if (tri.x >= nv || tri.y >= nv || tri.z >= nv) {
+            hint_ = "RECOVERY FILE UNREADABLE";
+            return false;
+        }
     em.recompute_bounds();
-    em.rebuild_topology();
+    const std::vector<uint32_t> face_seeds = em.tri_face;
+    em.rebuild_topology(30.0f, v2 ? &face_seeds : nullptr);
     if (em.empty()) { hint_ = "RECOVERY FILE EMPTY"; return false; }
+    reset_transform_state();
     emesh_ = std::move(em);
     undo_stack_.clear();
     redo_stack_.clear();
     sel_.clear();
+    solid_hidden_.clear();
+    solid_locked_.clear();
     hover_ = -1;
     current_path_ = src.empty() ? "recovered.stl" : src;
     file_name_ = std::filesystem::path(current_path_).filename().string() +
@@ -447,7 +504,9 @@ bool App::load_recovery() {
 }
 
 void App::poll_file_dialog() {
-    if (dialog_active_) return;
+    // Keep a completed picker result queued until a transform is resolved;
+    // otherwise a file chosen during a drag would be silently discarded.
+    if (dialog_active_ || transform_active()) return;
     std::string path;
     {
         std::lock_guard<std::mutex> lk(dialog_mx_);
@@ -675,6 +734,7 @@ void App::main_loop() {
                 if (tris == 0) continue; // stable ids: deleted objects leave gaps
                 char lbl[32];
                 std::snprintf(lbl, sizeof(lbl), "OBJECT %u", si + 1);
+                row.id = si;
                 row.label = lbl;
                 row.tris = tris;
                 row.visible = si < solid_hidden_.size() && !solid_hidden_[si];
@@ -692,6 +752,8 @@ void App::main_loop() {
             sb.env_sat = &env_sat_;
             sb.env_ambient = &env_ambient_;
             sb.env_ground = &env_ground_;
+            sb.env_ground_z_scale = &env_ground_z_scale_;
+            sb.env_ground_z_offset = &env_ground_z_offset_;
             sb.show_grid = &show_grid_;
             sb.show_hidden = &show_hidden_;
             sb.units = &units_;
@@ -706,16 +768,42 @@ void App::main_loop() {
             exit_prompt_ = false; // one-shot: the popup owns itself after open
             ui_.main_menu(sb, &show_ui_);
             ui_.sidebar(sb, &show_ui_, &sidebar_w_px_);
-            if (edit_mode_ != mode_before && cmd_ == Cmd::None) {
-                sel_.clear();
-                hover_ = -1;
+            if (edit_mode_ != mode_before) {
+                if (transform_active()) {
+                    edit_mode_ = mode_before;
+                } else {
+                    sel_.clear();
+                    hover_ = -1;
+                }
             }
-            if (sb.toggled_visible >= 0 && sb.toggled_visible < (int)solid_hidden_.size()) {
+            auto deselect_solid = [&](uint32_t solid) {
+                sel_.erase(std::remove_if(sel_.begin(), sel_.end(), [&](uint32_t id) {
+                    if (sel_kind_ == EditMode::Object) return id == solid;
+                    if (sel_kind_ == EditMode::Face)
+                        return id < emesh_.faces.size() && emesh_.faces[id].solid == solid;
+                    if (sel_kind_ == EditMode::Edge && id < emesh_.edges.size()) {
+                        const EditMesh::Edge& edge = emesh_.edges[id];
+                        const uint32_t t = edge.t0 != EditMesh::kNone ? edge.t0 : edge.t1;
+                        return t < emesh_.tri_solid.size() && emesh_.tri_solid[t] == solid;
+                    }
+                    return sel_kind_ == EditMode::Point && id < vert_solid_.size() &&
+                           vert_solid_[id] == solid;
+                }), sel_.end());
+                hover_ = -1;
+            };
+            if (!transform_active() && sb.toggled_visible >= 0 &&
+                sb.toggled_visible < (int)solid_hidden_.size()) {
                 solid_hidden_[sb.toggled_visible] ^= 1;
+                if (solid_hidden_[sb.toggled_visible])
+                    deselect_solid((uint32_t)sb.toggled_visible);
                 rebuild_render_data();
             }
-            if (sb.toggled_locked >= 0 && sb.toggled_locked < (int)solid_locked_.size())
+            if (!transform_active() && sb.toggled_locked >= 0 &&
+                sb.toggled_locked < (int)solid_locked_.size()) {
                 solid_locked_[sb.toggled_locked] ^= 1;
+                if (solid_locked_[sb.toggled_locked])
+                    deselect_solid((uint32_t)sb.toggled_locked);
+            }
             switch (sb.action) {
                 case SidebarAction::Move: start_command(Cmd::Move); break;
                 case SidebarAction::Copy: start_command(Cmd::Copy); break;
@@ -761,7 +849,7 @@ void App::main_loop() {
                     break;
                 default: break;
             }
-            if (sb.clicked_solid >= 0 && cmd_ == Cmd::None) {
+            if (sb.clicked_solid >= 0 && !transform_active()) {
                 edit_mode_ = EditMode::Object;
                 if (sel_kind_ != EditMode::Object) sel_.clear();
                 sel_kind_ = EditMode::Object;
@@ -776,7 +864,7 @@ void App::main_loop() {
             }
             // Material swatch: apply the preset to the face/object selection,
             // or to everything when nothing is selected.
-            if (sb.clicked_material >= 0 && cmd_ == Cmd::None && !emesh_.empty()) {
+            if (sb.clicked_material >= 0 && !transform_active() && !emesh_.empty()) {
                 uint8_t m = (uint8_t)sb.clicked_material;
                 backup_ = emesh_;
                 push_undo();
@@ -871,7 +959,6 @@ void App::main_loop() {
                                 srgb_to_linear(INK.b)};
         // Dark technical ink for edges ON light fills (near-black after ACES).
         const glm::vec3 ink_dark{0.010f, 0.010f, 0.012f};
-        const float edge_bias = 6e-5f; // NDC pull toward the eye (z-fight guard)
 
         const bool have_mesh = mesh_renderer_.ready() && !emesh_.empty();
         MeshPush push{};
@@ -898,6 +985,8 @@ void App::main_loop() {
                          prev_env_gain_ != env_gain_ || prev_env_rot_ != env_rot_deg_ ||
                          prev_env_sat_ != env_sat_ || prev_env_amb_ != env_ambient_ ||
                          prev_env_ground_ != env_ground_ ||
+                         prev_env_ground_z_scale_ != env_ground_z_scale_ ||
+                         prev_env_ground_z_offset_ != env_ground_z_offset_ ||
                          prev_pt_w_ != (uint32_t)fbw || prev_pt_h_ != (uint32_t)fbh;
             prev_geom_rev_ = geometry_rev_;
             prev_pt_vp_ = vp;
@@ -907,6 +996,8 @@ void App::main_loop() {
             prev_env_sat_ = env_sat_;
             prev_env_amb_ = env_ambient_;
             prev_env_ground_ = env_ground_;
+            prev_env_ground_z_scale_ = env_ground_z_scale_;
+            prev_env_ground_z_offset_ = env_ground_z_offset_;
             prev_pt_w_ = (uint32_t)fbw;
             prev_pt_h_ = (uint32_t)fbh;
             accum_count_ = reset ? 1 : accum_count_ + 1;
@@ -924,7 +1015,9 @@ void App::main_loop() {
             rp.params = glm::vec4((float)(frame_no_ % 100000), he ? env_gain_ : 0.0f,
                                   1.0f, scene_radius_); // env background ON in render mode
             glm::vec3 sc = emesh_.center();
-            rp.ground = glm::vec4(sc.x, sc.y, emesh_.bmin.z, env_ground_ ? 1.0f : 0.0f);
+            const float floor_z = emesh_.bmin.z + env_ground_z_offset_ * scene_radius_;
+            rp.ground = glm::vec4(sc.x, sc.y, floor_z,
+                                  env_ground_ ? env_ground_z_scale_ : 0.0f);
             rt_.render(ctx_, frame, rp, he ? he->view : VK_NULL_HANDLE, hdri_.sampler(),
                        mesh_renderer_.imperfection_view(), mesh_renderer_.imperfection_sampler());
             accum_.run(ctx_, frame, accum_count_, reset);
@@ -1026,7 +1119,9 @@ void App::main_loop() {
         if (have_mesh) {
             LinePush lp{};
             lp.mvp = view_vps[v];
-            lp.params = glm::vec4(edge_bias, 0.0f, 0.0f, 0.0f);
+            // A tiny D32-scale epsilon keeps coplanar visible edges continuous.
+            // The old 6e-5 NDC pull was 60x larger and exposed long hidden stubs.
+            lp.params = glm::vec4(1e-6f, 0.0f, 0.0f, 0.0f);
             lp.preview = preview_;
             switch (display_) {
                 case DisplayMode::Wireframe:
@@ -1040,17 +1135,15 @@ void App::main_loop() {
                     lines_.draw(frame.cmd, lp, true);
                     break;
                 case DisplayMode::Ghosted:
-                    if (light_object_) {
-                        // Faint light pass first (hidden structure), then crisp
-                        // dark edges depth-tested on the visible shell ON TOP.
+                    // Hidden structure is an explicit x-ray layer. The visible
+                    // shell is always depth-tested, for both light and dark fills.
+                    if (show_hidden_) {
                         lp.color = glm::vec4(ink_lin * 1.2f, 0.30f);
                         lines_.draw(frame.cmd, lp, false);
-                        lp.color = glm::vec4(ink_dark, 0.9f);
-                        lines_.draw(frame.cmd, lp, true);
-                    } else {
-                        lp.color = glm::vec4(ink_lin * 1.6f, 0.85f);
-                        lines_.draw(frame.cmd, lp, false);
                     }
+                    lp.color = light_object_ ? glm::vec4(ink_dark, 0.9f)
+                                             : glm::vec4(ink_lin * 1.6f, 0.85f);
+                    lines_.draw(frame.cmd, lp, true);
                     break;
                 case DisplayMode::Shaded:
                 case DisplayMode::PathTraced:
@@ -1104,6 +1197,10 @@ void App::load_settings() {
         else if (k == "env_sat") env_sat_ = v;
         else if (k == "env_ambient") env_ambient_ = v;
         else if (k == "env_ground") env_ground_ = (v != 0.0f);
+        else if (k == "env_ground_z_scale")
+            env_ground_z_scale_ = std::clamp(v, 0.25f, 4.0f);
+        else if (k == "env_ground_z_offset")
+            env_ground_z_offset_ = std::clamp(v, -1.0f, 1.0f);
         else if (k == "view_layout") view_layout_ = ((int)v == 2 || (int)v == 4) ? (int)v : 1;
         else if (k == "panel_obj_h") panel_obj_h_ = v;
         else if (k == "panel_mat_h") panel_mat_h_ = v;
@@ -1125,6 +1222,8 @@ void App::save_settings() {
       << "env_sat " << env_sat_ << "\n"
       << "env_ambient " << env_ambient_ << "\n"
       << "env_ground " << (env_ground_ ? 1 : 0) << "\n"
+      << "env_ground_z_scale " << env_ground_z_scale_ << "\n"
+      << "env_ground_z_offset " << env_ground_z_offset_ << "\n"
       << "view_layout " << view_layout_ << "\n"
       << "panel_obj_h " << panel_obj_h_ << "\n"
       << "panel_mat_h " << panel_mat_h_ << "\n"
@@ -1134,6 +1233,9 @@ void App::save_settings() {
 }
 
 void App::cleanup() {
+    // The picker worker captures App state. Keep App alive until it has
+    // finished instead of allowing a detached thread to write after teardown.
+    if (dialog_thread_.joinable()) dialog_thread_.join();
     save_settings();
     vkDeviceWaitIdle(ctx_.device());
     hdri_.shutdown(ctx_); // ImGui thumbnail descriptors must go before ImGui does
@@ -1173,7 +1275,7 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
         case GLFW_KEY_TAB:
             if (ctrl) { // ctrl+tab: cycle display modes
                 app->display_ = (DisplayMode)(((int)app->display_ + 1) % 4);
-            } else if (app->cmd_ == Cmd::None) {
+            } else if (!app->transform_active()) {
                 // tab: cycle edit modes (object -> point -> edge -> face)
                 app->edit_mode_ = (EditMode)(((int)app->edit_mode_ + 1) % 4);
                 app->sel_.clear();
@@ -1265,11 +1367,8 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             app->delete_selection();
             break;
         case GLFW_KEY_ESCAPE:
-            if (app->cmd_ != Cmd::None) {
+            if (app->transform_active()) {
                 app->cancel_command(true);
-            } else if (app->gum_.kind != 0) {
-                app->gum_ = GumballDrag{};   // drop the gumball drag
-                app->cancel_command(true);   // restore + clear preview flags
             } else if (app->marquee_ || app->lmb_down_) {
                 app->marquee_ = false;       // abandon an in-flight marquee
                 app->marquee_finalize_ = false;
@@ -1305,7 +1404,11 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
                 double mx = 0, my = 0;
                 glfwGetCursorPos(w, &mx, &my);
                 app->lmb_down_ = true;
-                app->gum_try_ = true; // gumball gets first claim on this press
+                // Arm a gumball probe only when one can actually exist. This
+                // keeps an empty-scene or gumball-off click from becoming a
+                // permanent "active transform" that blocks Open/Add.
+                app->gum_try_ = app->show_gumball_ && !app->emesh_.empty() &&
+                                !app->sel_.empty();
                 app->marquee_ = false;
                 app->marquee_a_ = app->marquee_b_ = glm::vec2((float)mx, (float)my);
             }
