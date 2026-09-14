@@ -1,4 +1,5 @@
 #include "mesh_loader.hpp"
+#include "format_io.hpp"
 
 #include <tinyply.h>
 
@@ -430,6 +431,8 @@ Mesh load_mesh(const std::string& path, std::string* err) {
         size_t n = std::strlen(e);
         return lower.size() >= n && lower.compare(lower.size() - n, n, e) == 0;
     };
+    if (has_ext(".off")) return load_off(path, err);
+    if (has_ext(".glb")) return load_glb(path, err);
     if (has_ext(".obj")) return load_obj(path, err);
     if (has_ext(".stl")) return load_stl(path, err);
     return load_ply_mesh(path, err);
@@ -437,6 +440,7 @@ Mesh load_mesh(const std::string& path, std::string* err) {
 
 bool file_is_mesh(const std::string& path) {
     std::string lower = to_lower(path);
+    if (lower.ends_with(".off") || lower.ends_with(".glb")) return true;
     if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".obj") == 0) return true;
     if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".stl") == 0) return true;
     if (!(lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".ply") == 0)) return false;

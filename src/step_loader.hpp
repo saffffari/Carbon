@@ -5,7 +5,7 @@
 
 namespace photon {
 
-// STEP/IGES import via OpenCASCADE (import-only — 6photon edits meshes and
+// STEP/IGES import via OpenCASCADE (import-only — carbon edits meshes and
 // exports mesh formats; B-rep round-tripping is explicitly out of scope, see
 // DESIGN.md). Tessellates with a bbox-relative deflection and hands the exact
 // B-rep face ids to EditMesh, so face selection and PushPull operate on real

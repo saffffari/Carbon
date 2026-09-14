@@ -31,7 +31,7 @@ bool fbx_supported() { return true; }
 static bool load_fbx(const std::string& path, EditMesh* out, std::string* err) {
     ufbx_load_opts opts = {};
     opts.generate_missing_normals = true;
-    // 6photon is Z-up right-handed (CAD). ufbx retargets whatever the file
+    // carbon is Z-up right-handed (CAD). ufbx retargets whatever the file
     // was authored in — Maya Y-up, Max Z-up — so parts land upright.
     opts.target_axes = ufbx_axes_right_handed_z_up;
     opts.target_unit_meters = 0.0; // keep the file's native units
@@ -73,7 +73,7 @@ static bool load_fbx(const std::string& path, EditMesh* out, std::string* err) {
                 tri_sid.push_back(sid);
             }
         }
-        ++sid; // one 6photon object per FBX node instance
+        ++sid; // one carbon object per FBX node instance
     }
     ufbx_free_scene(scene);
 
@@ -94,7 +94,7 @@ static bool load_fbx(const std::string& path, EditMesh* out, std::string* err) {
         if (err) *err = "FBX: welding produced an empty mesh";
         return false;
     }
-    std::printf("[6photon] FBX: %u objects -> %zu tris\n", sid, out->tris.size());
+    std::printf("[carbon] FBX: %u objects -> %zu tris\n", sid, out->tris.size());
     return true;
 }
 
@@ -163,7 +163,7 @@ static bool load_3dm(const std::string& path, EditMesh* out, std::string* err) {
             used = meshes.Count() > 0;
             if (!used)
                 std::fprintf(stderr,
-                             "[6photon] 3DM: a brep has no saved render mesh (re-save "
+                             "[carbon] 3DM: a brep has no saved render mesh (re-save "
                              "from Rhino with render meshes)\n");
         } else if (const ON_Extrusion* ex = ON_Extrusion::Cast(geo)) {
             if (const ON_Mesh* m = ex->m_mesh_cache.Mesh(ON::render_mesh)) {
@@ -191,7 +191,7 @@ static bool load_3dm(const std::string& path, EditMesh* out, std::string* err) {
         if (err) *err = "3DM: welding produced an empty mesh";
         return false;
     }
-    std::printf("[6photon] 3DM: %u objects -> %zu tris\n", sid, out->tris.size());
+    std::printf("[carbon] 3DM: %u objects -> %zu tris\n", sid, out->tris.size());
     return true;
 }
 
@@ -201,7 +201,7 @@ static bool load_3dm(const std::string& path, EditMesh* out, std::string* err) {
 namespace photon {
 bool rhino3dm_supported() { return false; }
 static bool load_3dm(const std::string&, EditMesh*, std::string* err) {
-    if (err) *err = "6photon was built without openNURBS (.3dm support)";
+    if (err) *err = "carbon was built without openNURBS (.3dm support)";
     return false;
 }
 } // namespace photon

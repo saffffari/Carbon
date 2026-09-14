@@ -8,6 +8,7 @@
 #include <stb_image_write.h>
 
 #include <cstdint>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -30,7 +31,11 @@ static std::string make_output_path() {
     char stamp[32];
     std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tm);
 
-    std::string name = std::string("photon-") + stamp + ".png";
+    const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count() % 1000;
+    static uint64_t sequence = 0;
+    std::string name = std::string("photon-") + stamp + "-" +
+                       std::to_string(milliseconds) + "-" + std::to_string(++sequence) + ".png";
 
     std::error_code ec;
     std::filesystem::path dir = "progress";

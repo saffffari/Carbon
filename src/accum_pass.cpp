@@ -12,6 +12,8 @@ namespace photon {
 struct AccumPC {
     uint32_t count;
     uint32_t reset;
+    uint32_t pass;
+    uint32_t denoise;
 };
 
 static void write_storage(VkDevice dev, VkDescriptorSet set, uint32_t binding, VkImageView view) {
@@ -30,19 +32,19 @@ static void write_storage(VkDevice dev, VkDescriptorSet set, uint32_t binding, V
 void AccumPass::init(VkContext& ctx) {
     device_ = ctx.device();
 
-    VkDescriptorSetLayoutBinding binds[2]{};
-    for (int i = 0; i < 2; ++i) {
+    VkDescriptorSetLayoutBinding binds[3]{};
+    for (int i = 0; i < 3; ++i) {
         binds[i].binding = (uint32_t)i;
         binds[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         binds[i].descriptorCount = 1;
         binds[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
     VkDescriptorSetLayoutCreateInfo slci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    slci.bindingCount = 2;
+    slci.bindingCount = 3;
     slci.pBindings = binds;
     VK_CHECK(vkCreateDescriptorSetLayout(device_, &slci, nullptr, &set_layout_));
 
-    VkDescriptorPoolSize psize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 * VkContext::FRAMES_IN_FLIGHT};
+    VkDescriptorPoolSize psize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * VkContext::FRAMES_IN_FLIGHT};
     VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pci.maxSets = VkContext::FRAMES_IN_FLIGHT;
     pci.poolSizeCount = 1;
@@ -76,15 +78,17 @@ void AccumPass::init(VkContext& ctx) {
     vkDestroyShaderModule(device_, cs, nullptr);
 }
 
-void AccumPass::run(VkContext& ctx, const FrameContext& f, uint32_t count, bool reset) {
+void AccumPass::run(VkContext& ctx, const FrameContext& f, uint32_t count, bool reset,
+                    VkImageView guide_view, bool denoise) {
     uint32_t fi = f.frame_index;
     write_storage(device_, sets_[fi], 0, ctx.hdr_view());
     write_storage(device_, sets_[fi], 1, ctx.accum_view());
+    write_storage(device_, sets_[fi], 2, guide_view);
 
     // HDR is in SHADER_READ_ONLY (after the scene pass); bring it to GENERAL for RW.
     transition_image(f.cmd, ctx.hdr_image(), VK_IMAGE_ASPECT_COLOR_BIT,
                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
-                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                     VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                      VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
@@ -96,15 +100,31 @@ void AccumPass::run(VkContext& ctx, const FrameContext& f, uint32_t count, bool 
                      reset ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_GENERAL,
                      VK_IMAGE_LAYOUT_GENERAL,
                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                      VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
     vkCmdBindPipeline(f.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
     vkCmdBindDescriptorSets(f.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1, &sets_[fi], 0, nullptr);
-    AccumPC pc{count, reset ? 1u : 0u};
+    AccumPC pc{count, reset ? 1u : 0u, 0u, denoise ? 1u : 0u};
     vkCmdPushConstants(f.cmd, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
     vkCmdDispatch(f.cmd, (f.extent.width + 7) / 8, (f.extent.height + 7) / 8, 1);
+
+    if (denoise && count < 128) {
+        // Filtering reads adjacent pixels. A separate dispatch and dependency
+        // are required: an in-place neighborhood filter races other workgroups.
+        transition_image(f.cmd, ctx.accum_image(), VK_IMAGE_ASPECT_COLOR_BIT,
+                         VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+        transition_image(f.cmd, ctx.hdr_image(), VK_IMAGE_ASPECT_COLOR_BIT,
+                         VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        pc.pass = 1u;
+        vkCmdPushConstants(f.cmd, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+        vkCmdDispatch(f.cmd, (f.extent.width + 7) / 8, (f.extent.height + 7) / 8, 1);
+    }
 
     // Back to SHADER_READ_ONLY for bloom / tonemap.
     transition_image(f.cmd, ctx.hdr_image(), VK_IMAGE_ASPECT_COLOR_BIT,

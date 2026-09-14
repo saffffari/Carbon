@@ -1,18 +1,17 @@
 #version 450
-// Progressive accumulation for true thin-lens depth of field. Each frame the
-// scene is rendered from a lens-jittered eye (converging on the focal point)
-// into the HDR target; this pass adds that sample into a persistent accumulator
-// and writes the running AVERAGE back into the HDR target (which bloom + tonemap
-// then read). While the view is still, samples accumulate and the bokeh
-// converges; any camera/param change resets the accumulator.
+// Accumulation and display-only denoise are separate dispatches. The filter
+// never feeds its result into the persistent sum, and fades out at 128 batches.
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0, rgba16f) uniform image2D hdr;   // in: this sample; out: average
 layout(binding = 1, rgba32f) uniform image2D accum; // running sum (persistent)
+layout(binding = 2, rgba16f) uniform readonly image2D guide; // normal + signed distance
 
 layout(push_constant) uniform PC {
     uint count; // samples accumulated INCLUDING this one (>= 1)
     uint reset; // 1 = restart (accum = this sample)
+    uint pass; // 0 = accumulate; 1 = geometry-guided display filter
+    uint denoise;
 } pc;
 
 void main() {
@@ -20,8 +19,42 @@ void main() {
     ivec2 sz = imageSize(hdr);
     if (p.x >= sz.x || p.y >= sz.y) return;
 
-    vec3 s = imageLoad(hdr, p).rgb;
-    vec3 acc = (pc.reset != 0u) ? s : imageLoad(accum, p).rgb + s;
-    imageStore(accum, p, vec4(acc, 1.0));
-    imageStore(hdr, p, vec4(acc / float(max(pc.count, 1u)), 1.0));
+    float count = float(max(pc.count, 1u));
+    if (pc.pass == 0u) {
+        vec3 s = imageLoad(hdr, p).rgb;
+        vec3 acc = (pc.reset != 0u) ? s : imageLoad(accum, p).rgb + s;
+        imageStore(accum, p, vec4(acc, 1.0));
+        imageStore(hdr, p, vec4(acc / count, 1.0));
+        return;
+    }
+
+    vec3 center = imageLoad(accum, p).rgb / count;
+    vec4 g = imageLoad(guide, p);
+    // Sky texture is already clean: don't soften its details. Floor and model
+    // have distinct distance signs so no backdrop leaks through silhouettes.
+    if (g.w == 0.0) {
+        imageStore(hdr, p, vec4(center, 1.0));
+        return;
+    }
+    const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+    float lum = dot(center, LUMA);
+    vec3 total = center;
+    float weights = 1.0;
+    for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
+        if (x == 0 && y == 0) continue;
+        ivec2 q = p + ivec2(x, y);
+        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, sz))) continue;
+        vec4 ng = imageLoad(guide, q);
+        if (sign(ng.w) != sign(g.w)) continue;
+        float normal_w = pow(max(dot(g.xyz, ng.xyz), 0.0), 32.0);
+        float depth_w = exp(-abs(g.w - ng.w) / max(abs(g.w) * 0.015, 0.002));
+        vec3 c = imageLoad(accum, q).rgb / count;
+        // Preserve high-contrast material boundaries as well as geometric ones.
+        float color_w = exp(-length(c - center) / (0.25 + 0.5 * lum));
+        float w = exp(-0.5 * float(x*x + y*y)) * normal_w * depth_w * color_w;
+        total += c * w;
+        weights += w;
+    }
+    float strength = min(0.85, max(0.0, 1.0 - count / 128.0));
+    imageStore(hdr, p, vec4(mix(center, total / weights, strength), 1.0));
 }

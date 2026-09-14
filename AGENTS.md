@@ -1,0 +1,136 @@
+# Carbon agent instructions
+
+These instructions apply to the entire repository.
+
+## Read first
+
+Before planning or changing product behavior, read these files completely:
+
+1. `README.md` — product identity, current capability status, build, controls.
+2. `GEOMETRY.md` — authoritative geometry scope and implementation contract.
+3. `DESIGN.md` — interaction and visual rules.
+
+Do not infer that a TARGET item in `GEOMETRY.md` already exists. Inspect the
+code and tests before reporting status.
+
+## Product invariant
+
+Carbon is an extremely fast manufacturing viewer and surgical geometry
+editor. It is not a general parametric CAD application.
+
+The canonical user loop is:
+
+> Open anything. Select the problem. Type the change. Save.
+
+Optimize for frequent minor edits: holes, clearance, face offsets, pockets,
+slots, bosses, tabs, trimming, straight chamfers, transforms, and export.
+
+Do not broaden the product toward assemblies, drawings, full feature history,
+general NURBS surfacing, arbitrary loft/shell/fillet systems, or a constraint
+solver without an explicit user decision. Do not make Parasolid, OpenCASCADE,
+or any other external kernel define the product interaction model.
+
+## Geometry rules
+
+- UI and command code submit typed operations through the Photon Geometry
+  boundary; never scatter direct third-party-kernel calls through the app.
+- Canonical operation intent and future canonical geometry use double
+  precision. Single-precision render meshes are derived caches.
+- Preserve stable body/face/edge identity for unaffected geometry.
+- Preserve document units and reject ambiguous conversions.
+- Pointer previews are disposable and may not mutate committed geometry.
+- Commits are atomic, validated, cancellable where slow, and create exactly one
+  undo entry. Failures leave the prior revision unchanged.
+- Never overwrite an imported source file by default.
+- Never describe mesh-backed output as exact B-rep geometry.
+- Topology-changing operations require manifold, winding, finite-value,
+  provenance, and determinism tests.
+- Prefer local affected-region rebuilds. Do not add a global topology rebuild
+  to pointer motion or every frame.
+
+## Dependency policy
+
+- The product owns its document model and operation semantics even when a
+  permissive component evaluates an operation.
+- New geometry dependencies must be isolated behind adapters, pinned to a
+  reviewed version, and accompanied by a license/redistribution note.
+- Manifold is the planned solid-mesh evaluator; Clipper2 is planned for 2D
+  clipping/offset only; OpenCASCADE is currently the STEP/IGES bridge.
+- Do not use Clipper2 triangulation without independent adversarial validation.
+- Do not add GPL or other product-affecting copyleft code without explicit
+  authorization.
+- Preserve the commercial redistribution warning in
+  `assets/imperfections/LICENSE-NOTE.md`.
+
+## Current implementation facts
+
+- `EditMesh` in `src/edit_mesh.*` is currently the editable welded triangle
+  model with logical faces, feature edges, and persistent solid IDs.
+- `src/geom/` is the Photon Geometry operation boundary: typed ops
+  (`ops.hpp`), solid validation (`validate.*`), 2D profiles + Clipper2
+  offset/boolean (`profile.*`), and the Manifold-backed evaluator
+  (`evaluate.cpp` — the only file that may touch Manifold). Manifold v3.5.2
+  is pinned in CMakeLists.txt; see `third_party/GEOMETRY-DEPS.md`.
+- UI command flow: `src/editor_ops.cpp` (chamfer, hole, inset, booleans,
+  mirror, split, patterns) and `src/editor_sketch.cpp` (work-plane profile
+  sketching + extrude) lower user input to `geom::evaluate` via
+  `App::commit_geom_op`. `tools/geom_test.cpp` is the headless op-layer test.
+- `src/step_loader.*` tessellates STEP/IGES with OpenCASCADE and retains source
+  face/solid identity; it does not retain an editable exact B-rep document.
+- PushPull previews with `EditMesh::pushpull_prepare()` (mesh cap-and-sidewall)
+  and commits through the exact `OffsetFace` operation for planar faces on
+  closed solids, with the mesh edit as labeled fallback.
+- `src/primitives.*` generates mesh primitives.
+- STL/PLY are the current edit exports. Exact edited STEP round-trip is not
+  implemented.
+- Transform previews run on the GPU; solid-op commits run synchronously on the
+  CPU interaction thread (worker offload is TARGET).
+
+Keep `README.md` and the status map in `GEOMETRY.md` accurate whenever these
+facts change.
+
+## Immediate implementation priority
+
+Follow the order in `GEOMETRY.md`:
+
+1. Operation/revision boundary, failure codes, validation, benchmarks.
+2. Lightweight 2D profiles and offsets.
+3. Extrude Add/Cut/Intersect behind a robust adapter.
+4. Hole, pocket, slot, boss, tab, and planar PushPull conveniences.
+5. Straight-edge chamfer and analytic metadata retention.
+6. Then the approved TARGET roadmap, `GEOMETRY.md` P5–P10: construction
+   geometry and snaps, threads and fasteners, editable operations, the
+   derived modifier pass, inspection and repair, hand-off exports.
+
+Avoid polishing a broad collection of half-working operations. Finish and
+validate one vertical slice before starting the next.
+
+## Coding and verification
+
+- Use C++20 and the existing style and namespace conventions.
+- Keep Vulkan rendering concerns separate from canonical geometry concerns.
+- Add headless tests to `tools/edit_test.cpp` or a focused new test executable
+  for every geometry or topology behavior.
+- Test success, intentional failure, cancel, undo/redo, stable IDs, multiple
+  bodies, material provenance, and malformed inputs.
+- Build and run the baseline checks:
+
+```sh
+cmake --build build -j
+./build/edit_test
+```
+
+- Run `git diff --check` before handoff.
+- Do not claim a feature works because it compiles; exercise its final
+  user-facing command path when possible.
+- Preserve unrelated user changes in a dirty worktree.
+
+## Documentation discipline
+
+- Lead status with **CURRENT**, **TARGET**, or **OPTIONAL** when ambiguity is
+  possible.
+- Keep product promises narrower than verified behavior.
+- Update controls only after the corresponding interaction exists.
+- Record exact versus mesh-backed limitations prominently.
+- `GEOMETRY.md` is authoritative for modeling architecture; link to it rather
+  than duplicating divergent specifications.

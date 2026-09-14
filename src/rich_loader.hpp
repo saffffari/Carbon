@@ -8,7 +8,7 @@ namespace photon {
 
 // Loaders for the "rich" scene formats — FBX (ufbx) and Rhino .3dm
 // (openNURBS when built in). Unlike the plain mesh formats these carry real
-// object structure, so every source node/object seeds a stable 6photon
+// object structure, so every source node/object seeds a stable carbon
 // object id, exactly like STEP solids do.
 bool file_is_rich(const std::string& path);
 bool load_rich(const std::string& path, EditMesh* out, std::string* err);

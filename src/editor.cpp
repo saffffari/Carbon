@@ -4,6 +4,7 @@
 // the vertex shaders via moving-flags + the preview matrix (no re-uploads
 // while dragging).
 #include "app.hpp"
+#include "edge_loop.hpp"
 
 #include "theme.hpp"
 
@@ -293,9 +294,16 @@ void App::selection_verts(std::vector<uint32_t>* out) const {
 void App::push_undo() {
     dirty_ = true; // an edit is now only in RAM — autosave has work to do
     undo_stack_.push_back(backup_);
-    if (undo_stack_.size() > kUndoCap)
+    // Frame records ride the stack in lockstep with their mesh revision
+    // (callers mutate alu_ only AFTER push_undo, so this snapshot is pre-op).
+    alu_undo_.push_back({alu_, alu_solids_});
+    if (undo_stack_.size() > kUndoCap) {
         undo_stack_.erase(undo_stack_.begin());
+        alu_undo_.erase(alu_undo_.begin());
+    }
     redo_stack_.clear();
+    alu_redo_.clear();
+    nurbs_capture_undo();
 }
 
 bool App::transform_active() const {
@@ -311,6 +319,10 @@ void App::reset_transform_state() {
     cmd_axis_ = glm::vec3(0.0f, 0.0f, 1.0f);
     cmd_ref_ = glm::vec3(0.0f);
     cmd_value_ = 0.0f;
+    rail_snap_host_ = 0;
+    op_face_ = EditMesh::kNone;
+    op_dval_[0] = op_dval_[1] = 0.0;
+    op_count_ = 0;
     preview_active_ = false;
     preview_ = glm::mat4(1.0f);
     moving_flags_.clear();
@@ -332,9 +344,16 @@ void App::reset_transform_state() {
 
 void App::undo() {
     if (transform_active() || undo_stack_.empty()) return;
+    nurbs_restore_undo(false);
     redo_stack_.push_back(emesh_);
     emesh_ = std::move(undo_stack_.back());
     undo_stack_.pop_back();
+    if (!alu_undo_.empty()) { // lockstep with the mesh revision
+        alu_redo_.push_back({std::move(alu_), std::move(alu_solids_)});
+        alu_ = std::move(alu_undo_.back().doc);
+        alu_solids_ = std::move(alu_undo_.back().map);
+        alu_undo_.pop_back();
+    }
     sel_.clear();
     hover_ = -1;
     dirty_ = true;
@@ -342,14 +361,22 @@ void App::undo() {
     camera_.set_scene_scale(scene_radius_);
     rebuild_grid();
     rebuild_render_data();
+    nurbs_finish_restore();
     hint_ = "UNDO";
 }
 
 void App::redo() {
     if (transform_active() || redo_stack_.empty()) return;
+    nurbs_restore_undo(true);
     undo_stack_.push_back(emesh_);
     emesh_ = std::move(redo_stack_.back());
     redo_stack_.pop_back();
+    if (!alu_redo_.empty()) {
+        alu_undo_.push_back({std::move(alu_), std::move(alu_solids_)});
+        alu_ = std::move(alu_redo_.back().doc);
+        alu_solids_ = std::move(alu_redo_.back().map);
+        alu_redo_.pop_back();
+    }
     sel_.clear();
     hover_ = -1;
     dirty_ = true;
@@ -357,6 +384,7 @@ void App::redo() {
     camera_.set_scene_scale(scene_radius_);
     rebuild_grid();
     rebuild_render_data();
+    nurbs_finish_restore();
     hint_ = "REDO";
 }
 
@@ -508,10 +536,12 @@ void App::delete_selection() {
         }
         backup_ = emesh_;
         push_undo();
-        if (sel_kind_ == EditMode::Object)
+        if (sel_kind_ == EditMode::Object) {
             emesh_.delete_solids(targets);
-        else
+            alu_on_delete(targets); // records of deleted rails/brackets/mounts
+        } else {
             emesh_.delete_faces(targets);
+        }
         const std::vector<uint32_t> face_seeds = emesh_.tri_face;
         emesh_.rebuild_topology(
             30.0f, face_seeds.size() == emesh_.tris.size() ? &face_seeds : nullptr);
@@ -537,7 +567,21 @@ void App::begin_drag_flags() {
 }
 
 void App::start_command(Cmd c) {
-    if (emesh_.empty() || transform_active()) return;
+    if (transform_active()) return;
+    if (is_sketch_cmd(c)) {
+        start_sketch_command(c); // sketching works in an empty document too
+        return;
+    }
+    if (is_frame_cmd(c)) {
+        start_frame_command(c); // a frame starts from nothing too (W on grid)
+        return;
+    }
+    if (emesh_.empty()) return;
+
+    if (is_geom_cmd(c)) {
+        start_geom_command(c);
+        return;
+    }
 
     if (c == Cmd::PushPull) {
         // Face from the face-mode selection, else whatever face is hovered.
@@ -557,6 +601,7 @@ void App::start_command(Cmd c) {
             return;
         }
         backup_ = emesh_;
+        op_face_ = (uint32_t)face; // exact-commit lowering needs the face id
         cmd_verts_ = emesh_.pushpull_prepare((uint32_t)face);
         cmd_base_ = emesh_.faces[face].center;
         cmd_dir_ = emesh_.faces[face].normal;
@@ -620,6 +665,12 @@ void App::cancel_command(bool restore) {
     // cmd_. They still need their backup restored and moving flags cleared on
     // Escape or a click-release with no motion.
     if (!transform_active()) return;
+    // Sketch paths are disposable; finishing/canceling them changes no mesh.
+    if (is_sketch_cmd(cmd_)) {
+        reset_transform_state();
+        if (restore) hint_.clear();
+        return;
+    }
     // A queued gum_try_ has not captured a backup yet. Escape should simply
     // discard that pending grab, never replace the scene with an older backup.
     const bool has_geometry_backup = cmd_ != Cmd::None || preview_active_ || gum_.kind != 0;
@@ -642,6 +693,23 @@ void App::commit_edit(const glm::mat4& M, bool keep_selection) {
     // face membership so moving an imported STEP part cannot merge adjacent
     // coplanar B-rep faces or overwrite one face's material with another.
     const bool pushpull = cmd_ == Cmd::PushPull;
+
+    // A PushPull commit lowers to the exact solid OffsetFace operation when
+    // the face is planar and its body is a closed solid. It evaluates against
+    // the pre-prepare backup (prepare already split the cap topologically);
+    // the robust path resolves self-intersections and true cuts. When the
+    // operation refuses (mesh not closed, face not planar), fall through to
+    // the legacy cap-and-sidewall mesh commit.
+    if (pushpull && op_face_ != EditMesh::kNone && !backup_.empty()) {
+        const double dist =
+            glm::dot(glm::dvec3(glm::vec3(preview_[3])), glm::dvec3(cmd_dir_));
+        char label[64];
+        std::snprintf(label, sizeof label, "%s %.2f %s", dist > 0 ? "PULL" : "PUSH",
+                      std::fabs(dist) / unit_scale(), unit_label());
+        if (std::fabs(dist) > 1e-9 &&
+            commit_geom_op(geom::OffsetFace{op_face_, dist}, label, &backup_))
+            return;
+    }
     std::vector<uint32_t> face_seeds = pushpull
                                            ? std::vector<uint32_t>{}
                                            : face_seeds_for_transform(emesh_, cmd_verts_);
@@ -694,6 +762,23 @@ void App::commit_edit(const glm::mat4& M, bool keep_selection) {
     }
 
     push_undo(); // backup_ = pre-command mesh
+    // Frame records follow their solids: whole-body rigid transforms carry
+    // the placement; sub-object surgery or scaling drops the record (the
+    // solid stops being what the record claims). Solids touched = owners of
+    // the moving verts.
+    if (!alu_.empty()) {
+        std::vector<uint32_t> touched;
+        for (uint32_t v : cmd_verts_)
+            if (v < vert_solid_.size()) {
+                const uint32_t s = vert_solid_[v];
+                if (std::find(touched.begin(), touched.end(), s) == touched.end())
+                    touched.push_back(s);
+            }
+        if (sel_kind_ == EditMode::Object || is_frame_cmd(cmd_))
+            alu_on_matrix(touched, M);
+        else
+            alu_on_delete(touched); // partial edit: record no longer true
+    }
     emesh_.transform_verts(cmd_verts_, M);
     if (pushpull) face_seeds = face_seeds_for_pushpull(emesh_, backup_, moving_flags_);
     emesh_.rebuild_topology(
@@ -747,6 +832,7 @@ void App::commit_edit(const glm::mat4& M, bool keep_selection) {
     }
     reset_transform_state();
     hint_.clear();
+    if (pushpull) hint_ = "MESH PUSHPULL (NOT A SOLID EDIT)";
     scene_radius_ = std::max(emesh_.radius(), 1e-4f);
     camera_.set_scene_scale(scene_radius_);
     rebuild_grid();
@@ -793,6 +879,18 @@ void App::apply_numeric() {
 }
 
 void App::advance_command() {
+    if (is_sketch_cmd(cmd_)) {
+        sketch_click();
+        return;
+    }
+    if (is_geom_cmd(cmd_)) {
+        geom_click(); // face/point pick stages; snap not always required
+        return;
+    }
+    if (is_frame_cmd(cmd_)) {
+        frame_click();
+        return;
+    }
     if (!cur_snap_.valid() && cmd_stage_ == 0) return;
     const glm::vec3 p = cur_snap_.point;
     switch (cmd_) {
@@ -889,15 +987,37 @@ void App::update_gumball() {
         }
     }
     if (gum_.kind == 0) {
-        std::vector<uint32_t> verts;
-        selection_verts(&verts);
-        if (verts.empty()) {
+        uint64_t selection_hash = uint64_t(sel_kind_);
+        for (auto id : sel_) selection_hash = (selection_hash ^ id) * 1099511628211ull;
+        if (gum_basis_revision_ != geometry_rev_ || gum_basis_selection_ != selection_hash || gum_basis_space_ != gizmo_space_) {
+            gum_axes_ = {glm::vec3(1,0,0), glm::vec3(0,1,0), glm::vec3(0,0,1)};
+            uint32_t face = EditMesh::kNone;
+            if (gizmo_space_ == 0 && sel_kind_ == EditMode::Face && !sel_.empty()) face = sel_.back();
+            else if (gizmo_space_ == 2 && !sel_.empty()) {
+                uint32_t body = sel_kind_ == EditMode::Object ? sel_.back() :
+                    sel_kind_ == EditMode::Face && sel_.back() < emesh_.faces.size() ? emesh_.faces[sel_.back()].solid : EditMesh::kNone;
+                size_t largest = 0;
+                for (uint32_t i=0; i<emesh_.faces.size(); ++i) {
+                    const auto& candidate = emesh_.faces[i];
+                    if (candidate.solid == body && candidate.planar && candidate.tris.size() > largest) { face=i; largest=candidate.tris.size(); }
+                }
+            }
+            if (face != EditMesh::kNone) gum_axes_ = face_axes(emesh_, face);
+            std::vector<uint32_t> verts;
+            selection_verts(&verts);
+            gum_cached_selection_valid_ = !verts.empty();
+            if (!verts.empty()) {
+                glm::dvec3 center(0.0);
+                for (uint32_t v : verts) center += glm::dvec3(emesh_.pos[v]);
+                gum_cached_center_ = glm::vec3(center / double(verts.size()));
+            }
+            gum_basis_revision_ = geometry_rev_; gum_basis_selection_ = selection_hash; gum_basis_space_ = gizmo_space_;
+        }
+        if (!gum_cached_selection_valid_) {
             gum_try_ = false;
             return;
         }
-        glm::vec3 c(0.0f);
-        for (uint32_t v : verts) c += emesh_.pos[v];
-        gum_center_ = c / (float)verts.size();
+        gum_center_ = gum_cached_center_;
         gum_valid_ = true;
     } else {
         gum_valid_ = true; // dragging: keep the gizmo alive on the grab center
@@ -921,7 +1041,7 @@ void App::update_gumball() {
                 gum_.kind = hit / 4;
                 gum_.axis = hit % 4;
                 gum_value_ = 0.0f;
-                glm::vec3 d = axis_dir(gum_.axis);
+                glm::vec3 d = gum_axes_[gum_.axis];
                 glm::vec2 cpx;
                 project_px(last_vp_, last_viewport_, gum_center_, &cpx);
                 if (gum_.kind == 1) {
@@ -950,7 +1070,7 @@ void App::update_gumball() {
     if (gum_.kind != 0) {
         double mx = 0, my = 0;
         glfwGetCursorPos(window_, &mx, &my);
-        glm::vec3 d = axis_dir(gum_.axis);
+        glm::vec3 d = gum_axes_[gum_.axis];
         glm::vec2 cpx;
         project_px(last_vp_, last_viewport_, gum_center_, &cpx);
         if (gum_.kind == 1) {
@@ -1030,7 +1150,7 @@ int App::gumball_hit(const glm::vec2& px) const {
     int best = -1;
     float best_d = kGumHitPx;
     for (int a = 0; a < 3; ++a) {
-        glm::vec3 d = axis_dir(a);
+        glm::vec3 d = gum_axes_[a];
         glm::vec2 a0, a1, sq;
         if (proj(gum_center_ + d * (0.30f * R), &a0) && proj(gum_center_ + d * R, &a1)) {
             glm::vec2 ab = a1 - a0;
@@ -1044,7 +1164,7 @@ int App::gumball_hit(const glm::vec2& px) const {
             if (dist < best_d) { best_d = dist; best = 3 * 4 + a; }
         }
         // Rotation circle: sample the polyline.
-        glm::vec3 u = axis_dir((a + 1) % 3), v = axis_dir((a + 2) % 3);
+        glm::vec3 u = gum_axes_[(a + 1) % 3], v = gum_axes_[(a + 2) % 3];
         for (int i = 0; i < 48; ++i) {
             float t0 = (float)i / 48.0f * 6.2831853f;
             glm::vec2 pp;
@@ -1071,7 +1191,7 @@ void App::draw_gumball(ImDrawList* dl) {
     float R = kGumR * per_px;
 
     for (int a = 0; a < 3; ++a) {
-        glm::vec3 d = axis_dir(a);
+        glm::vec3 d = gum_axes_[a];
         bool held = (gum_.kind != 0 && gum_.axis == a);
         ImU32 col = u32(held ? ORANGE : kAxisCol[a]);
         glm::vec2 a0, a1, sq;
@@ -1089,7 +1209,7 @@ void App::draw_gumball(ImDrawList* dl) {
         if (project_px(last_vp_, last_viewport_, C + d * (1.30f * R), &sq))
             dl->AddRectFilled(ImVec2(sq.x - 4, sq.y - 4), ImVec2(sq.x + 4, sq.y + 4), col);
         // Rotation circle (thin, translucent unless held).
-        glm::vec3 u = axis_dir((a + 1) % 3), v = axis_dir((a + 2) % 3);
+        glm::vec3 u = gum_axes_[(a + 1) % 3], v = gum_axes_[(a + 2) % 3];
         ImU32 ccol = held ? col
                           : ImGui::ColorConvertFloat4ToU32(ImVec4(
                                 lin(kAxisCol[a]).x, lin(kAxisCol[a]).y, lin(kAxisCol[a]).z, 0.45f));
@@ -1155,7 +1275,17 @@ void App::update_occlusion() {
 }
 
 void App::update_editor(int fb_w, int fb_h) {
-    if (emesh_.empty()) return;
+    if (emesh_.empty()) {
+        // Sketching (and its clicks) must work before any body exists — a
+        // grid sketch plus Extrude is how a part starts from nothing. Frame
+        // rails likewise (W on the empty grid starts a frame).
+        if (click_pending_) {
+            click_pending_ = false;
+            if (is_sketch_cmd(cmd_)) sketch_click();
+            else if (is_frame_cmd(cmd_)) frame_click();
+        }
+        return;
+    }
     (void)fb_w;
     (void)fb_h;
 
@@ -1351,7 +1481,19 @@ void App::update_editor(int fb_w, int fb_h) {
         if (cmd_ != Cmd::None) {
             advance_command();
         } else {
+            if (edit_mode_ == EditMode::Point && pick_nurbs_control()) return;
             int id = pick(edit_mode_);
+            if (click_ctrl_ && edit_mode_ == EditMode::Edge && sel_kind_ == EditMode::Edge && !sel_.empty() && id >= 0) {
+                auto loop = edge_loop_between(emesh_, sel_.back(), uint32_t(id));
+                if (!loop.empty()) {
+                    if (!click_shift_) sel_.clear();
+                    for (auto edge : loop) if (std::find(sel_.begin(), sel_.end(), edge) == sel_.end()) sel_.push_back(edge);
+                    ++selection_epoch_; hint_ = "EDGE LOOP SELECTED";
+                } else hint_ = "PICK TWO EDGES ON THE SAME UNAMBIGUOUS CLOSED FACE LOOP";
+                click_ctrl_ = false;
+                return;
+            }
+            if (id >= 0) ++selection_epoch_;
             if (sel_kind_ != edit_mode_) sel_.clear();
             sel_kind_ = edit_mode_;
             if (id < 0) {
@@ -1371,8 +1513,12 @@ void App::update_editor(int fb_w, int fb_h) {
 
 void App::draw_editor_overlay() {
     using namespace theme;
+    // Geometry annotations belong above the scene and below windows, so a
+    // shortcut/editor panel can cover the viewport without gizmos on its text.
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    draw_sketch_overlay(dl); // sketches exist independently of bodies
+    draw_frame_overlay(dl);  // rails/joints/slot guides likewise
     if (emesh_.empty()) return;
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
 
     auto world_px = [&](glm::vec3 p, glm::vec2* out) {
         // Overlay tracks the live preview for moving verts (caller pre-applies).
@@ -1443,14 +1589,14 @@ void App::draw_editor_overlay() {
                 glm::vec2 a, b;
                 if (world_px(vert_pos(emesh_.edges[e].v0), &a) &&
                     world_px(vert_pos(emesh_.edges[e].v1), &b))
-                    dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), sel_line, 3.0f);
+                    dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), sel_line, 5.0f);
             }
     if (sel_kind_ == EditMode::Point)
         for (uint32_t v : sel_) {
             glm::vec2 px;
             if (world_px(vert_pos(v), &px)) {
-                dl->AddCircleFilled(ImVec2(px.x, px.y), 3.0f, sel_line);
-                dl->AddCircle(ImVec2(px.x, px.y), 6.0f, sel_line, 0, 1.2f);
+                dl->AddCircleFilled(ImVec2(px.x, px.y), 5.5f, sel_line);
+                dl->AddCircle(ImVec2(px.x, px.y), 9.0f, sel_line, 0, 2.0f);
             }
         }
 
@@ -1474,14 +1620,14 @@ void App::draw_editor_overlay() {
                     glm::vec2 a, b;
                     if (world_px(vert_pos(emesh_.edges[hover_].v0), &a) &&
                         world_px(vert_pos(emesh_.edges[hover_].v1), &b))
-                        dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), u32(GREEN), 2.5f);
+                        dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), u32(GREEN), 4.0f);
                 }
                 break;
             case EditMode::Point: {
                 glm::vec2 px;
                 if (world_px(vert_pos((uint32_t)hover_), &px)) {
-                    dl->AddCircleFilled(ImVec2(px.x, px.y), 3.0f, u32(BLUE));
-                    dl->AddCircle(ImVec2(px.x, px.y), 7.0f, u32(BLUE), 0, 1.5f);
+                    dl->AddCircleFilled(ImVec2(px.x, px.y), 5.0f, u32(ORANGE));
+                    dl->AddCircle(ImVec2(px.x, px.y), 9.0f, u32(ORANGE), 0, 2.0f);
                 }
                 break;
             }
@@ -1492,9 +1638,9 @@ void App::draw_editor_overlay() {
     // ones solid, occluded ones a whisper so they never read as misaligned.
     if (edit_mode_ == EditMode::Point && feature_verts_.size() < 20000) {
         const ImU32 c_vis = ImGui::ColorConvertFloat4ToU32(
-            ImVec4(lin(BLUE).x, lin(BLUE).y, lin(BLUE).z, 0.65f));
+            ImVec4(lin(ORANGE).x, lin(ORANGE).y, lin(ORANGE).z, 0.90f));
         const ImU32 c_hid = ImGui::ColorConvertFloat4ToU32(
-            ImVec4(lin(BLUE).x, lin(BLUE).y, lin(BLUE).z, 0.12f));
+            ImVec4(lin(ORANGE).x, lin(ORANGE).y, lin(ORANGE).z, 0.18f));
         for (uint32_t v : feature_verts_) {
             if (v < vert_solid_.size()) {
                 uint32_t sld = vert_solid_[v];
@@ -1503,7 +1649,7 @@ void App::draw_editor_overlay() {
             glm::vec2 px;
             if (world_px(vert_pos(v), &px)) {
                 bool hid = v < vert_occluded_.size() && vert_occluded_[v];
-                dl->AddCircleFilled(ImVec2(px.x, px.y), 2.2f, hid ? c_hid : c_vis, 8);
+                dl->AddCircleFilled(ImVec2(px.x, px.y), 3.8f, hid ? c_hid : c_vis, 12);
             }
         }
     }
@@ -1552,7 +1698,7 @@ void App::draw_editor_overlay() {
     }
 
     // --- snap glyph + live readout ----------------------------------------------
-    if (cmd_ != Cmd::None && cur_snap_.valid()) {
+    if (cmd_ != Cmd::None && !is_sketch_cmd(cmd_) && cur_snap_.valid()) {
         const ImU32 c = u32(BLUE);
         ImVec2 p(cur_snap_.px.x, cur_snap_.px.y);
         switch (cur_snap_.type) {

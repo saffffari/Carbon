@@ -2,6 +2,7 @@
 #extension GL_EXT_ray_tracing : require
 
 struct Payload {
+    vec3 emission;
     vec3 albedo;
     vec3 nrm;
     vec3 gnrm;

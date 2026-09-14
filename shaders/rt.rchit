@@ -18,7 +18,7 @@ layout(push_constant) uniform PC {
 
 // KEEP IN SYNC with src/materials.hpp (presets are fixed by design — this is
 // a verbatim copy of the table: sRGB albedo floats + metallic/rough/grain).
-const vec3 MAT_ALBEDO[8] = vec3[8](
+const vec3 MAT_ALBEDO[19] = vec3[19](
     vec3(0.78, 0.78, 0.80),  // DEFAULT
     vec3(0.60, 0.60, 0.62),  // STEEL 304
     vec3(0.62, 0.62, 0.65),  // STEEL 316L
@@ -26,8 +26,13 @@ const vec3 MAT_ALBEDO[8] = vec3[8](
     vec3(0.95, 0.54, 0.43),  // COPPER
     vec3(0.89, 0.72, 0.35),  // BRASS
     vec3(0.05, 0.05, 0.055), // ANODIZED
-    vec3(0.36, 0.22, 0.12)); // WOOD
-const vec3 MAT_MRI[8] = vec3[8]( // metallic, roughness, imperfection strength
+    vec3(0.36, 0.22, 0.12),  // WOOD
+    vec3(1.0, 0.65, 0.32),  // LIGHT WARM
+    vec3(0.65, 0.82, 1.0),  // LIGHT COOL
+    vec3(0.25, 0.70, 1.0), // DISPLAY
+    vec3(.025), vec3(.9), vec3(.8,.04,.03), vec3(1,.3,.025),
+    vec3(1,.8,.03), vec3(.03,.5,.12), vec3(.03,.25,.85), vec3(.5,.1,.7));
+const vec3 MAT_MRI[19] = vec3[19]( // metallic, roughness, imperfection strength
     vec3(0.0,  0.55, 0.25),
     vec3(1.0,  0.38, 0.45),
     vec3(1.0,  0.22, 0.35),
@@ -35,9 +40,16 @@ const vec3 MAT_MRI[8] = vec3[8]( // metallic, roughness, imperfection strength
     vec3(1.0,  0.28, 0.40),
     vec3(1.0,  0.32, 0.40),
     vec3(0.55, 0.50, 0.30),
-    vec3(0.0,  0.68, 0.25));
+    vec3(0.0,  0.68, 0.25),
+    vec3(0.0,  0.35, 0.0),
+    vec3(0.0,  0.35, 0.0),
+    vec3(0.0,  0.20, 0.0),
+    vec3(0,.55,0), vec3(0,.55,0), vec3(0,.55,0), vec3(0,.55,0),
+    vec3(0,.55,0), vec3(0,.55,0), vec3(0,.55,0), vec3(0,.55,0));
+const float MAT_EMISSION[19] = float[19](0, 0, 0, 0, 0, 0, 0, 0, 8, 8, 3, 0, 0, 0, 0, 0, 0, 0, 0);
 
 struct Payload {
+    vec3 emission;
     vec3 albedo;
     vec3 nrm;   // interpolated shading normal (lobe orientation)
     vec3 gnrm;  // geometric facet normal (terminator-safe ray offsets)
@@ -71,8 +83,9 @@ void main() {
 
     // Material preset id rides the r channel of the packed vertex color;
     // faces are material-uniform, so the first corner suffices.
-    uint mid = min(floatBitsToUint(vtx[7u * i0 + 6u]) & 0xffu, 7u);
+    uint mid = min(floatBitsToUint(vtx[7u * i0 + 6u]) & 0xffu, 18u);
     vec3 albedo = srgb_to_linear(MAT_ALBEDO[mid]);
+    pay.emission = albedo * MAT_EMISSION[mid];
     float metal = MAT_MRI[mid].x;
     float rough = MAT_MRI[mid].y;
 

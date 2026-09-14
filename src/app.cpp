@@ -1,10 +1,16 @@
 #include "app.hpp"
+#include "format_io.hpp"
+#include "alu/part_mesh.hpp"
+#include <map>
 
+#include "alu/bom.hpp"
+#include "blender_export.hpp"
 #include "exporter.hpp"
 #include "materials.hpp"
 #include "mesh_loader.hpp"
 #include "ply_writer.hpp"
 #include "screenshot.hpp"
+#include "step_cache.hpp"
 #include "step_loader.hpp"
 #include "rich_loader.hpp"
 #include "primitives.hpp"
@@ -13,12 +19,16 @@
 #include <thread>
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
+#include <stb_image.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 
 namespace photon {
 
@@ -36,18 +46,21 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode,
     grid_.init(ctx_);
     ssao_.init(ctx_);
     rt_ok_ = ctx_.rt_supported() && rt_.init(ctx_);
-    if (!rt_ok_) std::printf("[6photon] hardware RT unavailable — RENDERED falls back to shaded\n");
+    if (!rt_ok_) std::printf("[carbon] hardware RT unavailable — RENDERED falls back to shaded\n");
     accum_.init(ctx_);
     tonemap_.init(ctx_);
     ui_.init(ctx_, window_);
+    init_item_catalog();
 
     // HDRI folders, easyhdri-style: ship a few CC0 studios, let the user drop
-    // more into ~/.config/6photon/hdri or point SIXP_HDRI_DIR anywhere.
+    // more into ~/.config/carbon/hdri or point SIXP_HDRI_DIR anywhere.
     hdri_.init(ctx_);
     {
         std::vector<std::string> dirs = {std::string(PHOTON_ASSET_DIR) + "/hdri"};
         if (const char* home = std::getenv("HOME")) {
-            dirs.push_back(std::string(home) + "/.config/6photon/hdri");
+            dirs.push_back(std::string(home) + "/.config/carbon/hdri");
+            dirs.push_back(std::string(home) + "/.local/share/carbon/hdri");
+            dirs.push_back(std::string(home) + "/.config/6photon/hdri"); // pre-rename
             dirs.push_back(std::string(home) + "/.local/share/6photon/hdri");
         }
         if (const char* d = std::getenv("SIXP_HDRI_DIR")) dirs.push_back(d);
@@ -62,8 +75,74 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode,
     camera_.set_view_preset(ViewPreset::Iso);
     camera_.snap();
     load_settings();
+    {
+        std::string error;
+        if (!agent_bridge_.start_from_environment(&error) && !error.empty())
+            std::fprintf(stderr, "[carbon] agent bridge: %s\n", error.c_str());
+    }
+    {
+        std::string shortcut_error;
+        if (std::filesystem::exists(Shortcuts::path()) && !shortcuts_.load(Shortcuts::path(), &shortcut_error))
+            std::fprintf(stderr, "[carbon] shortcuts: %s\n", shortcut_error.c_str());
+    }
 
-    if (!initial_file.empty()) load_file(initial_file);
+    if (!initial_file.empty()) {
+        load_file(initial_file);
+    } else {
+        // A blank window opens with a 10 mm reference cube — something to
+        // grab, measure against, and start cutting immediately.
+        add_primitive(0, 10.0f, 10.0f, 10.0f);
+        sel_.clear();
+        hint_.clear();
+        dirty_ = false; // pristine default; closing untouched must not prompt
+    }
+    // Automation hook for the same App method used by FILE > EXPORT BLENDER
+    // PACKAGE. Together with --shot this exercises the final command path.
+    if (std::getenv("SIXP_BLENDER_EXPORT")) export_blender_package();
+    // Bounded integration smoke: exercise the same transform, undo/redo,
+    // Save and Open paths as the UI, exclusively in an explicit copy.
+    if (autoshot_) if (const char* target = std::getenv("CARBON_VERIFY_FRAME_COPY")) {
+        if (alu_.parts.empty()) throw std::runtime_error("FRAME TEST NEEDS A FREE PART");
+        if (const char* source = std::getenv("CARBON_VERIFY_IMPORT")) load_file(source);
+        const uint32_t part_id = alu_.parts.back().id;
+        std::vector<uint32_t> bodies;
+        for (const auto& [id, s] : alu_solids_) if (id == part_id) bodies.push_back(s);
+        const auto before = alu::extract_part(emesh_, bodies);
+        backup_ = emesh_; sel_ = bodies; sel_kind_ = EditMode::Object;
+        cmd_ = Cmd::Move; cmd_verts_.clear();
+        for (auto s : bodies) { auto vv = emesh_.solid_verts(s); cmd_verts_.insert(cmd_verts_.end(), vv.begin(), vv.end()); }
+        commit_edit(glm::translate(glm::mat4(1), glm::vec3(3, -2, 1)), true);
+        const auto moved = alu::extract_part(emesh_, bodies);
+        undo();
+        if (alu::extract_part(emesh_, bodies).pos != before.pos) throw std::runtime_error("FRAME UNDO FAILED");
+        redo();
+        if (alu::extract_part(emesh_, bodies).pos != moved.pos) throw std::runtime_error("FRAME REDO FAILED");
+        std::map<uint32_t, EditMesh> expected;
+        for (const auto& p : alu_.parts) {
+            std::vector<uint32_t> solids;
+            for (const auto& [id, s] : alu_solids_) if (id == p.id) solids.push_back(s);
+            expected.emplace(p.id, alu::extract_part(emesh_, solids));
+        }
+        if (!write_mesh_file(target, true)) throw std::runtime_error("FRAME SAVE FAILED");
+        const auto records = alu_;
+        load_file(target);
+        if (alu_.parts.size() != expected.size() || alu_.rails.size() != records.rails.size())
+            throw std::runtime_error("FRAME RELOAD COUNTS FAILED");
+        for (const auto& p : alu_.parts) {
+            std::vector<uint32_t> solids;
+            for (const auto& [id, s] : alu_solids_) if (id == p.id) solids.push_back(s);
+            auto actual = alu::extract_part(emesh_, solids);
+            const auto& e = expected.at(p.id);
+            if (actual.pos != e.pos || actual.tris != e.tris || actual.tri_material != e.tri_material)
+                throw std::runtime_error("FRAME GEOMETRY RELOAD FAILED: " + p.name);
+        }
+        std::printf("[carbon] FRAME VERIFY PASS: transform, undo, redo, save/reopen; %zu components exact\n", expected.size());
+    }
+    if (autoshot_) if (const char* selected = std::getenv("CARBON_VERIFY_SELECTION")) {
+        const uint32_t id = (uint32_t)std::strtoul(selected, nullptr, 10);
+        if (id >= emesh_.solid_count) throw std::runtime_error("SELECTION VERIFY ID OUT OF RANGE");
+        sel_kind_ = edit_mode_ = EditMode::Object; sel_.assign(1, id);
+    }
     if (autoshot_) camera_.snap(); // headless capture: no easing, let accumulation build
 
     main_loop();
@@ -72,7 +151,7 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode,
 
 void App::init_window() {
     if (!glfwInit()) {
-        std::fprintf(stderr, "[6photon] glfwInit failed\n");
+        std::fprintf(stderr, "[carbon] glfwInit failed\n");
         std::exit(1);
     }
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -84,11 +163,22 @@ void App::init_window() {
     width_ = ww / 2;
     height_ = width_ * 3 / 4;
     if (height_ > wh - 40) { height_ = wh - 40; width_ = height_ * 4 / 3; }
-    window_ = glfwCreateWindow(width_, height_, "6photon \xc2\xb7 build " __DATE__, nullptr, nullptr);
+    window_ = glfwCreateWindow(width_, height_, "carbon \xc2\xb7 build " __DATE__, nullptr, nullptr);
     glfwSetWindowPos(window_, wx + (ww - width_) / 2, wy + (wh - height_) / 2);
     if (!window_) {
-        std::fprintf(stderr, "[6photon] window creation failed\n");
+        std::fprintf(stderr, "[carbon] window creation failed\n");
         std::exit(1);
+    }
+    // Window/taskbar icon — the Carbon 6C mark. (No-op on Wayland, where the
+    // .desktop entry's icon rules; packaging/install.sh handles that.)
+    {
+        int iw = 0, ih = 0, comp = 0;
+        if (stbi_uc* px = stbi_load(PHOTON_ASSET_DIR "/icon/carbon-256.png", &iw, &ih,
+                                    &comp, 4)) {
+            GLFWimage img{iw, ih, px};
+            glfwSetWindowIcon(window_, 1, &img);
+            stbi_image_free(px);
+        }
     }
     glfwSetWindowUserPointer(window_, this);
     glfwSetFramebufferSizeCallback(window_, on_framebuffer_size);
@@ -100,35 +190,299 @@ void App::init_window() {
     glfwSetCharCallback(window_, on_char);
 }
 
+void App::init_item_catalog() {
+    item_catalog_.close();
+    item_catalog_status_.clear();
+
+    std::vector<std::filesystem::path> candidates;
+    if (const char* explicit_path = std::getenv("CARBON_ITEM24_CATALOG");
+        explicit_path && *explicit_path)
+        candidates.emplace_back(explicit_path);
+    candidates.emplace_back(std::string(PHOTON_DATA_DIR) +
+                            "/item24/generated/catalog.sqlite3");
+    if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg)
+        candidates.emplace_back(std::filesystem::path(xdg) / "carbon/item24/catalog.sqlite3");
+    if (const char* home = std::getenv("HOME"); home && *home)
+        candidates.emplace_back(std::filesystem::path(home) /
+                                ".local/share/carbon/item24/catalog.sqlite3");
+
+    std::string last_error;
+    for (const std::filesystem::path& path : candidates) {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(path, ec) || ec) continue;
+        std::string err;
+        if (!item_catalog_.open(path.string(), &err)) {
+            last_error = std::move(err);
+            continue;
+        }
+        if (!item_browser_.bind(&item_catalog_, &err)) {
+            last_error = std::move(err);
+            item_catalog_.close();
+            continue;
+        }
+        apply_item_catalog_filters();
+        const std::int64_t count = item_catalog_.item_count(&err);
+        if (count < 0) {
+            last_error = std::move(err);
+            item_catalog_.close();
+            continue;
+        }
+        item_catalog_status_ = std::to_string(count) + " ITEM COMPONENTS · " +
+                               path.filename().string();
+        std::printf("[carbon] item catalog: %s (%lld definitions)\n",
+                    path.string().c_str(), (long long)count);
+        return;
+    }
+
+    item_catalog_status_ =
+        last_error.empty()
+            ? "INDEX NOT BUILT · RUN tools/item24_catalog_import.py ON THE OFFICIAL PACKAGE"
+            : "ITEM INDEX UNREADABLE · " + last_error;
+}
+
+void App::apply_item_catalog_filters() {
+    if (!item_catalog_.is_open()) return;
+    item24::BrowserFilters filters;
+    filters.text = item_query_.data();
+    filters.ready_cad_only = item_ready_only_;
+    const auto& categories = item_browser_.categories();
+    if (item_category_ > 0 && item_category_ <= (int)categories.size())
+        filters.category = categories[(size_t)item_category_ - 1];
+    else
+        item_category_ = 0;
+    std::string err;
+    if (!item_browser_.set_filters(std::move(filters), &err))
+        item_catalog_status_ = "ITEM QUERY FAILED · " + err;
+}
+
+void App::insert_selected_item(bool begin_move) {
+    if (transform_active()) {
+        hint_ = "FINISH OR CANCEL THE ACTIVE TRANSFORM FIRST";
+        return;
+    }
+    const item24::CatalogItem* selected = item_browser_.selected_row();
+    if (!selected) {
+        hint_ = "SELECT AN ITEM COMPONENT FIRST";
+        return;
+    }
+
+    std::string err;
+    const std::vector<item24::CatalogAsset> assets =
+        item_catalog_.assets(selected->definition_id, &err);
+    if (!err.empty()) {
+        hint_ = "ITEM CAD LOOKUP FAILED: " + err;
+        return;
+    }
+    const item24::CatalogAsset* ready = nullptr;
+    for (const item24::CatalogAsset& asset : assets)
+        if (asset.importable) {
+            ready = &asset;
+            break;
+        }
+    if (!ready) {
+        hint_ = "EXACT NATIVE CAD FOUND · SOLID EDGE CONVERSION REQUIRED";
+        return;
+    }
+
+    std::vector<std::filesystem::path> paths;
+    if (!ready->path.empty()) {
+        const std::filesystem::path raw(ready->path);
+        paths.push_back(raw);
+        if (raw.is_relative() && !item_catalog_.path().empty())
+            paths.push_back(std::filesystem::path(item_catalog_.path()).parent_path() / raw);
+    }
+    constexpr const char* kFileUri = "file://";
+    if (ready->uri.rfind(kFileUri, 0) == 0)
+        paths.emplace_back(ready->uri.substr(std::char_traits<char>::length(kFileUri)));
+    if (ready->member.empty() && !ready->source_local_path.empty())
+        paths.emplace_back(ready->source_local_path);
+
+    std::filesystem::path source;
+    for (const std::filesystem::path& candidate : paths) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(candidate, ec) && !ec) {
+            source = candidate;
+            break;
+        }
+    }
+    if (source.empty()) {
+        hint_ = "READY STEP IS ARCHIVED · MATERIALIZE THIS ASSET FROM THE ITEM INDEX";
+        return;
+    }
+
+    const bool synchronous_automation =
+        autoshot_ || mat_all_ >= 0 ||
+        std::getenv("SIXP_BLENDER_EXPORT") != nullptr;
+    if (file_is_step(source.string()) && !synchronous_automation) {
+        PendingStepLoad request;
+        request.kind = PendingStepLoad::Kind::InsertItem;
+        request.path = source.string();
+        request.begin_move = begin_move;
+        request.item_name = selected->name;
+        request.item_category = selected->category;
+        request.item_supplier = selected->supplier;
+        request.item_definition_id = selected->definition_id;
+        request.item_part_number = selected->part_number;
+        begin_step_load(std::move(request));
+        return;
+    }
+
+    EditMesh loaded;
+    if (file_is_step(source.string())) {
+        if (!load_step_cached(source.string(), &loaded, &err)) {
+            hint_ = "ITEM CAD LOAD FAILED: " + err;
+            return;
+        }
+    } else if (file_is_rich(source.string())) {
+        if (!load_rich(source.string(), &loaded, &err)) {
+            hint_ = "ITEM CAD LOAD FAILED: " + err;
+            return;
+        }
+    } else {
+        Mesh imported = load_mesh(source.string(), &err);
+        if (imported.empty()) {
+            hint_ = "ITEM CAD LOAD FAILED: " + err;
+            return;
+        }
+        loaded = EditMesh::from_mesh(imported);
+    }
+    if (loaded.empty()) {
+        hint_ = "ITEM CAD LOAD FAILED: EMPTY GEOMETRY";
+        return;
+    }
+
+    backup_ = emesh_;
+    push_undo();
+    const uint32_t first_solid = emesh_.solid_count;
+    if (emesh_.empty()) emesh_ = std::move(loaded);
+    else emesh_.append(loaded);
+    for (uint32_t solid = first_solid; solid < emesh_.solid_count; ++solid)
+        import_src_.push_back({solid, source.string()});
+    alu_register_import(first_solid, source.string());
+    for (uint32_t solid = first_solid; solid < emesh_.solid_count; ++solid) {
+        BlenderEntityMetadata meta;
+        meta.solid_id = solid;
+        meta.name = selected->name.empty() ? "ITEM COMPONENT" : selected->name;
+        meta.kind = selected->category.empty() ? "item24-part" : selected->category;
+        meta.supplier = selected->supplier.empty() ? "item24" : selected->supplier;
+        meta.catalog_key = selected->definition_id;
+        meta.article_no = selected->part_number;
+        meta.source_path = source.string();
+        // Filename-derived article candidates are not proof that a part is
+        // currently orderable. A future supplier snapshot may promote this.
+        meta.article_verified = false;
+        catalog_import_meta_.push_back(std::move(meta));
+    }
+    sel_.clear();
+    for (uint32_t solid = first_solid; solid < emesh_.solid_count; ++solid)
+        sel_.push_back(solid);
+    sel_kind_ = EditMode::Object;
+    edit_mode_ = EditMode::Object;
+    hover_ = -1;
+    scene_radius_ = std::max(emesh_.radius(), 1e-4f);
+    camera_.set_scene_scale(scene_radius_);
+    rebuild_grid();
+    rebuild_render_data();
+    hint_ = "INSERTED ITEM " +
+            (selected->part_number.empty() ? selected->name : selected->part_number) +
+            " · SELECTED FOR PLACEMENT";
+    if (begin_move) start_command(Cmd::Move);
+}
+
 void App::load_file(const std::string& path) {
     if (transform_active()) {
         hint_ = "FINISH OR CANCEL THE ACTIVE TRANSFORM FIRST";
         return;
     }
+    // .aluframe documents regenerate from their records (editor_frame.cpp).
+    {
+        std::string lower = path;
+        for (auto& c : lower) c = (char)std::tolower((unsigned char)c);
+        if (std::filesystem::path(lower).extension() == ".carbon-surface") {
+            cancel_step_load();
+            open_nurbs(path);
+            return;
+        }
+        if (lower.size() > 9 && lower.compare(lower.size() - 9, 9, ".aluframe") == 0) {
+            cancel_step_load();
+            alu_open(path);
+            return;
+        }
+    }
+    const bool synchronous_automation =
+        autoshot_ || mat_all_ >= 0 ||
+        std::getenv("SIXP_BLENDER_EXPORT") != nullptr;
+    if (file_is_step(path) && !synchronous_automation) {
+        PendingStepLoad request;
+        request.kind = PendingStepLoad::Kind::OpenFile;
+        request.path = path;
+        request.append_to_frame = !alu_.empty();
+        begin_step_load(std::move(request));
+        return;
+    }
+    cancel_step_load();
     std::string err;
     EditMesh loaded;
     if (file_is_step(path)) {
-        if (!load_step(path, &loaded, &err)) {
-            std::fprintf(stderr, "[6photon] load failed: %s (%s)\n", path.c_str(),
+        if (!load_step_cached(path, &loaded, &err)) {
+            std::fprintf(stderr, "[carbon] load failed: %s (%s)\n", path.c_str(),
                          err.empty() ? "unknown" : err.c_str());
             return;
         }
     } else if (file_is_rich(path)) {
         if (!load_rich(path, &loaded, &err)) {
-            std::fprintf(stderr, "[6photon] load failed: %s (%s)\n", path.c_str(),
+            std::fprintf(stderr, "[carbon] load failed: %s (%s)\n", path.c_str(),
                          err.empty() ? "unknown" : err.c_str());
             hint_ = "LOAD FAILED: " + err;
             return;
         }
     } else {
+        // A point-cloud PLY belongs in Photon, not Carbon. The header-only
+        // classifier is effectively instant; do not read gigabytes of vertex
+        // payload merely to discover there are no faces after the fact.
+        std::string mesh_ext = std::filesystem::path(path).extension().string();
+        for (char& c : mesh_ext) c = (char)std::tolower((unsigned char)c);
+        if (mesh_ext == ".ply" && !file_is_mesh(path)) {
+            hint_ = "POINT-CLOUD PLY · OPEN IN PHOTON";
+            std::fprintf(stderr, "[carbon] %s: %s\n", path.c_str(), hint_.c_str());
+            return;
+        }
         Mesh m = load_mesh(path, &err);
         if (m.empty()) {
-            std::fprintf(stderr, "[6photon] load failed: %s (%s)\n", path.c_str(),
+            std::fprintf(stderr, "[carbon] load failed: %s (%s)\n", path.c_str(),
                          err.empty() ? "unknown" : err.c_str());
             return;
         }
         loaded = EditMesh::from_mesh(m);
     }
+    // A live frame treats an opened mesh as an IMPORT: append the part so it
+    // can be mounted (N), instead of replacing the document. One undo entry;
+    // the source path rides along for .aluframe persistence.
+    if (!alu_.empty()) {
+        backup_ = emesh_;
+        push_undo();
+        const uint32_t sbase = emesh_.solid_count;
+        if (emesh_.empty()) emesh_ = std::move(loaded);
+        else emesh_.append(loaded);
+        for (uint32_t s = sbase; s < emesh_.solid_count; ++s)
+            import_src_.push_back({s, path});
+        alu_register_import(sbase, path);
+        sel_.clear();
+        for (uint32_t s = sbase; s < emesh_.solid_count; ++s) sel_.push_back(s);
+        sel_kind_ = EditMode::Object;
+        edit_mode_ = EditMode::Object;
+        hover_ = -1;
+        scene_radius_ = std::max(emesh_.radius(), 1e-4f);
+        camera_.set_scene_scale(scene_radius_);
+        rebuild_grid();
+        rebuild_render_data();
+        hint_ = "IMPORTED \xC2\xB7 N MOUNTS IT ON A SLOT";
+        return;
+    }
+    sketch_clear(); // a work plane pinned to the old document is meaningless
+    alu_clear();    // frame records belong to the old document too
+    import_src_.clear();
+    catalog_import_meta_.clear();
     sel_.clear();
     hover_ = -1;
     reset_transform_state();
@@ -161,7 +515,7 @@ void App::load_file(const std::string& path) {
         sel_.assign(1, 0);
         sel_kind_ = EditMode::Object;
     }
-    std::printf("[6photon] %s: %zu verts / %zu tris -> %zu faces, %u solids\n",
+    std::printf("[carbon] %s: %zu verts / %zu tris -> %zu faces, %u solids\n",
                 path.c_str(), emesh_.pos.size(), emesh_.tris.size(),
                 emesh_.faces.size(), emesh_.solid_count);
 }
@@ -202,8 +556,10 @@ void App::rebuild_render_data() {
         light_object_ = n == 0 || (lum / (double)n) > 0.45;
     }
     snap_.rebuild(emesh_);
-    if (rt_ok_ && !mesh_.empty()) rt_.upload(ctx_, mesh_);
     ++geometry_rev_;
+    // A shaded open should not pay for acceleration structures that may never
+    // be used. RENDERED mode builds them on demand in the frame loop.
+    rt_geometry_rev_ = ~0ull;
 }
 
 void App::rebuild_grid() {
@@ -293,14 +649,15 @@ void App::open_file_dialog() {
     }
     if (dialog_active_.exchange(true)) return; // one picker at a time
     if (dialog_thread_.joinable()) dialog_thread_.join();
+    dialog_purpose_ = 0;
     dialog_thread_ = std::thread([this] {
         // kdialog (KDE) with a zenity fallback; both print the path on stdout.
         const char* cmd =
             system("command -v kdialog > /dev/null 2>&1") == 0
                 ? "kdialog --getopenfilename \"$HOME\" "
-                  "'3D models (*.step *.stp *.iges *.igs *.stl *.obj *.ply *.fbx *.3dm)' 2>/dev/null"
+                  "'3D models (*.step *.stp *.iges *.igs *.stl *.obj *.ply *.off *.glb *.fbx *.3dm *.carbon-surface)' 2>/dev/null"
                 : "zenity --file-selection --title='OPEN' --file-filter='3D models | "
-                  "*.step *.stp *.iges *.igs *.stl *.obj *.ply' 2>/dev/null";
+                  "*.step *.stp *.iges *.igs *.stl *.obj *.ply *.off *.glb *.carbon-surface' 2>/dev/null";
         std::string path;
         if (FILE* p = popen(cmd, "r")) {
             char buf[4096];
@@ -357,12 +714,60 @@ void App::add_primitive(int kind, float a, float b, float c) {
     hint_ = std::string("ADDED ") + names[kind];
 }
 
-void App::export_mesh(bool ply) {
-    if (emesh_.empty() || transform_active()) return;
-    std::string err, out;
+namespace {
+
+std::string lower_ext(const std::string& path) {
+    const size_t dot = path.find_last_of('.');
+    const size_t slash = path.find_last_of('/');
+    if (dot == std::string::npos || (slash != std::string::npos && dot < slash))
+        return {};
+    std::string e = path.substr(dot);
+    for (char& c : e) c = (char)std::tolower((unsigned char)c);
+    return e;
+}
+
+// A document we may write straight back to: an absolute on-disk path with an
+// authorable mesh extension. "untitled.stl" (no slash) is a new document.
+bool writable_mesh_path(const std::string& path) {
+    if (path.find('/') == std::string::npos) return false;
+    const std::string e = lower_ext(path);
+    return e == ".stl" || e == ".ply";
+}
+
+} // namespace
+
+// Write the document to `path` (.ply keeps material colors, everything else
+// is binary STL). update_current rebinds the document to the new path (Save);
+// exports leave the current file untouched.
+bool App::write_mesh_file(const std::string& path, bool update_current) {
+    // .aluframe saves records, never meshes (ALUFRAME.md: the parametric
+    // store is the document; solids are derived caches).
+    if (lower_ext(path) == ".aluframe") {
+        if (alu_.empty()) {
+            hint_ = "NO FRAME TO SAVE";
+            return false;
+        }
+        const bool ok = alu_save(path);
+        if (ok && update_current) {
+            current_path_ = path;
+            std::string stem = std::filesystem::path(path).stem().string();
+            for (char& c : stem) c = (char)std::toupper((unsigned char)c);
+            file_name_ = stem;
+        }
+        if (ok && quit_after_save_) {
+            quit_confirmed_ = true;
+            glfwSetWindowShouldClose(window_, GLFW_TRUE);
+        }
+        quit_after_save_ = false;
+        return ok;
+    }
+    if (emesh_.empty()) return false;
+    std::string err;
     bool ok = false;
-    if (ply) {
-        out = edited_path(current_path_, ".ply");
+    const auto extension = lower_ext(path);
+    if (extension == ".obj" || extension == ".off" || extension == ".glb" || extension == ".3mf") {
+        ok = save_exchange(path, emesh_, &err);
+    } else if (extension == ".ply") {
         // Render verts carry material ids in color.r — swap in the preset
         // albedos so the PLY holds real colors.
         Mesh pm = mesh_;
@@ -372,19 +777,278 @@ void App::export_mesh(bool ply) {
             v.color = {(uint8_t)(a.x * 255.0f + 0.5f), (uint8_t)(a.y * 255.0f + 0.5f),
                        (uint8_t)(a.z * 255.0f + 0.5f), 255};
         }
-        ok = save_ply(out, pm, &err);
+        ok = save_ply(path, pm, &err);
     } else {
-        out = edited_path(current_path_, ".stl");
-        ok = save_stl(out, emesh_, &err);
+        ok = save_stl(path, emesh_, &err);
     }
-    if (ok) dirty_ = false; // edits are on disk (as an export copy)
-    hint_ = ok ? ("SAVED " + out) : ("SAVE FAILED: " + err);
-    std::printf("[6photon] %s\n", hint_.c_str());
+    if (ok) {
+        if (update_current) dirty_ = false; // exports do not replace the document
+        if (update_current) {
+            current_path_ = path;
+            size_t slash = path.find_last_of('/');
+            std::string stem = slash == std::string::npos ? path : path.substr(slash + 1);
+            size_t dot = stem.find_last_of('.');
+            if (dot != std::string::npos) stem = stem.substr(0, dot);
+            for (char& c : stem) c = (char)std::toupper((unsigned char)c);
+            file_name_ = stem;
+        }
+    }
+    hint_ = ok ? ("SAVED " + path) : ("SAVE FAILED: " + err);
+    std::printf("[carbon] %s\n", hint_.c_str());
+    if (ok && quit_after_save_) {
+        quit_confirmed_ = true;
+        glfwSetWindowShouldClose(window_, GLFW_TRUE);
+    }
+    quit_after_save_ = false;
+    return ok;
+}
+
+// Native save picker on the shared dialog worker; the chosen path is applied
+// by poll_file_dialog according to `purpose` (1 save, 2 export STL, 3 PLY).
+void App::save_file_dialog(const std::string& suggest, int purpose) {
+    if (transform_active()) {
+        hint_ = "FINISH OR CANCEL THE ACTIVE TRANSFORM FIRST";
+        return;
+    }
+    if (dialog_active_.exchange(true)) return; // one picker at a time
+    if (dialog_thread_.joinable()) dialog_thread_.join();
+    dialog_purpose_ = purpose;
+    dialog_thread_ = std::thread([this, suggest] {
+        // Single-quote the suggestion for the shell; embedded quotes become
+        // the standard '\'' splice.
+        std::string q;
+        for (char c : suggest)
+            if (c == '\'') q += "'\\''";
+            else q += c;
+        const bool have_kdialog =
+            system("command -v kdialog > /dev/null 2>&1") == 0;
+        const std::string cmd =
+            have_kdialog
+                ? "kdialog --getsavefilename '" + q +
+                      "' 'Mesh (*.stl *.ply *.obj *.off *.glb *.3mf *.aluframe)' 2>/dev/null"
+                : "zenity --file-selection --save --title='SAVE' --filename='" + q +
+                      "' 2>/dev/null";
+        std::string path;
+        if (FILE* p = popen(cmd.c_str(), "r")) {
+            char buf[4096];
+            if (fgets(buf, sizeof(buf), p)) path = buf;
+            pclose(p);
+        }
+        while (!path.empty() && (path.back() == '\n' || path.back() == '\r'))
+            path.pop_back();
+        {
+            std::lock_guard<std::mutex> lk(dialog_mx_);
+            dialog_path_ = path;
+        }
+        dialog_active_ = false;
+    });
+}
+
+void App::save_document(bool save_as) {
+    if (emesh_.empty() || transform_active()) {
+        quit_after_save_ = false; // a SAVE & QUIT that cannot save must not
+        return;                   // arm a later unrelated save to quit
+    }
+    // A live frame saves as .aluframe records (write_mesh_file dispatches).
+    if (!alu_.empty()) {
+        const bool is_alu = lower_ext(current_path_) == ".aluframe";
+        if (!save_as && is_alu && current_path_.find('/') != std::string::npos) {
+            write_mesh_file(current_path_, true);
+            return;
+        }
+        std::string suggest;
+        if (current_path_.find('/') == std::string::npos) {
+            const char* home = std::getenv("HOME");
+            suggest = std::string(home ? home : ".") + "/" +
+                      (is_alu && !current_path_.empty() ? current_path_
+                                                        : "untitled.aluframe");
+        } else {
+            suggest = edited_path(current_path_, ".aluframe");
+        }
+        save_file_dialog(suggest, 1);
+        return;
+    }
+    if (!save_as && writable_mesh_path(current_path_)) {
+        write_mesh_file(current_path_, true); // plain Save on an on-disk mesh
+        return;
+    }
+    // New document, Save As, or a source we must not overwrite (STEP/OBJ/...):
+    // pick a destination. Suggest the source-derived edit copy.
+    std::string suggest;
+    if (current_path_.find('/') == std::string::npos) {
+        const char* home = std::getenv("HOME");
+        suggest = std::string(home ? home : ".") + "/" +
+                  (current_path_.empty() ? "untitled.stl" : current_path_);
+    } else if (writable_mesh_path(current_path_)) {
+        suggest = current_path_;
+    } else {
+        suggest = edited_path(current_path_, ".stl");
+    }
+    save_file_dialog(suggest, 1);
+}
+
+void App::export_dialog(bool ply) {
+    if (emesh_.empty() || transform_active()) return;
+    std::string suggest;
+    if (current_path_.find('/') == std::string::npos) {
+        const char* home = std::getenv("HOME");
+        suggest = std::string(home ? home : ".") + "/untitled" +
+                  (ply ? ".ply" : ".stl");
+    } else {
+        suggest = edited_path(current_path_, ply ? ".ply" : ".stl");
+    }
+    save_file_dialog(suggest, ply ? 3 : 2);
+}
+
+// One-click rendering hand-off. The package is always a new sibling directory
+// so an earlier Blender scene or artist edit is never overwritten. Carbon
+// writes evaluated triangles plus logical-face/material/instance metadata and
+// a generated importer; Blender owns the non-destructive render finishing.
+void App::export_blender_package() {
+    if (emesh_.empty()) {
+        hint_ = "NOTHING TO EXPORT";
+        return;
+    }
+    if (transform_active()) {
+        hint_ = "FINISH OR CANCEL THE ACTIVE TRANSFORM FIRST";
+        return;
+    }
+
+    std::filesystem::path source(current_path_);
+    std::filesystem::path parent;
+    if (source.is_absolute()) parent = source.parent_path();
+    else if (const char* home = std::getenv("HOME")) parent = home;
+    else parent = std::filesystem::current_path();
+    std::string stem = source.stem().string();
+    if (stem.empty()) stem = "untitled";
+
+    std::filesystem::path package = parent / (stem + "-blender");
+    std::error_code path_error;
+    for (uint32_t suffix = 2; std::filesystem::exists(package, path_error) && !path_error;
+         ++suffix)
+        package = parent / (stem + "-blender-" + std::to_string(suffix));
+    if (path_error) {
+        hint_ = "BLENDER EXPORT FAILED: " + path_error.message();
+        return;
+    }
+
+    BlenderExportOptions options;
+    options.source_path = current_path_;
+    options.hidden_solids = solid_hidden_;
+    auto metadata_index = [&](uint32_t solid) -> int {
+        for (size_t i = 0; i < options.entities.size(); ++i)
+            if (options.entities[i].solid_id == solid) return (int)i;
+        return -1;
+    };
+    auto put_metadata = [&](BlenderEntityMetadata value) {
+        const int at = metadata_index(value.solid_id);
+        if (at >= 0) options.entities[(size_t)at] = std::move(value);
+        else options.entities.push_back(std::move(value));
+    };
+
+    const alu::AluCatalog* catalog = alu_.empty() ? nullptr : alu_catalog();
+    for (const auto& [entity_id, solid_id] : alu_solids_) {
+        BlenderEntityMetadata meta;
+        meta.solid_id = solid_id;
+        meta.entity_id = entity_id;
+        meta.supplier = catalog ? catalog->vendor : "item Industrietechnik (item24.com)";
+        for (const alu::AluRail& rail : alu_.rails) {
+            if (rail.id != entity_id) continue;
+            meta.kind = "profile";
+            meta.catalog_key = rail.profile;
+            meta.name = "PROFILE " + rail.profile + " | " +
+                        std::to_string((int)std::llround(rail.length_mm)) + " MM";
+            if (catalog) {
+                if (const alu::AluProfileSpec* spec = catalog->profile(rail.profile)) {
+                    meta.name = spec->name + " | " +
+                                std::to_string((int)std::llround(rail.length_mm)) + " MM";
+                    meta.article_no = spec->article_no;
+                    meta.article_verified = spec->verified;
+                }
+            }
+            break;
+        }
+        for (const alu::AluConnector& connector : alu_.connectors) {
+            if (connector.id != entity_id) continue;
+            meta.kind = "connector";
+            meta.catalog_key = connector.part;
+            meta.name = "CONNECTOR " + connector.part;
+            if (catalog) {
+                if (const alu::AluPartSpec* spec = catalog->part(connector.part)) {
+                    meta.name = spec->name;
+                    meta.article_no = spec->article_no;
+                    meta.article_verified = spec->verified;
+                }
+            }
+            break;
+        }
+        for (const alu::AluMount& mount : alu_.mounts) {
+            if (mount.id != entity_id) continue;
+            meta.kind = "mounted-part";
+            meta.source_path = mount.source;
+            meta.name = std::filesystem::path(mount.source).filename().string();
+            if (meta.name.empty()) meta.name = "MOUNT " + std::to_string(mount.id);
+            break;
+        }
+        put_metadata(std::move(meta));
+    }
+    for (const BlenderEntityMetadata& catalog_meta : catalog_import_meta_) {
+        const int at = metadata_index(catalog_meta.solid_id);
+        if (at < 0) {
+            put_metadata(catalog_meta);
+            continue;
+        }
+        // A catalog part may also be an Aluframe mount. Preserve the mount's
+        // assembly entity/kind while enriching it with supplier provenance.
+        BlenderEntityMetadata& meta = options.entities[(size_t)at];
+        if (!catalog_meta.name.empty()) meta.name = catalog_meta.name;
+        if (!catalog_meta.supplier.empty()) meta.supplier = catalog_meta.supplier;
+        if (!catalog_meta.catalog_key.empty()) meta.catalog_key = catalog_meta.catalog_key;
+        if (!catalog_meta.article_no.empty()) meta.article_no = catalog_meta.article_no;
+        if (!catalog_meta.source_path.empty()) meta.source_path = catalog_meta.source_path;
+        // A verified Aluframe catalog identity remains verified; an unverified
+        // filename candidate cannot promote itself.
+        meta.article_verified =
+            meta.article_verified || catalog_meta.article_verified;
+    }
+    for (const auto& [solid_id, import_path] : import_src_) {
+        if (metadata_index(solid_id) >= 0) continue;
+        BlenderEntityMetadata meta;
+        meta.solid_id = solid_id;
+        meta.kind = "imported-part";
+        meta.source_path = import_path;
+        meta.name = std::filesystem::path(import_path).filename().string();
+        put_metadata(std::move(meta));
+    }
+    for (uint32_t solid = 0; solid < emesh_.solid_count; ++solid) {
+        if (metadata_index(solid) >= 0) continue;
+        BlenderEntityMetadata meta;
+        meta.solid_id = solid;
+        meta.name = "BODY " + std::to_string(solid + 1);
+        meta.source_path = current_path_;
+        put_metadata(std::move(meta));
+    }
+
+    BlenderExportStats stats;
+    std::string err;
+    if (!photon::save_blender_package(package.string(), emesh_, options, &stats, &err)) {
+        hint_ = "BLENDER EXPORT FAILED: " + err;
+        std::fprintf(stderr, "[carbon] %s\n", hint_.c_str());
+        return;
+    }
+    hint_ = "BLENDER PACKAGE READY: " + package.filename().string();
+    std::printf("[carbon] %s (%u objects, %u shared meshes)\n",
+                package.string().c_str(), stats.instance_count,
+                stats.unique_geometry_count);
 }
 
 std::string App::recovery_path() {
+    if (const char* path = std::getenv("CARBON_RECOVERY_PATH"); path && *path)
+        return path;
+    if (const char* data = std::getenv("XDG_DATA_HOME"); data && *data)
+        return std::string(data) + "/carbon/recovery.6pr";
     const char* home = std::getenv("HOME");
-    return std::string(home ? home : ".") + "/.local/share/6photon/recovery.6pr";
+    return std::string(home ? home : ".") + "/.local/share/carbon/recovery.6pr";
 }
 
 // 6PREC2: verbatim EditMesh state — positions, tris, materials, object ids,
@@ -420,7 +1084,12 @@ void App::save_recovery() {
     f.write((const char*)recovery.tri_face.data(), (std::streamsize)nt * 4);
     f.write(current_path_.data(), (std::streamsize)np);
     last_autosave_ = glfwGetTime();
-    std::printf("[6photon] recovery saved (%u verts, %u tris)\n", nv, nt);
+    std::printf("[carbon] recovery saved (%u verts, %u tris)\n", nv, nt);
+}
+
+static std::string legacy_recovery_path() {
+    const char* home = std::getenv("HOME");
+    return std::string(home ? home : ".") + "/.local/share/6photon/recovery.6pr";
 }
 
 bool App::load_recovery() {
@@ -429,6 +1098,9 @@ bool App::load_recovery() {
         return false;
     }
     std::ifstream f(recovery_path(), std::ios::binary);
+    const char* explicit_recovery = std::getenv("CARBON_RECOVERY_PATH");
+    if (!f && !(explicit_recovery && *explicit_recovery))
+        f.open(legacy_recovery_path(), std::ios::binary); // pre-rename slot
     if (!f) { hint_ = "NO RECOVERY FILE"; return false; }
     char magic[8] = {};
     uint32_t nv = 0, nt = 0, sc = 0, np = 0;
@@ -512,7 +1184,21 @@ void App::poll_file_dialog() {
         std::lock_guard<std::mutex> lk(dialog_mx_);
         path.swap(dialog_path_);
     }
-    if (!path.empty()) load_file(path);
+    if (path.empty()) {
+        quit_after_save_ = false; // a canceled SAVE & QUIT stays open
+        return;
+    }
+    const int purpose = dialog_purpose_;
+    dialog_purpose_ = 0;
+    if (purpose == 0) {
+        load_file(path);
+        return;
+    }
+    // Save/export: default the extension when the user typed none.
+    const std::string e = lower_ext(path);
+    if (e != ".stl" && e != ".ply" && e != ".obj" && e != ".off" && e != ".glb" && e != ".3mf" && e != ".aluframe")
+        path += purpose == 3 ? ".ply" : ".stl";
+    write_mesh_file(path, purpose == 1);
 }
 
 void App::set_view_layout(int n) {
@@ -663,6 +1349,37 @@ void App::main_loop() {
     while (!glfwWindowShouldClose(window_)) {
         glfwPollEvents();
         poll_file_dialog();
+        poll_step_load();
+        agent_bridge_.poll([this](const alu::JValue& request) { return agent_request(request); });
+        if (workshop_bound_ && workshop_geometry_revision_ != geometry_rev_) {
+            workshop_.invalidate_viewport(); workshop_bound_ = false;
+        }
+        rechner::FlattenedAssembly workshop_view;
+        if (!transform_active() && !pending_step_.active() && workshop_.take_viewport(&workshop_view)) {
+            backup_ = emesh_; push_undo();
+            emesh_ = std::move(workshop_view.mesh); alu_ = alu::AluDoc{}; alu_solids_.clear();
+            sel_.clear(); solid_hidden_.clear(); solid_locked_.clear(); hover_ = -1;
+            current_path_ = "workshop-view.stl"; file_name_ = "WORKSHOP VIEW";
+            scene_radius_ = std::max(emesh_.radius(), 1e-4f); camera_.set_scene_scale(scene_radius_);
+            rebuild_render_data(); rebuild_grid(); refit(); dirty_ = true;
+            workshop_base_materials_ = emesh_.tri_material;
+            workshop_bound_ = true; workshop_geometry_revision_ = geometry_rev_;
+        }
+        if (workshop_bound_) {
+            std::vector<glm::vec3> emission;
+            if (workshop_.take_light_update(&emission)) {
+                auto materials = workshop_base_materials_;
+                for (size_t t=0; t<emesh_.tris.size() && t<materials.size(); ++t) {
+                    uint32_t solid = emesh_.tri_solid[t];
+                    if (solid < emission.size() && glm::length(emission[solid]) > 0) {
+                        auto rgb = emission[solid];
+                        materials[t] = rgb.r > rgb.b * 1.25f ? 8 : rgb.b > rgb.r * 2.0f ? 10 : 9;
+                    }
+                }
+                if (materials != emesh_.tri_material) { emesh_.tri_material = std::move(materials); rebuild_render_data(); }
+                workshop_geometry_revision_ = geometry_rev_;
+            }
+        }
         if (dirty_ && glfwGetTime() - last_autosave_ > 300.0) save_recovery();
         if (glfwWindowShouldClose(window_) && dirty_ && !quit_confirmed_) {
             glfwSetWindowShouldClose(window_, GLFW_FALSE);
@@ -711,6 +1428,12 @@ void App::main_loop() {
         }
         update_editor(fbw, fbh);
 
+        if (display_ == DisplayMode::PathTraced && rt_ok_ && !mesh_.empty() &&
+            !preview_active_ && rt_geometry_rev_ != geometry_rev_) {
+            rt_.upload(ctx_, mesh_);
+            rt_geometry_rev_ = geometry_rev_;
+        }
+
         FrameContext frame;
         if (!ctx_.begin_frame(frame)) continue;
 
@@ -726,24 +1449,76 @@ void App::main_loop() {
             sb.fps = fps_ema_;
             sb.command_hint = hint_;
             sb.ortho = camera_.ortho();
+            const bool stats_changed = ui_stats_revision_ != geometry_rev_;
+            if (stats_changed) {
+                ui_solid_cache_.clear();
+            // Build object-tree statistics in one pass.  The previous nested
+            // loop rescanned every face for every solid on every frame, which
+            // made the sidebar O(solids * faces) for large imported assemblies.
+            std::vector<uint32_t> solid_tri_counts(emesh_.solid_count, 0);
+            std::vector<int> solid_materials(emesh_.solid_count, -1);
+            for (const auto& f : emesh_.faces) {
+                if (f.solid < solid_tri_counts.size())
+                    solid_tri_counts[f.solid] += (uint32_t)f.tris.size();
+                if (f.solid < solid_materials.size() && !f.tris.empty()) {
+                    const uint32_t t = f.tris.front(); // logical faces have uniform materials
+                    const int mat = t < emesh_.tri_material.size() ? emesh_.tri_material[t] : 0;
+                    int& current = solid_materials[f.solid];
+                    if (current == -1) current = mat;
+                    else if (current != mat) current = -2;
+                }
+            }
             for (uint32_t si = 0; si < emesh_.solid_count; ++si) {
                 SolidRow row;
-                uint32_t tris = 0;
-                for (const auto& f : emesh_.faces)
-                    if (f.solid == si) tris += (uint32_t)f.tris.size();
+                const uint32_t tris = solid_tri_counts[si];
                 if (tris == 0) continue; // stable ids: deleted objects leave gaps
                 char lbl[32];
                 std::snprintf(lbl, sizeof(lbl), "OBJECT %u", si + 1);
                 row.id = si;
                 row.label = lbl;
+                row.material = solid_materials[si];
+                const uint32_t entity = alu_of_solid(si);
+                if (const auto* rail = alu_.rail(entity)) {
+                    row.label = rail->name.empty() ? "RAIL " + std::to_string(rail->id) : rail->name;
+                    row.group = rail->group.empty() ? "FRAME/RAILS" : rail->group;
+                    if (const auto* catalog = alu_catalog())
+                        row.details = alu::rail_sourcing_text(*rail, *catalog);
+                }
+                for (const auto& p : alu_.parts) if (p.id == entity) {
+                    row.label = p.name; row.group = p.group; row.source = p.source;
+                    // Multi-solid imports keep individual body selection.
+                    size_t n = 0, ix = 0;
+                    for (const auto& [id, s] : alu_solids_) if (id == entity) { ++n; if (s <= si) ++ix; }
+                    if (n > 1) row.label += " / " + std::to_string(ix);
+                    break;
+                }
                 row.tris = tris;
-                row.visible = si < solid_hidden_.size() && !solid_hidden_[si];
+                row.visible = si >= solid_hidden_.size() || !solid_hidden_[si];
                 row.locked = si < solid_locked_.size() && solid_locked_[si];
-                sb.solids.push_back(std::move(row));
+                ui_solid_cache_.push_back(std::move(row));
+            }
+                ui_stats_revision_ = geometry_rev_;
+            }
+            sb.solids = ui_solid_cache_;
+            for (auto& row : sb.solids) {
+                row.visible = row.id >= solid_hidden_.size() || !solid_hidden_[row.id];
+                row.locked = row.id < solid_locked_.size() && solid_locked_[row.id];
             }
             if (sel_kind_ == EditMode::Object) sb.selected_solids = &sel_;
+            sb.selection_epoch = selection_epoch_;
             sb.edit_mode = &edit_mode_;
             sb.display = &display_;
+            sb.gizmo_space = &gizmo_space_;
+            sb.face_selected = sel_kind_ == EditMode::Face && !sel_.empty();
+            sb.sketch_construction = &sketch_construction_;
+            uint64_t inspection_hash = uint64_t(sel_kind_);
+            for (auto id : sel_) inspection_hash = (inspection_hash ^ id) * 1099511628211ull;
+            if (inspection_revision_ != geometry_rev_ || inspection_selection_ != inspection_hash) {
+                inspection_ = inspect_selection(emesh_, int(sel_kind_), sel_);
+                inspection_revision_ = geometry_rev_; inspection_selection_ = inspection_hash;
+            }
+            sb.inspection = &inspection_;
+            if (workshop_bound_) sb.component_inspector = [this](uint32_t solid) { workshop_.draw_instance_inspector(solid); };
             sb.snap_on = &snap_on_;
             sb.gumball_on = &show_gumball_;
             sb.hdri = &hdri_;
@@ -751,7 +1526,12 @@ void App::main_loop() {
             sb.env_gain = &env_gain_;
             sb.env_sat = &env_sat_;
             sb.env_ambient = &env_ambient_;
+            sb.env_backdrop = &env_backdrop_;
+            sb.env_ground_scale = &env_ground_scale_;
             sb.env_ground = &env_ground_;
+            sb.render_denoise = &render_denoise_;
+            sb.environment_open = &environment_open_;
+            sb.shortcuts = &shortcuts_;
             sb.env_ground_z_scale = &env_ground_z_scale_;
             sb.env_ground_z_offset = &env_ground_z_offset_;
             sb.show_grid = &show_grid_;
@@ -763,11 +1543,103 @@ void App::main_loop() {
             sb.panel_obj_h = &panel_obj_h_;
             sb.panel_mat_h = &panel_mat_h_;
             sb.panel_env_h = &panel_env_h_;
-            sb.has_recovery = std::filesystem::exists(recovery_path());
+            sb.has_recovery = std::filesystem::exists(recovery_path()) ||
+                              std::filesystem::exists(legacy_recovery_path());
+            sb.item_catalog_available = item_catalog_.is_open();
+            sb.item_catalog_status = item_catalog_status_;
+            sb.item_query = item_query_.data();
+            sb.item_query_capacity = item_query_.size();
+            sb.item_categories = item_browser_.categories();
+            sb.item_category = &item_category_;
+            sb.item_ready_only = &item_ready_only_;
+            sb.item_selected = item_browser_.selected_definition_id();
+            sb.item_page = item_browser_.page_number();
+            sb.item_can_previous = item_browser_.can_previous();
+            sb.item_can_next = item_browser_.can_next();
+            sb.item_rows.reserve(item_browser_.rows().size());
+            for (const item24::CatalogItem& item : item_browser_.rows()) {
+                ComponentRow row;
+                row.definition_id = item.definition_id;
+                row.part_number = item.part_number;
+                row.name = item.name;
+                row.category = item.category;
+                row.asset_count = (int)std::min<std::int64_t>(
+                    item.asset_count, std::numeric_limits<int>::max());
+                row.ready_asset_count = (int)std::min<std::int64_t>(
+                    item.importable_asset_count, std::numeric_limits<int>::max());
+                row.ambiguous = item.ambiguous;
+                sb.item_rows.push_back(std::move(row));
+            }
+            if (stats_changed && alu_.empty()) {
+                ui_bom_summary_.clear(); ui_bom_detail_.clear();
+                if (workshop_bound_) {
+                    for (const auto& item : workshop_.report().bom.lines) {
+                        ui_bom_detail_ += std::to_string(item.piece_quantity) + " x " + item.description;
+                        if (!item.sku.empty()) ui_bom_detail_ += " | " + item.sku;
+                        if (item.cut_length_mm > 0) ui_bom_detail_ += " | cut " + std::to_string(item.cut_length_mm) + " mm";
+                        if (!item.product_url.empty()) ui_bom_detail_ += " | " + item.product_url;
+                        if (!item.verified) ui_bom_detail_ += " | VERIFY SOURCE";
+                        ui_bom_detail_ += "\n";
+                    }
+                }
+            }
+            // FRAME section: live record counts + one-line BOM totals.
+            if (const alu::AluCatalog* cat = alu_catalog()) {
+                sb.alu_available = true;
+                const alu::AluProfileSpec* ap = cat->profile(alu_.active_profile);
+                sb.alu_profile = ap ? ap->name : alu_.active_profile;
+                sb.alu_rails = (int)alu_.rails.size();
+                sb.alu_brackets = (int)alu_.connectors.size();
+                sb.alu_mounts = (int)alu_.mounts.size();
+                sb.alu_parts = (int)alu_.parts.size();
+                if (stats_changed) ui_alu_open_joints_ = alu_open_joints().size();
+                sb.alu_open_joints = (int)ui_alu_open_joints_;
+                if (stats_changed && !alu_.empty()) {
+                    const alu::Bom bom = alu::make_bom(alu_, *cat);
+                    double cut_m = 0.0;
+                    for (const alu::BomLine& l : bom.lines)
+                        cut_m += l.cut_mm * l.qty / 1000.0;
+                    char line[96];
+                    if (bom.total_eur > 0.0)
+                        std::snprintf(line, sizeof line,
+                                      "BOM: %zu LINES \xC2\xB7 %.1f M CUT \xC2\xB7 %.0f EUR%s",
+                                      bom.lines.size(), cut_m, bom.total_eur,
+                                      bom.unverified ? "*" : "");
+                    else
+                        std::snprintf(line, sizeof line,
+                                      "BOM: %zu LINES \xC2\xB7 %.1f M CUT%s",
+                                      bom.lines.size(), cut_m,
+                                      bom.unverified ? " \xC2\xB7 VERIFY*" : "");
+                    ui_bom_summary_ = line;
+                    ui_bom_detail_.clear();
+                    for (const auto& item : bom.lines) {
+                        ui_bom_detail_ += std::to_string(item.qty) + " x " + item.desc;
+                        if (!item.article_no.empty()) ui_bom_detail_ += " | item " + item.article_no;
+                        if (item.cut_mm > 0) ui_bom_detail_ += " | cut " + std::to_string(item.cut_mm) + " mm";
+                        ui_bom_detail_ += item.verified ? "" : " | VERIFY SOURCE";
+                        ui_bom_detail_ += "\n";
+                    }
+                }
+            }
+            sb.alu_bom_line = ui_bom_summary_;
             sb.exit_prompt = exit_prompt_;
             exit_prompt_ = false; // one-shot: the popup owns itself after open
             ui_.main_menu(sb, &show_ui_);
             ui_.sidebar(sb, &show_ui_, &sidebar_w_px_);
+            ui_.viewport_overlays(sb);
+            ui_.environment_drawer(sb);
+            if (sb.sketch_plane >= 0) sketch_set_plane(sb.sketch_plane);
+            ui_.shortcuts_page(shortcuts_);
+            workshop_.draw(&alu_, alu_catalog());
+            drawing_export_.draw(emesh_, &solid_hidden_, current_path_, ui_bom_detail_);
+            draw_nurbs_editor();
+            if (sb.clicked_item >= 0 &&
+                sb.clicked_item < (int)item_browser_.rows().size())
+                item_browser_.select(
+                    item_browser_.rows()[(size_t)sb.clicked_item].definition_id);
+            if (!sb.item_dropped_definition.empty())
+                item_browser_.select(sb.item_dropped_definition);
+            if (sb.item_filters_changed) apply_item_catalog_filters();
             if (edit_mode_ != mode_before) {
                 if (transform_active()) {
                     edit_mode_ = mode_before;
@@ -797,14 +1669,33 @@ void App::main_loop() {
                 if (solid_hidden_[sb.toggled_visible])
                     deselect_solid((uint32_t)sb.toggled_visible);
                 rebuild_render_data();
+                dirty_ = true;
+            }
+            if (!transform_active() && !sb.toggled_group.empty()) {
+                auto member = [&](const SolidRow& r) {
+                    return r.group == sb.toggled_group || r.group.starts_with(sb.toggled_group + "/");
+                };
+                bool any_visible = false;
+                for (const auto& row : sb.solids) if (member(row) && row.visible) any_visible = true;
+                for (const auto& row : sb.solids) if (member(row) && row.id < solid_hidden_.size()) {
+                    solid_hidden_[row.id] = any_visible;
+                    if (any_visible) deselect_solid(row.id);
+                }
+                dirty_ = true;
+                rebuild_render_data();
             }
             if (!transform_active() && sb.toggled_locked >= 0 &&
                 sb.toggled_locked < (int)solid_locked_.size()) {
                 solid_locked_[sb.toggled_locked] ^= 1;
+                gum_basis_revision_ = ~0ull;
                 if (solid_locked_[sb.toggled_locked])
                     deselect_solid((uint32_t)sb.toggled_locked);
             }
             switch (sb.action) {
+                case SidebarAction::DrawingExport: drawing_export_.visible = true; break;
+                case SidebarAction::Nurbs: nurbs_open_ = true; break;
+                case SidebarAction::Shortcuts: ui_.toggle_shortcuts(); break;
+                case SidebarAction::Workshop: workshop_.visible = !workshop_.visible; break;
                 case SidebarAction::Move: start_command(Cmd::Move); break;
                 case SidebarAction::Copy: start_command(Cmd::Copy); break;
                 case SidebarAction::Rotate: start_command(Cmd::Rotate); break;
@@ -812,20 +1703,78 @@ void App::main_loop() {
                 case SidebarAction::Scale: start_command(Cmd::Scale); break;
                 case SidebarAction::Scale1D: start_command(Cmd::Scale1D); break;
                 case SidebarAction::PushPull: start_command(Cmd::PushPull); break;
+                case SidebarAction::Chamfer: start_command(Cmd::Chamfer); break;
+                case SidebarAction::Hole: start_command(Cmd::Hole); break;
+                case SidebarAction::Inset: start_command(Cmd::Inset); break;
+                case SidebarAction::BoolUnion: start_command(Cmd::Union); break;
+                case SidebarAction::BoolSubtract: start_command(Cmd::Subtract); break;
+                case SidebarAction::BoolIntersect: start_command(Cmd::Intersect); break;
+                case SidebarAction::Mirror: start_command(Cmd::Mirror); break;
+                case SidebarAction::Split: start_command(Cmd::Split); break;
+                case SidebarAction::LinPattern: start_command(Cmd::LinPattern); break;
+                case SidebarAction::CircPattern: start_command(Cmd::CircPattern); break;
+                case SidebarAction::SkLine: start_command(Cmd::SkLine); break;
+                case SidebarAction::SkRect: start_command(Cmd::SkRect); break;
+                case SidebarAction::SkCircle: start_command(Cmd::SkCircle); break;
+                case SidebarAction::SkSlot: start_command(Cmd::SkSlot); break;
+                case SidebarAction::SkArc: start_command(Cmd::SkArc); break;
+                case SidebarAction::SkOffset: start_command(Cmd::SkOffset); break;
+                case SidebarAction::SkTrim: start_command(Cmd::SkTrim); break;
+                case SidebarAction::Extrude: start_command(Cmd::Extrude); break;
+                case SidebarAction::FrRail: start_command(Cmd::FrRail); break;
+                case SidebarAction::FrBracket: start_command(Cmd::FrBracket); break;
+                case SidebarAction::FrMount: start_command(Cmd::FrMount); break;
+                case SidebarAction::FrExportBom: alu_export_bom(); break;
+                case SidebarAction::FrCycleProfile:
+                    if (alu_cat_state_ == 1 && !alu_cat_.profiles.empty()) {
+                        size_t at = 0;
+                        for (size_t i = 0; i < alu_cat_.profiles.size(); ++i)
+                            if (alu_cat_.profiles[i].key == alu_.active_profile) at = i;
+                        alu_.active_profile =
+                            alu_cat_.profiles[(at + 1) % alu_cat_.profiles.size()].key;
+                    }
+                    break;
+                case SidebarAction::ItemRefresh:
+                    init_item_catalog();
+                    break;
+                case SidebarAction::ItemPrevious: {
+                    std::string err;
+                    if (!item_browser_.previous_page(&err) && !err.empty())
+                        item_catalog_status_ = "ITEM QUERY FAILED · " + err;
+                    break;
+                }
+                case SidebarAction::ItemNext: {
+                    std::string err;
+                    if (!item_browser_.next_page(&err) && !err.empty())
+                        item_catalog_status_ = "ITEM QUERY FAILED · " + err;
+                    break;
+                }
+                case SidebarAction::ItemInsert:
+                    insert_selected_item();
+                    break;
+                case SidebarAction::ItemDrop:
+                    insert_selected_item(true);
+                    break;
                 case SidebarAction::Delete: delete_selection(); break;
                 case SidebarAction::Undo: undo(); break;
                 case SidebarAction::Redo: redo(); break;
                 case SidebarAction::Frame: refit_selection(); break;
                 case SidebarAction::Open: open_file_dialog(); break;
-                case SidebarAction::ExportStl: export_mesh(false); break;
+                case SidebarAction::Save: save_document(false); break;
+                case SidebarAction::SaveAs: save_document(true); break;
+                case SidebarAction::ExportStl: export_dialog(false); break;
                 case SidebarAction::ExportStlQuit:
-                    export_mesh(false);
-                    if (!dirty_) { // export succeeded — safe to leave
-                        quit_confirmed_ = true;
-                        glfwSetWindowShouldClose(window_, GLFW_TRUE);
-                    }
+                    // SAVE & QUIT: leaves once the write lands (immediately
+                    // for an on-disk mesh, after the picker otherwise).
+                    quit_after_save_ = true;
+                    save_document(false);
                     break;
-                case SidebarAction::ExportPly: export_mesh(true); break;
+                case SidebarAction::ExportPly: export_dialog(true); break;
+                case SidebarAction::ExportObj: save_file_dialog(edited_path(current_path_, ".obj"), 2); break;
+                case SidebarAction::ExportOff: save_file_dialog(edited_path(current_path_, ".off"), 2); break;
+                case SidebarAction::ExportGlb: save_file_dialog(edited_path(current_path_, ".glb"), 2); break;
+                case SidebarAction::Export3mf: save_file_dialog(edited_path(current_path_, ".3mf"), 2); break;
+                case SidebarAction::ExportBlender: export_blender_package(); break;
                 case SidebarAction::Screenshot: screenshot_pending_ = true; break;
                 case SidebarAction::Quit: glfwSetWindowShouldClose(window_, GLFW_TRUE); break;
                 case SidebarAction::SelectAll: select_all(); break;
@@ -850,6 +1799,7 @@ void App::main_loop() {
                 default: break;
             }
             if (sb.clicked_solid >= 0 && !transform_active()) {
+                ++selection_epoch_;
                 edit_mode_ = EditMode::Object;
                 if (sel_kind_ != EditMode::Object) sel_.clear();
                 sel_kind_ = EditMode::Object;
@@ -864,6 +1814,34 @@ void App::main_loop() {
             }
             // Material swatch: apply the preset to the face/object selection,
             // or to everything when nothing is selected.
+            // Material drag-and-drop: while a swatch is dragged the ui reports
+            // it every frame; the frame it stops (mouse released) we paint the
+            // face/object under the cursor — if the drop landed in the viewport.
+            if (sb.drag_material >= 0) {
+                mat_drag_ = sb.drag_material;
+            } else if (mat_drag_ >= 0) {
+                const int m = mat_drag_;
+                mat_drag_ = -1;
+                double mx = 0, my = 0;
+                glfwGetCursorPos(window_, &mx, &my);
+                if (mx > ui_.sidebar_width() && my > ui_.menu_height() &&
+                    !transform_active() && !emesh_.empty()) {
+                    const int face = pick(EditMode::Face);
+                    if (face >= 0 && (uint32_t)face < emesh_.faces.size()) {
+                        backup_ = emesh_;
+                        push_undo();
+                        if (edit_mode_ == EditMode::Face)
+                            emesh_.set_material_faces({(uint32_t)face}, (uint8_t)m);
+                        else
+                            emesh_.set_material_solids({emesh_.faces[face].solid},
+                                                       (uint8_t)m);
+                        rebuild_render_data();
+                        hint_ = std::string("MATERIAL ") + kMaterials[m].name +
+                                (edit_mode_ == EditMode::Face ? " \xe2\x86\x92 FACE"
+                                                              : " \xe2\x86\x92 OBJECT");
+                    }
+                }
+            }
             if (sb.clicked_material >= 0 && !transform_active() && !emesh_.empty()) {
                 uint8_t m = (uint8_t)sb.clicked_material;
                 backup_ = emesh_;
@@ -947,7 +1925,7 @@ void App::main_loop() {
             for (int i = 0; i < kMaterialCount; ++i) {
                 env.mat_albedo[i] = glm::vec4(material_albedo_linear(i), 0.0f);
                 env.mat_mr[i] = glm::vec4(kMaterials[i].metallic, kMaterials[i].roughness,
-                                          kMaterials[i].imperfection, 0.0f);
+                                          kMaterials[i].imperfection, kMaterials[i].emission);
             }
             mesh_renderer_.update_env(frame.cmd, env);
         }
@@ -957,9 +1935,6 @@ void App::main_loop() {
         // Ink for lines: linear so it tonemaps back to the OP-1 off-white.
         const glm::vec3 ink_lin{srgb_to_linear(INK.r), srgb_to_linear(INK.g),
                                 srgb_to_linear(INK.b)};
-        // Dark technical ink for edges ON light fills (near-black after ACES).
-        const glm::vec3 ink_dark{0.010f, 0.010f, 0.012f};
-
         const bool have_mesh = mesh_renderer_.ready() && !emesh_.empty();
         MeshPush push{};
         push.mvp = vp;
@@ -971,7 +1946,7 @@ void App::main_loop() {
         // RENDERED mode: hardware path trace + progressive accumulation. Any
         // change (view, geometry, env, size, edit preview) restarts the sum.
         const bool pt_active = (display_ == DisplayMode::PathTraced) && rt_ok_ &&
-                               have_mesh && !preview_active_;
+                               rt_.ready() && have_mesh && !preview_active_;
         if (pt_active) {
             const HdriEntry* he = hdri_.active_entry();
             // Epsilon view compare: the camera eases asymptotically, so exact
@@ -984,6 +1959,8 @@ void App::main_loop() {
                          vp_delta > 1e-5f || prev_env_ != hdri_.active() ||
                          prev_env_gain_ != env_gain_ || prev_env_rot_ != env_rot_deg_ ||
                          prev_env_sat_ != env_sat_ || prev_env_amb_ != env_ambient_ ||
+                         prev_env_backdrop_ != env_backdrop_ ||
+                         prev_env_gscale_ != env_ground_scale_ ||
                          prev_env_ground_ != env_ground_ ||
                          prev_env_ground_z_scale_ != env_ground_z_scale_ ||
                          prev_env_ground_z_offset_ != env_ground_z_offset_ ||
@@ -995,6 +1972,8 @@ void App::main_loop() {
             prev_env_rot_ = env_rot_deg_;
             prev_env_sat_ = env_sat_;
             prev_env_amb_ = env_ambient_;
+            prev_env_backdrop_ = env_backdrop_;
+            prev_env_gscale_ = env_ground_scale_;
             prev_env_ground_ = env_ground_;
             prev_env_ground_z_scale_ = env_ground_z_scale_;
             prev_env_ground_z_offset_ = env_ground_z_offset_;
@@ -1004,23 +1983,27 @@ void App::main_loop() {
 
             RtPush rp{};
             rp.inv_viewproj = glm::inverse(vp);
-            rp.cam_pos = glm::vec4(camera_.position(), 4.0f); // 4 spp per frame
+            // A discarded moving-view batch needs only one sample. Once the
+            // camera holds still, spend four samples on each converging batch.
+            rp.cam_pos = glm::vec4(camera_.position(), reset ? 1.0f : 4.0f);
             float amb_rt = env_ambient_;
             {
                 float dcl = glm::dot(he ? he->sh[0] : glm::vec3(1.0f),
                                      glm::vec3(0.2126f, 0.7152f, 0.0722f)) * 0.282095f;
                 amb_rt *= glm::clamp(dcl * 3.0f, 0.15f, 8.0f);
             }
-            rp.light_dir = glm::vec4(glm::radians(env_rot_deg_), env_sat_, amb_rt, 0.0f);
+            rp.light_dir = glm::vec4(glm::radians(env_rot_deg_), env_sat_, amb_rt,
+                                     env_ground_scale_);
             rp.params = glm::vec4((float)(frame_no_ % 100000), he ? env_gain_ : 0.0f,
-                                  1.0f, scene_radius_); // env background ON in render mode
+                                  env_backdrop_, scene_radius_); // z: backdrop gain
             glm::vec3 sc = emesh_.center();
             const float floor_z = emesh_.bmin.z + env_ground_z_offset_ * scene_radius_;
             rp.ground = glm::vec4(sc.x, sc.y, floor_z,
                                   env_ground_ ? env_ground_z_scale_ : 0.0f);
             rt_.render(ctx_, frame, rp, he ? he->view : VK_NULL_HANDLE, hdri_.sampler(),
                        mesh_renderer_.imperfection_view(), mesh_renderer_.imperfection_sampler());
-            accum_.run(ctx_, frame, accum_count_, reset);
+            accum_.run(ctx_, frame, accum_count_, reset,
+                       rt_.guide_view(frame.frame_index), render_denoise_);
         } else {
             accum_count_ = 0;
         }
@@ -1105,15 +2088,35 @@ void App::main_loop() {
         ctx_.set_region(frame, view_fb[v].x, view_fb[v].y, view_fb[v].z, view_fb[v].w, true);
         if (show_grid_ && !pt_active && grid_.ready()) {
             LinePush gp{};
-            gp.mvp = view_vps[v];
+            glm::mat4 grid_plane(1.0f);
+            theme::C axis_u = RED, axis_v = GREEN;
+            if (sketch_active_ && view_count_ == 1) {
+                grid_plane[0] = glm::vec4(sketch_frame_.x, 0.0f);
+                grid_plane[1] = glm::vec4(sketch_frame_.y, 0.0f);
+                grid_plane[2] = glm::vec4(sketch_frame_.z, 0.0f);
+                grid_plane[3] = glm::vec4(sketch_frame_.origin, 1.0f);
+            } else if (views_[v].ortho()) {
+                const glm::vec3 back = glm::abs(glm::vec3(glm::inverse(views_[v].view())[2]));
+                if (back.x > back.y && back.x > back.z) { // side: YZ
+                    grid_plane[0] = {0, 1, 0, 0};
+                    grid_plane[1] = {0, 0, 1, 0};
+                    grid_plane[2] = {1, 0, 0, 0};
+                    axis_u = GREEN; axis_v = BLUE;
+                } else if (back.y > back.z) { // front: XZ
+                    grid_plane[1] = {0, 0, 1, 0};
+                    grid_plane[2] = {0, -1, 0, 0};
+                    axis_v = BLUE;
+                }
+            }
+            gp.mvp = view_vps[v] * grid_plane;
             gp.params = glm::vec4(-2e-5f, 0.0f, 0.0f, 0.0f); // sit BEHIND coplanar faces
-            gp.color = glm::vec4(ink_lin * 0.8f, 0.08f);      // very light
+            gp.color = glm::vec4(ink_lin * 0.8f, 0.18f); // light, readable grid
             grid_.draw(frame.cmd, gp, true, 0, grid_axis_x_first_);
-            gp.color = glm::vec4(srgb_to_linear(RED.r), srgb_to_linear(RED.g),
-                                 srgb_to_linear(RED.b), 0.45f);
+            gp.color = glm::vec4(srgb_to_linear(axis_u.r), srgb_to_linear(axis_u.g),
+                                 srgb_to_linear(axis_u.b), 0.50f);
             grid_.draw(frame.cmd, gp, true, grid_axis_x_first_, 2);
-            gp.color = glm::vec4(srgb_to_linear(GREEN.r), srgb_to_linear(GREEN.g),
-                                 srgb_to_linear(GREEN.b), 0.45f);
+            gp.color = glm::vec4(srgb_to_linear(axis_v.r), srgb_to_linear(axis_v.g),
+                                 srgb_to_linear(axis_v.b), 0.50f);
             grid_.draw(frame.cmd, gp, true, grid_axis_y_first_, 2);
         }
         if (have_mesh) {
@@ -1123,36 +2126,59 @@ void App::main_loop() {
             // The old 6e-5 NDC pull was 60x larger and exposed long hidden stubs.
             lp.params = glm::vec4(1e-6f, 0.0f, 0.0f, 0.0f);
             lp.preview = preview_;
+            // Persistent wire ink communicates context before hovering. Keep
+            // orange selection overlays authoritative; command families tint
+            // the unselected scene without changing its material metadata.
+            glm::vec3 wire_srgb{0.42f, 0.68f, 0.86f};
+            if (edit_mode_ == EditMode::Point) wire_srgb = {0.95f, 0.53f, 0.26f};
+            if (edit_mode_ == EditMode::Edge) wire_srgb = {0.20f, 0.74f, 0.53f};
+            if (edit_mode_ == EditMode::Face) wire_srgb = {0.95f, 0.53f, 0.26f};
+            switch (cmd_) {
+                case Cmd::Hole: case Cmd::Subtract: case Cmd::Split: case Cmd::SkTrim:
+                    wire_srgb = {0.88f, 0.31f, 0.30f}; break;
+                case Cmd::Union: case Cmd::Extrude: case Cmd::FrRail:
+                case Cmd::FrBracket: case Cmd::FrMount:
+                    wire_srgb = {0.20f, 0.74f, 0.53f}; break;
+                case Cmd::Mirror: case Cmd::LinPattern: case Cmd::CircPattern:
+                    wire_srgb = {0.66f, 0.48f, 0.89f}; break;
+                case Cmd::PushPull: case Cmd::Inset: case Cmd::Chamfer: case Cmd::Intersect:
+                    wire_srgb = {0.95f, 0.64f, 0.26f}; break;
+                case Cmd::None: break;
+                default: wire_srgb = {0.24f, 0.58f, 0.91f}; break;
+            }
+            const glm::vec3 wire_lin{srgb_to_linear(wire_srgb.r),
+                                     srgb_to_linear(wire_srgb.g),
+                                     srgb_to_linear(wire_srgb.b)};
             switch (display_) {
                 case DisplayMode::Wireframe:
                     // Hidden edges first, whisper-faint and depth-free; then
                     // visible edges solid, depth-tested against the prepass.
                     if (show_hidden_) {
-                        lp.color = glm::vec4(ink_lin * 1.0f, 0.10f);
+                        lp.color = glm::vec4(wire_lin, 0.10f);
                         lines_.draw(frame.cmd, lp, false);
                     }
-                    lp.color = glm::vec4(ink_lin * 2.2f, 1.0f);
+                    lp.color = glm::vec4(wire_lin * 2.2f, 1.0f);
                     lines_.draw(frame.cmd, lp, true);
                     break;
                 case DisplayMode::Ghosted:
                     // Hidden structure is an explicit x-ray layer. The visible
                     // shell is always depth-tested, for both light and dark fills.
                     if (show_hidden_) {
-                        lp.color = glm::vec4(ink_lin * 1.2f, 0.30f);
+                        lp.color = glm::vec4(wire_lin * 1.2f, 0.30f);
                         lines_.draw(frame.cmd, lp, false);
                     }
-                    lp.color = light_object_ ? glm::vec4(ink_dark, 0.9f)
-                                             : glm::vec4(ink_lin * 1.6f, 0.85f);
+                    lp.color = light_object_ ? glm::vec4(wire_lin * 0.20f, 0.9f)
+                                             : glm::vec4(wire_lin * 1.6f, 0.85f);
                     lines_.draw(frame.cmd, lp, true);
                     break;
                 case DisplayMode::Shaded:
                 case DisplayMode::PathTraced:
                     if (show_hidden_) { // hidden structure, whisper-faint
-                        lp.color = glm::vec4(ink_lin * 1.0f, 0.08f);
+                        lp.color = glm::vec4(wire_lin, 0.08f);
                         lines_.draw(frame.cmd, lp, false);
                     }
-                    lp.color = light_object_ ? glm::vec4(ink_dark, 1.0f)
-                                             : glm::vec4(ink_lin * 1.8f, 1.0f);
+                    lp.color = light_object_ ? glm::vec4(wire_lin * 0.12f, 1.0f)
+                                             : glm::vec4(wire_lin * 1.8f, 1.0f);
                     lines_.draw(frame.cmd, lp, true); // depth-tested edge overlay
                     break;
             }
@@ -1162,7 +2188,7 @@ void App::main_loop() {
         } // !pt_active
 
         ctx_.begin_swapchain_rendering(frame, black);
-        tonemap_.draw(frame, ctx_.hdr_view(), grade_);
+        tonemap_.draw(frame, ctx_.hdr_view(), grade_, ui_.backdrop_rects());
         ui_.end_frame(frame.cmd);
         ctx_.end_swapchain_rendering(frame);
 
@@ -1171,8 +2197,10 @@ void App::main_loop() {
         if (capture_frame) {
             screenshot_pending_ = false;
             std::string out;
-            if (save_swapchain_png(ctx_, frame, &out))
-                std::printf("[6photon] screenshot: %s\n", out.c_str());
+            if (save_swapchain_png(ctx_, frame, &out)) {
+                last_screenshot_path_ = out;
+                std::printf("[carbon] screenshot: %s\n", out.c_str());
+            }
             if (autoshot_) glfwSetWindowShouldClose(window_, GLFW_TRUE);
         } else {
             ctx_.end_frame(frame);
@@ -1182,16 +2210,32 @@ void App::main_loop() {
 }
 
 static std::string settings_path() {
+    if (const char* path = std::getenv("CARBON_SETTINGS_PATH"); path && *path)
+        return path;
+    if (const char* config = std::getenv("XDG_CONFIG_HOME"); config && *config)
+        return std::string(config) + "/carbon/settings";
     const char* home = std::getenv("HOME");
-    return std::string(home ? home : ".") + "/.config/6photon/settings";
+    return std::string(home ? home : ".") + "/.config/carbon/settings";
 }
 
 void App::load_settings() {
     std::ifstream f(settings_path());
+    const char* explicit_settings = std::getenv("CARBON_SETTINGS_PATH");
+    if (!f && !(explicit_settings && *explicit_settings)) {
+        // Pre-rename fallback: adopt 6photon-era settings once; saves land
+        // in the carbon path from then on.
+        const char* home = std::getenv("HOME");
+        f.open(std::string(home ? home : ".") + "/.config/6photon/settings");
+    }
     std::string k;
     float v;
+    bool current_grid_style = false;
     while (f >> k >> v) {
-        if (k == "sidebar_w") sidebar_w_px_ = v;
+        if (!std::isfinite(v)) continue;
+        if (k == "light_grid_version") current_grid_style = v >= 1.0f;
+        else if (k == "render_denoise") render_denoise_ = v != 0.0f;
+        else if (k == "environment_open") environment_open_ = v != 0.0f;
+        else if (k == "sidebar_w") sidebar_w_px_ = v;
         else if (k == "show_grid") show_grid_ = v > 0.5f;
         else if (k == "show_gumball") show_gumball_ = v > 0.5f;
         else if (k == "env_rot") env_rot_deg_ = v;
@@ -1202,7 +2246,10 @@ void App::load_settings() {
         else if (k == "env_ground_z_scale")
             env_ground_z_scale_ = std::clamp(v, 0.25f, 4.0f);
         else if (k == "env_ground_z_offset")
-            env_ground_z_offset_ = std::clamp(v, -1.0f, 1.0f);
+            env_ground_z_offset_ = std::clamp(v, -10.0f, 10.0f);
+        else if (k == "env_backdrop") env_backdrop_ = std::clamp(v, 0.0f, 2.0f);
+        else if (k == "env_ground_scale")
+            env_ground_scale_ = std::clamp(v, 0.1f, 10.0f);
         else if (k == "view_layout") view_layout_ = ((int)v == 2 || (int)v == 4) ? (int)v : 1;
         else if (k == "panel_obj_h") panel_obj_h_ = v;
         else if (k == "panel_mat_h") panel_mat_h_ = v;
@@ -1210,13 +2257,19 @@ void App::load_settings() {
         else if (k == "show_hidden") show_hidden_ = (v != 0.0f);
         else if (k == "units") units_ = std::clamp((int)v, 0, 2);
     }
+    // Adopt the requested light grid on the first launch of this UI revision;
+    // subsequent launches preserve the user's own grid toggle.
+    if (!current_grid_style) show_grid_ = true;
 }
 
 void App::save_settings() {
     std::filesystem::create_directories(
         std::filesystem::path(settings_path()).parent_path());
     std::ofstream f(settings_path(), std::ios::trunc);
-    f << "sidebar_w " << sidebar_w_px_ << "\n"
+    f << "render_denoise " << render_denoise_ << "\n"
+      << "light_grid_version 1\n"
+      << "environment_open " << environment_open_ << "\n"
+      << "sidebar_w " << sidebar_w_px_ << "\n"
       << "show_grid " << (show_grid_ ? 1 : 0) << "\n"
       << "show_gumball " << (show_gumball_ ? 1 : 0) << "\n"
       << "env_rot " << env_rot_deg_ << "\n"
@@ -1226,6 +2279,8 @@ void App::save_settings() {
       << "env_ground " << (env_ground_ ? 1 : 0) << "\n"
       << "env_ground_z_scale " << env_ground_z_scale_ << "\n"
       << "env_ground_z_offset " << env_ground_z_offset_ << "\n"
+      << "env_backdrop " << env_backdrop_ << "\n"
+      << "env_ground_scale " << env_ground_scale_ << "\n"
       << "view_layout " << view_layout_ << "\n"
       << "panel_obj_h " << panel_obj_h_ << "\n"
       << "panel_mat_h " << panel_mat_h_ << "\n"
@@ -1235,8 +2290,10 @@ void App::save_settings() {
 }
 
 void App::cleanup() {
+    agent_bridge_.stop();
     // The picker worker captures App state. Keep App alive until it has
     // finished instead of allowing a detached thread to write after teardown.
+    cancel_step_load();
     if (dialog_thread_.joinable()) dialog_thread_.join();
     save_settings();
     vkDeviceWaitIdle(ctx_.device());
@@ -1267,7 +2324,25 @@ void App::on_drop(GLFWwindow* w, int count, const char** paths) {
 void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
     auto* app = static_cast<App*>(glfwGetWindowUserPointer(w));
     if (action != GLFW_PRESS && action != GLFW_REPEAT) return;
+    if (key == GLFW_KEY_ESCAPE && app->pending_step_.active()) {
+        app->cancel_step_load("STEP LOAD CANCELED");
+        return;
+    }
+    if (key == GLFW_KEY_HOME && action == GLFW_PRESS) {
+        app->ui_.toggle_shortcuts();
+        return;
+    }
+    if (app->ui_.shortcut_key(key, mods, app->shortcuts_)) return;
     if (app->ui_.wants_keyboard()) return;
+    // Resolve a user chord exactly once. An overridden default no longer fires.
+    if (key != GLFW_KEY_ENTER && key != GLFW_KEY_KP_ENTER &&
+        key != GLFW_KEY_BACKSPACE && key != GLFW_KEY_ESCAPE) {
+        const Shortcut* shortcut = app->shortcuts_.resolve({key, mods});
+        if (!shortcut) return;
+        if (action == GLFW_REPEAT) return;
+        key = shortcut->command.key;
+        mods = shortcut->command.mods;
+    }
 
     const bool ctrl = (mods & GLFW_MOD_CONTROL) != 0;
     const bool alt = (mods & GLFW_MOD_ALT) != 0;
@@ -1289,8 +2364,24 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             else if (ctrl) app->undo();
             else app->refit(); // Z: zoom extents
             break;
-        case GLFW_KEY_HOME:
-            app->refit();
+        case GLFW_KEY_F5:
+            app->nurbs_open_ = !app->nurbs_open_;
+            break;
+        case GLFW_KEY_F7:
+            app->drawing_export_.visible = true;
+            break;
+        case GLFW_KEY_F8:
+            app->workshop_.visible = !app->workshop_.visible;
+            break;
+        case GLFW_KEY_F9:
+            app->environment_open_ = !app->environment_open_;
+            break;
+        case GLFW_KEY_RIGHT:
+        case GLFW_KEY_LEFT:
+            if (alt && !app->hdri_.entries().empty()) {
+                const int count = (int)app->hdri_.entries().size();
+                app->hdri_.set_active((app->hdri_.active() + (key == GLFW_KEY_RIGHT ? 1 : count - 1)) % count);
+            }
             break;
         case GLFW_KEY_F:
             if (alt) app->refit();          // alt+F: frame ALL, always
@@ -1298,6 +2389,7 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             break;
         case GLFW_KEY_O:
             if (ctrl) app->open_file_dialog();
+            else if (alt) app->start_command(Cmd::SkOffset);
             else app->camera_.set_ortho(!app->camera_.ortho());
             break;
         case GLFW_KEY_Y:
@@ -1305,16 +2397,54 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             break;
         case GLFW_KEY_A:
             if (ctrl) app->select_all();
+            else app->start_command(Cmd::SkArc);
+            break;
+        case GLFW_KEY_L:
+            if (!ctrl) app->start_command(Cmd::SkLine);
+            break;
+        case GLFW_KEY_B:
+            if (!ctrl) app->start_command(Cmd::SkRect);
+            break;
+        case GLFW_KEY_K:
+            if (!ctrl) app->start_command(Cmd::SkCircle);
+            break;
+        case GLFW_KEY_T:
+            if (!ctrl) app->start_command(alt ? Cmd::SkTrim : Cmd::SkSlot);
+            break;
+        case GLFW_KEY_E:
+            if (!ctrl) app->start_command(Cmd::Extrude);
             break;
         case GLFW_KEY_I:
             if (ctrl) app->invert_selection();
+            else if (alt) app->start_command(Cmd::Intersect);
+            else app->start_command(Cmd::Inset);
             break;
         case GLFW_KEY_V:
             if (ctrl) app->paste_clipboard();
+            else app->start_command(Cmd::Split);
+            break;
+        case GLFW_KEY_U:
+            if (!ctrl) app->start_command(alt ? Cmd::Subtract : Cmd::Union);
+            break;
+        case GLFW_KEY_X:
+            if (!ctrl) app->start_command(Cmd::Chamfer);
+            break;
+        case GLFW_KEY_D:
+            if (!ctrl) app->start_command(Cmd::Hole);
             break;
         case GLFW_KEY_Q:
+            if (ctrl) glfwSetWindowShouldClose(w, GLFW_TRUE);
+            break;
+        // --- frame commands (editor_frame.cpp, ALUFRAME.md) -----------------
         case GLFW_KEY_W:
             if (ctrl) glfwSetWindowShouldClose(w, GLFW_TRUE);
+            else app->start_command(Cmd::FrRail);
+            break;
+        case GLFW_KEY_J:
+            if (!ctrl) app->start_command(Cmd::FrBracket);
+            break;
+        case GLFW_KEY_N:
+            if (!ctrl) app->start_command(Cmd::FrMount);
             break;
         case GLFW_KEY_1:
             if (alt) app->set_view_layout(1);
@@ -1335,29 +2465,35 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             app->screenshot_pending_ = true;
             break;
 
-        // --- commands (Rhino nicknames from the 6Photon spec) -----------------
+        // --- commands (Rhino nicknames from the Carbon spec) -----------------
         case GLFW_KEY_M:
-            if (!ctrl) app->start_command(Cmd::Move);
+            if (!ctrl) app->start_command(alt ? Cmd::Mirror : Cmd::Move);
             break;
         case GLFW_KEY_C:
             if (ctrl) app->copy_selection();
-            else app->start_command(Cmd::Copy);
+            else app->start_command(alt ? Cmd::CircPattern : Cmd::Copy);
             break;
         case GLFW_KEY_R:
             if (!ctrl) app->start_command(alt ? Cmd::Rotate3D : Cmd::Rotate);
             break;
         case GLFW_KEY_S:
-            // ctrl+S: export binary STL; ctrl+shift+S: binary PLY.
-            // STEP stays import-only by design.
-            if (ctrl) app->export_mesh(shift);
+            // ctrl+S: save (picker for new/non-mesh docs); ctrl+shift+S:
+            // save as. STEP stays import-only by design — saves are mesh.
+            if (ctrl) app->save_document(shift);
             else app->start_command(alt ? Cmd::Scale1D : Cmd::Scale);
             break;
         case GLFW_KEY_P:
-            if (!ctrl) app->start_command(Cmd::PushPull);
+            if (!ctrl) app->start_command(alt ? Cmd::LinPattern : Cmd::PushPull);
             break;
         case GLFW_KEY_ENTER:
         case GLFW_KEY_KP_ENTER:
-            if (app->cmd_ != Cmd::None) {
+            if (App::is_sketch_cmd(app->cmd_)) {
+                app->sketch_enter(); // empty numbuf closes/commits
+            } else if (App::is_geom_cmd(app->cmd_)) {
+                app->geom_enter(); // empty numbuf is meaningful (e.g. THROUGH)
+            } else if (App::is_frame_cmd(app->cmd_)) {
+                app->frame_enter();
+            } else if (app->cmd_ != Cmd::None) {
                 if (!app->numbuf_.empty()) app->apply_numeric();
                 else if (app->preview_active_) app->advance_command();
             }
@@ -1369,12 +2505,24 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             app->delete_selection();
             break;
         case GLFW_KEY_ESCAPE:
-            if (app->transform_active()) {
-                app->cancel_command(true);
+            if (app->pending_step_.active()) {
+                app->cancel_step_load("STEP LOAD CANCELED");
+            } else if (app->transform_active()) {
+                // Sketch tools never mutate the document — exit the tool but
+                // keep the drawn loops (a second Escape discards them).
+                if (App::is_sketch_cmd(app->cmd_)) {
+                    app->sketch_pts_.clear();
+                    app->cancel_command(false);
+                } else {
+                    app->cancel_command(true);
+                }
             } else if (app->marquee_ || app->lmb_down_) {
                 app->marquee_ = false;       // abandon an in-flight marquee
                 app->marquee_finalize_ = false;
                 app->lmb_down_ = false;
+            } else if (app->sketch_active_ || !app->sketch_loops_.empty()) {
+                app->sketch_clear();
+                app->hint_ = "SKETCH DISCARDED";
             } else {
                 app->sel_.clear();
                 app->hint_.clear();
@@ -1398,6 +2546,7 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
     const bool shift = (mods & GLFW_MOD_SHIFT) != 0;
 
     if (button == GLFW_MOUSE_BUTTON_LEFT) {
+        app->click_ctrl_ = (mods & GLFW_MOD_CONTROL) != 0;
         if (down) {
             if (app->cmd_ != Cmd::None) {
                 app->click_pending_ = true; // commands advance on press
@@ -1409,7 +2558,7 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
                 // Arm a gumball probe only when one can actually exist. This
                 // keeps an empty-scene or gumball-off click from becoming a
                 // permanent "active transform" that blocks Open/Add.
-                app->gum_try_ = app->show_gumball_ && !app->emesh_.empty() &&
+                app->gum_try_ = !app->click_ctrl_ && app->show_gumball_ && !app->emesh_.empty() &&
                                 !app->sel_.empty();
                 app->marquee_ = false;
                 app->marquee_a_ = app->marquee_b_ = glm::vec2((float)mx, (float)my);
@@ -1428,17 +2577,17 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
         }
     }
 
-    // MX Master thumb buttons: FRONT (forward) drags orbit, BACK drags pan.
-    if (button == GLFW_MOUSE_BUTTON_4) { // BACK: orbit
-        app->orbiting_ = down;
-        app->camera_.set_orbiting(down);
-        if (!down) app->panning_ = false;
+    // MX Master thumb buttons: FRONT drags pan, BACK drags orbit.
+    if (button == GLFW_MOUSE_BUTTON_4) { // FRONT: pan
+        app->panning_ = down;
+        if (down) app->pan_depth_pending_ = true;
         glfwGetCursorPos(w, &app->last_x_, &app->last_y_);
         return;
     }
-    if (button == GLFW_MOUSE_BUTTON_5) { // FRONT: pan
-        app->panning_ = down;
-        if (down) app->pan_depth_pending_ = true;
+    if (button == GLFW_MOUSE_BUTTON_5) { // BACK: orbit
+        app->orbiting_ = down;
+        app->camera_.set_orbiting(down);
+        if (!down) app->panning_ = false;
         glfwGetCursorPos(w, &app->last_x_, &app->last_y_);
         return;
     }

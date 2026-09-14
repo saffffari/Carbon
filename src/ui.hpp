@@ -1,13 +1,18 @@
+#include "ui_selection.hpp"
 #pragma once
 #include "theme.hpp"
+#include "shortcuts.hpp"
+#include "inspection.hpp"
 #include "vk_context.hpp"
 
 #include <glm/glm.hpp>
 
 #include <imgui.h>
 
+#include <array>
 #include <cstdint>
 #include <string>
+#include <functional>
 
 struct GLFWwindow;
 
@@ -30,21 +35,44 @@ inline const char* display_mode_name(DisplayMode m) {
 // relies on the keyboard alone).
 enum class SidebarAction {
     None, Move, Copy, Rotate, Rotate3D, Scale, Scale1D, PushPull,
+    Chamfer, Hole, Inset, BoolUnion, BoolSubtract, BoolIntersect,
+    Mirror, Split, LinPattern, CircPattern,
+    SkLine, SkRect, SkCircle, SkSlot, SkArc, SkOffset, SkTrim, Extrude,
     Delete, Undo, Redo, Frame,
     // menu / help-palette actions
-    Open, ExportStl, ExportPly, Screenshot, Quit,
+    Open, Save, SaveAs, ExportStl, ExportPly, ExportBlender, Screenshot, Quit,
     SelectAll, InvertSel, CopyClip, Paste, FrameAll, ToggleOrtho,
     Layout1, Layout2, Layout4, OpenRecovery, QuitDiscard, ExportStlQuit,
-    CreatePrim
+    CreatePrim,
+    // Embedded item24 component catalog.
+    ItemRefresh, ItemPrevious, ItemNext, ItemInsert, ItemDrop,
+    // FRAME (aluframe) actions
+    FrRail, FrBracket, FrMount, FrExportBom, FrCycleProfile, Workshop, Shortcuts, DrawingExport,
+    ExportObj, ExportOff, ExportGlb, Export3mf, Nurbs
 };
 
 // One object-tree row.
 struct SolidRow {
     uint32_t id = 0; // persistent EditMesh solid id (rows may skip deleted-id gaps)
     std::string label;
+    std::string group;
+    std::string source;
+    std::string details;
+    int material = -1; // -1 unknown, -2 mixed
     uint32_t tris = 0;
     bool visible = true;
     bool locked = false;
+};
+
+// One bounded result row from the embedded item24 SQLite catalog.
+struct ComponentRow {
+    std::string definition_id;
+    std::string part_number;
+    std::string name;
+    std::string category;
+    int asset_count = 0;
+    int ready_asset_count = 0;
+    bool ambiguous = false;
 };
 
 // Everything the sidebar shows/edits in one frame. Pointer fields are
@@ -58,6 +86,7 @@ struct SidebarState {
     bool ortho = false;
     std::vector<SolidRow> solids;
     const std::vector<uint32_t>* selected_solids = nullptr;
+    uint64_t selection_epoch = 0;
 
     EditMode* edit_mode = nullptr;
     DisplayMode* display = nullptr;
@@ -68,9 +97,22 @@ struct SidebarState {
     float* env_gain = nullptr;
     float* env_sat = nullptr;
     float* env_ambient = nullptr;
+    // Backdrop visibility/brightness (RENDERED): primary rays only — 0 hides
+    // the sky while the model keeps full HDRI lighting.
+    float* env_backdrop = nullptr;
     bool* env_ground = nullptr;
+    float* env_ground_scale = nullptr; // ground-projection footprint (dome XY)
     float* env_ground_z_scale = nullptr;
     float* env_ground_z_offset = nullptr;
+    bool* render_denoise = nullptr;
+    bool* environment_open = nullptr;
+    Shortcuts* shortcuts = nullptr;
+    int* gizmo_space = nullptr;
+    bool face_selected = false;
+    const Inspection* inspection = nullptr;
+    bool* sketch_construction = nullptr;
+    int sketch_plane = -1; // out: 0 XY,1 XZ,2 YZ
+    std::function<void(uint32_t)> component_inspector;
     bool* show_grid = nullptr;
     int view_layout = 1; // display only; switching goes through actions
     float* panel_obj_h = nullptr; // adjustable panel heights; <=0 = auto
@@ -85,9 +127,40 @@ struct SidebarState {
     bool has_recovery = false;   // FILE > OPEN RECOVERY enabled
     bool exit_prompt = false;    // draw the unsaved-edits modal this frame
 
+    // COMPONENTS / item24. App owns the query buffer and paged browser model;
+    // the UI emits filter/page/insert actions and never owns catalog state.
+    bool item_catalog_available = false;
+    std::string item_catalog_status;
+    char* item_query = nullptr;
+    size_t item_query_capacity = 0;
+    std::vector<std::string> item_categories;
+    int* item_category = nullptr; // 0 = all; otherwise index + 1
+    bool* item_ready_only = nullptr;
+    std::vector<ComponentRow> item_rows;
+    std::string item_selected;
+    size_t item_page = 1;
+    bool item_can_previous = false;
+    bool item_can_next = false;
+    bool item_filters_changed = false;
+    int clicked_item = -1; // row index within this bounded result page
+    // Set only when a catalog drag is delivered onto the 3D viewport.
+    std::string item_dropped_definition;
+
+    // FRAME (aluframe, ALUFRAME.md): record counts + active profile. The
+    // panel hides itself while alu_available is false.
+    bool alu_available = false;
+    int alu_rails = 0, alu_brackets = 0, alu_mounts = 0, alu_open_joints = 0;
+    int alu_parts = 0;
+    std::string alu_profile;  // active profile display name
+    std::string alu_bom_line; // one-line totals summary ("" = no frame yet)
+
+    // Material swatch being dragged toward the viewport this frame (-1 =
+    // none). The app applies it to whatever is under the cursor on release.
+    int drag_material = -1;
     int clicked_solid = -1;
     int toggled_visible = -1; // solid whose eye was clicked
     int toggled_locked = -1;  // solid whose lock was clicked
+    std::string toggled_group;
     SidebarAction action = SidebarAction::None;
     bool clicked_shift = false;
     // Material swatch click (materials.hpp preset id): app applies it to the
@@ -122,6 +195,7 @@ public:
               const char* fmt = "%.0f", bool wrap = false, float reset_to = 1e9f);
     float sidebar_width() const { return sidebar_w_; } // 0 while collapsed
     float menu_height() const { return menu_h_; }
+    const std::array<glm::vec4, 5>& backdrop_rects() const { return backdrop_rects_; }
     int prim_pending_ = -1; // MODEL > ADD picked this frame
     int prim_kind_ = 0;
 
@@ -129,22 +203,42 @@ public:
     // camera pose; returns a clicked ViewPreset 0..5, -2 for iso reset (RMB),
     // -3 for ortho toggle (RMB on the invader), or -1 for none.
     int view_cube(float az, float el, bool moving, bool ortho, float left_x);
-    bool platonic_button(const char* label, int kind, bool active, float w);
+    bool platonic_button(const char* label, int kind, bool active, float w,
+                         bool show_label = true);
+    // Modeling-tool button: a static isometric wireframe diagram of the tool
+    // applied to a cube (kind = ToolIconKind in ui.cpp). Hover accents it.
+    bool tool_icon(const char* label, const char* tip, int kind, float w,
+                   bool show_label = true);
+    // Viewport overlays: the four-color MODE strip (square buttons, left
+    // edge) and the DISPLAY platonic icons (square, top-right).
+    void viewport_overlays(SidebarState& s);
     // Top menu bar (FILE / EDIT / VIEW / MODEL / HELP with command search).
     // Sets s.action / live pointers like the sidebar; returns the bar height.
     float main_menu(SidebarState& s, bool* sidebar_open);
     void help_palette(SidebarState& s);
+    void environment_drawer(SidebarState& s);
+    void material_controls(SidebarState& s);
+    void shortcuts_page(Shortcuts& shortcuts);
+    bool shortcut_key(int key, int mods, Shortcuts& shortcuts);
+    void toggle_shortcuts() { shortcuts_open_ = !shortcuts_open_; shortcut_capture_ = -1; }
+    bool shortcuts_open() const { return shortcuts_open_; }
 
     bool wants_mouse() const { return ImGui::GetIO().WantCaptureMouse; }
     // Only while typing in a text field — nav focus must not eat shortcuts.
-    bool wants_keyboard() const { return ImGui::GetIO().WantTextInput; }
+    bool wants_keyboard() const { return shortcuts_open_ || ImGui::GetIO().WantTextInput; }
 
     ImFont* mono() const { return font_mono_; }
     ImFont* mono_big() const { return font_big_; }
     float dpi() const { return dpi_; }
 
 private:
+    bool shortcuts_open_ = false;
+    int shortcut_capture_ = -1;
+    std::string shortcut_status_;
+    SelectionReveal selection_reveal_;
+    void selection_details(const SidebarState& s);
     void apply_theme();
+    void record_backdrop(size_t slot);
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkDescriptorPool pool_ = VK_NULL_HANDLE;
@@ -153,6 +247,8 @@ private:
     float dpi_ = 1.0f;
     float sidebar_w_ = 0.0f; // 0 while hidden
     float menu_h_ = 0.0f;
+    // Normalized top-left rectangles: sidebar, mode strip, display strip.
+    std::array<glm::vec4, 5> backdrop_rects_{};
     bool inited_ = false;
 };
 

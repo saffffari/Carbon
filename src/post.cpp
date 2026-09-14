@@ -1,4 +1,5 @@
 #include "post.hpp"
+#include <glm/packing.hpp>
 #include "vk_util.hpp"
 
 #include <cstdio>
@@ -45,7 +46,7 @@ void TonemapPass::init(VkContext& ctx) {
         VK_CHECK(vkAllocateDescriptorSets(device_, &ai, &sets_[i]));
     }
 
-    VkPushConstantRange pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(GradeParams)};
+    VkPushConstantRange pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(TonemapParams)};
     VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     plci.setLayoutCount = 1;
     plci.pSetLayouts = &set_layout_;
@@ -118,7 +119,8 @@ void TonemapPass::init(VkContext& ctx) {
     vkDestroyShaderModule(device_, frag, nullptr);
 }
 
-void TonemapPass::draw(const FrameContext& f, VkImageView hdr_view, const GradeParams& grade) {
+void TonemapPass::draw(const FrameContext& f, VkImageView hdr_view, const GradeParams& grade,
+                       const std::array<glm::vec4, 5>& glass_rects) {
     // Safe to rewrite this slot's descriptor: begin_frame already waited its fence.
     VkDescriptorImageInfo img{};
     img.sampler = sampler_;
@@ -135,8 +137,16 @@ void TonemapPass::draw(const FrameContext& f, VkImageView hdr_view, const GradeP
     vkCmdBindPipeline(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
     vkCmdBindDescriptorSets(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1,
                             &sets_[f.frame_index], 0, nullptr);
+    TonemapParams params{};
+    params.grade = grade;
+    for (size_t i = 0; i < glass_rects.size(); ++i) {
+        const auto& r = glass_rects[i];
+        auto& packed = params.glass_rects[i / 2];
+        packed[(i % 2) * 2] = glm::packUnorm2x16(glm::vec2(r.x, r.y));
+        packed[(i % 2) * 2 + 1] = glm::packUnorm2x16(glm::vec2(r.z, r.w));
+    }
     vkCmdPushConstants(f.cmd, layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                       sizeof(GradeParams), &grade);
+                       sizeof(params), &params);
     vkCmdDraw(f.cmd, 3, 1, 0, 0);
 }
 

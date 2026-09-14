@@ -54,11 +54,10 @@ bool RtPass::init(VkContext& ctx) {
     vkGetPhysicalDeviceProperties2(ctx.physical_device(), &p2);
     scratch_align_ = as_props.minAccelerationStructureScratchOffsetAlignment;
 
-    // The closest-hit shader traces a shadow ray, so we need recursion depth >= 2.
-    // Bail cleanly (the caller falls back to raster) instead of aborting later in
-    // vkCreateRayTracingPipelines on a device that only guarantees depth 1.
-    if (rt_props_.maxRayRecursionDepth < 2) {
-        std::fprintf(stderr, "[photon] RT: maxRayRecursionDepth %u < 2; RT disabled\n",
+    // All bounce and shadow rays originate in raygen. There is no nested
+    // closest-hit trace, so depth 1 is sufficient and avoids excess stack use.
+    if (rt_props_.maxRayRecursionDepth < 1) {
+        std::fprintf(stderr, "[photon] RT: maxRayRecursionDepth %u < 1; RT disabled\n",
                      rt_props_.maxRayRecursionDepth);
         return false;
     }
@@ -119,7 +118,7 @@ void RtPass::destroy_buffer(Buffer& b) {
 void RtPass::create_pipeline() {
     // Descriptor set 0: TLAS, output image, vertex SSBO, index SSBO, env map,
     // imperfection maps (shared with the raster path).
-    VkDescriptorSetLayoutBinding binds[6]{};
+    VkDescriptorSetLayoutBinding binds[7]{};
     binds[0] = {0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1,
                 VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR, nullptr};
     binds[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR, nullptr};
@@ -127,8 +126,9 @@ void RtPass::create_pipeline() {
     binds[3] = {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR, nullptr};
     binds[4] = {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR, nullptr};
     binds[5] = {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR, nullptr};
+    binds[6] = {6, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR, nullptr};
     VkDescriptorSetLayoutCreateInfo dci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dci.bindingCount = 6;
+    dci.bindingCount = 7;
     dci.pBindings = binds;
     VK_CHECK(vkCreateDescriptorSetLayout(device_, &dci, nullptr, &dsl_));
 
@@ -185,7 +185,7 @@ void RtPass::create_pipeline() {
     rci.pStages = stages;
     rci.groupCount = 4;
     rci.pGroups = groups;
-    rci.maxPipelineRayRecursionDepth = 2; // primary + one shadow bounce
+    rci.maxPipelineRayRecursionDepth = 1; // sequential traces from raygen
     rci.layout = pipe_layout_;
     VK_CHECK(p_CreateRtPipelines(device_, VK_NULL_HANDLE, VK_NULL_HANDLE, 1, &rci, nullptr, &pipeline_));
 
@@ -196,7 +196,7 @@ void RtPass::create_pipeline() {
 
     VkDescriptorPoolSize sizes[4] = {
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VkContext::FRAMES_IN_FLIGHT},
-        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VkContext::FRAMES_IN_FLIGHT},
+        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 * VkContext::FRAMES_IN_FLIGHT},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * VkContext::FRAMES_IN_FLIGHT},
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * VkContext::FRAMES_IN_FLIGHT},
     };
@@ -384,6 +384,7 @@ void RtPass::render(VkContext& ctx, const FrameContext& f, const RtPush& push,
                     VkImageView env_view, VkSampler env_sampler,
                     VkImageView imp_view, VkSampler imp_sampler) {
     if (!ready()) return;
+    ensure_guides(f.extent);
     VkImage hdr = ctx.hdr_image();
     VkDescriptorSet set = sets_[f.frame_index];
 
@@ -400,7 +401,8 @@ void RtPass::render(VkContext& ctx, const FrameContext& f, const RtPush& push,
     VkDescriptorBufferInfo iInfo{ibo_.buf, 0, VK_WHOLE_SIZE};
     VkDescriptorImageInfo envInfo{env_sampler, env_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkDescriptorImageInfo impInfo{imp_sampler, imp_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    VkWriteDescriptorSet w[6]{};
+    VkDescriptorImageInfo guideInfo{VK_NULL_HANDLE, guide_views_[f.frame_index], VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w[7]{};
     w[0] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w[0].pNext = &asInfo;
     w[0].dstSet = set;
@@ -437,13 +439,23 @@ void RtPass::render(VkContext& ctx, const FrameContext& f, const RtPush& push,
     w[5].descriptorCount = 1;
     w[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w[5].pImageInfo = &impInfo;
-    vkUpdateDescriptorSets(device_, 6, w, 0, nullptr);
+    w[6] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    w[6].dstSet = set;
+    w[6].dstBinding = 6;
+    w[6].descriptorCount = 1;
+    w[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    w[6].pImageInfo = &guideInfo;
+    vkUpdateDescriptorSets(device_, 7, w, 0, nullptr);
 
     // HDR -> GENERAL for the storage write. UNDEFINED is fine: rgen writes every
     // pixel (rmiss for background, rchit for hits), so nothing needs preserving.
     transition_image(f.cmd, hdr, VK_IMAGE_ASPECT_COLOR_BIT,
                      VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
                      VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, 0,
+                     VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    transition_image(f.cmd, guide_images_[f.frame_index], VK_IMAGE_ASPECT_COLOR_BIT,
+                     VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
                      VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
     vkCmdBindPipeline(f.cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipeline_);
@@ -453,6 +465,10 @@ void RtPass::render(VkContext& ctx, const FrameContext& f, const RtPush& push,
                        0, sizeof(RtPush), &push);
     p_CmdTraceRays(f.cmd, &rgen_region_, &miss_region_, &hit_region_, &call_region_,
                    f.extent.width, f.extent.height, 1);
+    transition_image(f.cmd, guide_images_[f.frame_index], VK_IMAGE_ASPECT_COLOR_BIT,
+                     VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                     VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
 
     // HDR -> SHADER_READ_ONLY for bloom/tonemap (matches end_hdr_rendering's exit).
     transition_image(f.cmd, hdr, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -460,6 +476,44 @@ void RtPass::render(VkContext& ctx, const FrameContext& f, const RtPush& push,
                      VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                      VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+
+void RtPass::ensure_guides(VkExtent2D extent) {
+    if (extent.width == guide_extent_.width && extent.height == guide_extent_.height) return;
+    // Only extent changes allocate. Resize is infrequent; every frame-in-flight
+    // must finish before retiring its old guide image.
+    vkDeviceWaitIdle(device_);
+    destroy_guides();
+    guide_extent_ = extent;
+    for (int i = 0; i < VkContext::FRAMES_IN_FLIGHT; ++i) {
+        VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        ci.imageType = VK_IMAGE_TYPE_2D;
+        ci.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        ci.extent = {extent.width, extent.height, 1};
+        ci.mipLevels = ci.arrayLayers = 1;
+        ci.samples = VK_SAMPLE_COUNT_1_BIT;
+        ci.usage = VK_IMAGE_USAGE_STORAGE_BIT;
+        VmaAllocationCreateInfo aci{};
+        aci.usage = VMA_MEMORY_USAGE_AUTO;
+        VK_CHECK(vmaCreateImage(allocator_, &ci, &aci, &guide_images_[i], &guide_allocs_[i], nullptr));
+        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        vi.image = guide_images_[i];
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vi.format = ci.format;
+        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VK_CHECK(vkCreateImageView(device_, &vi, nullptr, &guide_views_[i]));
+    }
+}
+
+void RtPass::destroy_guides() {
+    for (int i = 0; i < VkContext::FRAMES_IN_FLIGHT; ++i) {
+        if (guide_views_[i]) vkDestroyImageView(device_, guide_views_[i], nullptr);
+        if (guide_images_[i]) vmaDestroyImage(allocator_, guide_images_[i], guide_allocs_[i]);
+        guide_views_[i] = VK_NULL_HANDLE;
+        guide_images_[i] = VK_NULL_HANDLE;
+        guide_allocs_[i] = nullptr;
+    }
+    guide_extent_ = {};
 }
 
 void RtPass::destroy_geometry() {
@@ -477,6 +531,7 @@ void RtPass::shutdown(VkContext&) {
     if (!device_) return;
     vkDeviceWaitIdle(device_);
     destroy_geometry();
+    destroy_guides();
     destroy_buffer(sbt_);
     if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
     if (pipe_layout_) vkDestroyPipelineLayout(device_, pipe_layout_, nullptr);

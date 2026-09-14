@@ -17,7 +17,7 @@ bool save_stl(const std::string& path, const EditMesh& em, std::string* err) {
         if (err) *err = "cannot open for writing: " + path;
         return false;
     }
-    char header[80] = "6photon binary STL";
+    char header[80] = "carbon binary STL";
     fs.write(header, 80);
     uint32_t count = (uint32_t)em.tris.size();
     fs.write(reinterpret_cast<const char*>(&count), 4);

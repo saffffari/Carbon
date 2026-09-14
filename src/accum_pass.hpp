@@ -3,17 +3,17 @@
 
 namespace photon {
 
-// Progressive accumulation pass for true thin-lens depth of field. Adds the
-// current (lens-jittered) HDR sample into a persistent accumulator and writes
-// the running average back into the HDR target. Run AFTER the scene fills HDR
-// and BEFORE bloom/tonemap, only when accumulating (DoF on).
+// Progressive RT accumulation. The unfiltered running sum remains authoritative;
+// an optional geometry-guided display filter fades away as samples converge.
 class AccumPass {
 public:
     void init(VkContext& ctx);
     void shutdown(VkContext& ctx);
 
-    // count = samples so far including this one (>=1); reset = restart the sum.
-    void run(VkContext& ctx, const FrameContext& f, uint32_t count, bool reset);
+    // count = batches so far including this one (>=1); reset = restart the sum.
+    // guide_view comes from the same frame's RtPass and stays GENERAL.
+    void run(VkContext& ctx, const FrameContext& f, uint32_t count, bool reset,
+             VkImageView guide_view, bool denoise);
 
 private:
     VkDevice device_ = VK_NULL_HANDLE;

@@ -12,13 +12,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <functional>
 
 namespace photon {
 
 namespace {
 void check_vk(VkResult r) {
     if (r != VK_SUCCESS)
-        std::fprintf(stderr, "[6photon] ImGui Vulkan error %d\n", (int)r);
+        std::fprintf(stderr, "[carbon] ImGui Vulkan error %d\n", (int)r);
 }
 
 // First font file that exists from a candidate list (system font sets differ).
@@ -64,8 +66,8 @@ void Ui::init(VkContext& ctx, GLFWwindow* window) {
     fcfg.OversampleV = 2;
     fcfg.PixelSnapH = true;
 
-    // Monospace EVERYWHERE — the OP-1 display speaks one voice. Regular for the
-    // HUD, a bigger cut for numeric readouts during drags.
+    // Numeric instruments retain a mono face; menus and properties use a
+    // legible system sans face with a portable fallback.
     const char* mono = first_font({
         "/usr/share/fonts/TTF/JetBrainsMonoNLNerdFontMono-Regular.ttf",
         "/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Regular.ttf",
@@ -78,7 +80,13 @@ void Ui::init(VkContext& ctx, GLFWwindow* window) {
     }
     if (!font_mono_) font_mono_ = io.Fonts->AddFontDefault();
     if (!font_big_) font_big_ = font_mono_;
-    io.FontDefault = font_mono_;
+    const char* sans = first_font({
+        "/usr/share/fonts/inter/InterVariable.ttf",
+        "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    });
+    ImFont* interface_font = sans ? io.Fonts->AddFontFromFileTTF(sans, 14.0f * dpi_, &fcfg) : nullptr;
+    io.FontDefault = interface_font ? interface_font : font_mono_;
     io.FontGlobalScale = 1.0f / dpi_;
 
     apply_theme();
@@ -112,14 +120,14 @@ void Ui::apply_theme() {
     using namespace theme;
     ImGuiStyle& s = ImGui::GetStyle();
 
-    // HARD corners everywhere — flat OP-1 vector language, no rounded blobs.
-    s.WindowRounding = 0.0f;
-    s.ChildRounding = 0.0f;
-    s.FrameRounding = 0.0f;
-    s.GrabRounding = 0.0f;
-    s.PopupRounding = 0.0f;
-    s.TabRounding = 0.0f;
-    s.ScrollbarRounding = 0.0f;
+    // Restrained rounded glass controls; geometry remains the visual focus.
+    s.WindowRounding = 10.0f;
+    s.ChildRounding = 7.0f;
+    s.FrameRounding = 5.0f;
+    s.GrabRounding = 5.0f;
+    s.PopupRounding = 10.0f;
+    s.TabRounding = 5.0f;
+    s.ScrollbarRounding = 5.0f;
 
     s.WindowBorderSize = 0.0f;
     s.ChildBorderSize = 0.0f;
@@ -183,6 +191,18 @@ void Ui::begin_frame() {
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
+    backdrop_rects_.fill(glm::vec4(0.0f));
+}
+
+void Ui::record_backdrop(size_t slot) {
+    if (slot >= backdrop_rects_.size()) return;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    if (display.x <= 0.0f || display.y <= 0.0f) return;
+    const ImVec2 p = ImGui::GetWindowPos();
+    const ImVec2 s = ImGui::GetWindowSize();
+    backdrop_rects_[slot] = glm::vec4(p.x / display.x, p.y / display.y,
+                                      (p.x + s.x) / display.x,
+                                      (p.y + s.y) / display.y);
 }
 
 void Ui::end_frame(VkCommandBuffer cmd) {
@@ -304,7 +324,88 @@ bool Ui::knob(const char* label, float* v, float vmin, float vmax, theme::C col,
     return changed;
 }
 
+namespace {
+// The modeling tool roster: label, tooltip, action. Order MUST match
+// ToolIconKind (tool_icon's `kind` = index into this table).
+struct ToolDef { const char* l; const char* tip; SidebarAction a; };
+const ToolDef kTools[] = {
+    {"LINE", "SKETCH LINE / POLYLINE (L)", SidebarAction::SkLine},
+    {"RECT", "SKETCH RECTANGLE (B)", SidebarAction::SkRect},
+    {"CIRC", "SKETCH CIRCLE (K)", SidebarAction::SkCircle},
+    {"SLOT", "SKETCH SLOT (T)", SidebarAction::SkSlot},
+    {"ARC", "SKETCH ARC — CONTINUES POLYLINE (A)", SidebarAction::SkArc},
+    {"OFFS", "OFFSET PROFILE (ALT+O)", SidebarAction::SkOffset},
+    {"TRIM", "TRIM — LAST LOOP CUTS THE OTHERS (ALT+T)", SidebarAction::SkTrim},
+    {"EXTR", "EXTRUDE PROFILE, +ADD / −CUT (E)", SidebarAction::Extrude},
+    {"PUSH", "PUSH/PULL FACE (P)", SidebarAction::PushPull},
+    {"HOLE", "HOLE — DRILL ON FACE (D)", SidebarAction::Hole},
+    {"INSET", "INSET / POCKET / BOSS (I)", SidebarAction::Inset},
+    {"CHMF", "CHAMFER EDGES (X)", SidebarAction::Chamfer},
+    {"UNION", "BOOLEAN UNION (U)", SidebarAction::BoolUnion},
+    {"SUB", "BOOLEAN SUBTRACT (ALT+U)", SidebarAction::BoolSubtract},
+    {"INTER", "BOOLEAN INTERSECT (ALT+I)", SidebarAction::BoolIntersect},
+    {"MIRR", "MIRROR ACROSS A FACE (ALT+M)", SidebarAction::Mirror},
+    {"SPLIT", "SPLIT WITH A FACE PLANE (V)", SidebarAction::Split},
+    {"ARRAY", "LINEAR ARRAY (ALT+P)", SidebarAction::LinPattern},
+    {"POLAR", "POLAR ARRAY, WORLD Z (ALT+C)", SidebarAction::CircPattern},
+};
+constexpr int kToolCount = (int)(sizeof(kTools) / sizeof(kTools[0]));
+} // namespace
+
+void Ui::material_controls(SidebarState& s) {
+    using namespace theme;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    // Materials — fixed presets only, by design (materials.hpp). A swatch of
+    // the albedo + the name per button; no parameters, nothing to tweak.
+    // Applies to the selection (face/object mode), or everything if none.
+    if (ImGui::CollapsingHeader("MATERIAL", ImGuiTreeNodeFlags_DefaultOpen)) {
+        float mat_auto = (float)((kMaterialCount + 1) / 2) *
+                             (ImGui::GetFrameHeight() + 4.0f) + 4.0f;
+        float mh = (s.panel_mat_h && *s.panel_mat_h > 0.0f)
+                       ? std::clamp(*s.panel_mat_h, 40.0f, 400.0f)
+                       : mat_auto;
+        ImGui::BeginChild("##matgrid", ImVec2(0, mh), ImGuiChildFlags_None);
+        float bw = (ImGui::GetContentRegionAvail().x - 4.0f) / 2.0f;
+        for (int i = 0; i < kMaterialCount; ++i) {
+            if (i % 2) ImGui::SameLine(0, 4.0f);
+            ImGui::PushID(2000 + i);
+            ImVec2 p = ImGui::GetCursorScreenPos();
+            if (ImGui::Button("##mat", ImVec2(bw, 0))) s.clicked_material = i;
+            // Dragging a swatch toward the viewport paints the object under
+            // the cursor on release (the app resolves the drop).
+            if (ImGui::IsItemActive() &&
+                ImGui::IsMouseDragging(ImGuiMouseButton_Left, 6.0f))
+                s.drag_material = i;
+            ImVec2 bs = ImGui::GetItemRectSize();
+            const glm::vec3& a = kMaterials[i].albedo;
+            ImU32 sw = ImGui::ColorConvertFloat4ToU32(
+                ImVec4(srgb_to_linear(a.x), srgb_to_linear(a.y), srgb_to_linear(a.z), 1.0f));
+            float my = p.y + bs.y * 0.5f;
+            dl->AddRectFilled(ImVec2(p.x + 6, my - 4), ImVec2(p.x + 14, my + 4), sw);
+            dl->AddText(ImVec2(p.x + 19, p.y + (bs.y - ImGui::GetFontSize()) * 0.5f),
+                        u32(MUTE), kMaterials[i].name);
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+        if (s.panel_mat_h) height_grip("mat", s.panel_mat_h, mh, 40.0f, 400.0f);
+    }
+    ImGui::Dummy(ImVec2(0, 4));
+    ImGui::Separator();
+
+
+}
+
 void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
+    const std::vector<uint32_t> empty_selection;
+    const int reveal_id = selection_reveal_.update(s.file_name,
+        s.selected_solids ? *s.selected_solids : empty_selection, s.selection_epoch);
+    std::string reveal_group;
+    bool reveal = false;
+    for (const auto& row : s.solids) if ((int)row.id == reveal_id) {
+        reveal = true; reveal_group = row.group; break;
+    }
+    if (reveal) *open = true;
+
     using namespace theme;
     ImGuiIO& io = ImGui::GetIO();
     if (!*open) {
@@ -322,7 +423,7 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
                          ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoFocusOnAppearing);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         ImVec2 p = ImGui::GetWindowPos();
-        dl->AddRectFilled(p, ImVec2(p.x + tw, p.y + th), u32(BG_WELL));
+        dl->AddRectFilled(p, ImVec2(p.x + tw, p.y + th), u32(GLASS_WASH));
         dl->AddRect(p, ImVec2(p.x + tw, p.y + th), u32(BG_RAISED), 0.0f, 0, 1.0f);
         ImVec2 gs = ImGui::CalcTextSize(">");
         dl->AddText(ImVec2(p.x + (tw - gs.x) * 0.5f, p.y + (th - gs.y) * 0.5f), u32(MUTE), ">");
@@ -339,32 +440,35 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     sidebar_w_ = W;
     ImGui::SetNextWindowPos(ImVec2(0, menu_h_), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(W, io.DisplaySize.y - menu_h_), ImGuiCond_Always);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(GLASS_WASH));
     ImGui::Begin("##sidebar", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
+    record_backdrop(0);
     ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddLine(ImVec2(W - 1.0f, menu_h_), ImVec2(W - 1.0f, io.DisplaySize.y),
+                u32(GLASS_EDGE), 1.0f);
 
     // Collapse chevron, floating top-right (the menu bar owns the branding).
     {
         ImVec2 keep = ImGui::GetCursorScreenPos();
         ImGui::SetCursorScreenPos(ImVec2(W - 26.0f, menu_h_ + 6.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, lin(MUTE));
-        ImGui::PushStyleColor(ImGuiCol_Button, lin(BG_WELL));
+        ImGui::PushStyleColor(ImGuiCol_Button, lin(GLASS_WASH));
         if (ImGui::Button("<", ImVec2(18, 18))) *open = false;
         ImGui::PopStyleColor(2);
         ImGui::SetCursorScreenPos(keep);
     }
 
     // Object tree (toggleable panel).
+    if (reveal) ImGui::SetNextItemOpen(true, ImGuiCond_Always);
     if (ImGui::CollapsingHeader("OBJECTS", ImGuiTreeNodeFlags_DefaultOpen)) {
-        float reserve = 800.0f; // mode/display/toggles + material + env + stats below
-        float h = std::max(80.0f, ImGui::GetContentRegionAvail().y - reserve);
+        float h = std::max(180.0f, ImGui::GetContentRegionAvail().y * 0.40f);
         if (s.panel_obj_h && *s.panel_obj_h > 0.0f)
             h = std::clamp(*s.panel_obj_h, 60.0f, io.DisplaySize.y * 0.7f);
         ImGui::BeginChild("##objtree", ImVec2(0, h), ImGuiChildFlags_None);
-        for (int i = 0; i < (int)s.solids.size(); ++i) {
-            const SolidRow& row = s.solids[i];
+        auto draw_row = [&](const SolidRow& row) {
             bool selected = false;
             if (s.selected_solids)
                 for (uint32_t id : *s.selected_solids)
@@ -400,6 +504,8 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
                 s.clicked_shift = io.KeyShift;
             }
             ImGui::PopStyleColor();
+            if (reveal && (int)row.id == reveal_id) ImGui::SetScrollHereY(0.5f);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", row.label.c_str());
             // Eye + lock toggles, then the tri count, right-aligned.
             ImGui::SameLine(ImGui::GetContentRegionMax().x - 60.0f);
             ImGui::PushStyleColor(ImGuiCol_Text, row.visible ? lin(INK) : lin(MUTE));
@@ -421,44 +527,218 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
             ImGui::SameLine(ImGui::GetContentRegionMax().x - ts.x - 2);
             ImGui::TextDisabled("%s", buf);
             ImGui::PopID();
+        };
+        struct Folder {
+            std::map<std::string, Folder> children;
+            std::vector<const SolidRow*> rows;
+        } root;
+        for (const auto& row : s.solids) {
+            Folder* folder = &root;
+            size_t start = 0;
+            while (start < row.group.size()) {
+                size_t end = row.group.find('/', start);
+                folder = &folder->children[row.group.substr(start, end - start)];
+                if (end == std::string::npos) break;
+                start = end + 1;
+            }
+            folder->rows.push_back(&row);
         }
+        std::function<void(const Folder&, const std::string&)> draw_folder;
+        draw_folder = [&](const Folder& folder, const std::string& parent) {
+            for (const auto& [name, child] : folder.children) {
+                const std::string path = parent.empty() ? name : parent + "/" + name;
+                ImGui::PushID(path.c_str());
+                if (reveal && SelectionReveal::contains(path, reveal_group))
+                    ImGui::SetNextItemOpen(true, ImGuiCond_Always);
+                const bool open = ImGui::TreeNodeEx("##folder", ImGuiTreeNodeFlags_SpanAvailWidth,
+                                                   "%s", name.c_str());
+                if (ImGui::BeginPopupContextItem("folder-actions")) {
+                    if (ImGui::MenuItem("SHOW / HIDE GROUP")) s.toggled_group = path;
+                    ImGui::EndPopup();
+                }
+                if (open) { draw_folder(child, path); ImGui::TreePop(); }
+                ImGui::PopID();
+            }
+            for (const auto* row : folder.rows) draw_row(*row);
+        };
+        draw_folder(root, "");
         ImGui::EndChild();
         if (s.panel_obj_h)
             height_grip("obj", s.panel_obj_h, h, 60.0f, io.DisplaySize.y * 0.7f);
     }
     ImGui::Separator();
 
-    // Edit modes — the four-color rule: each mode owns its encoder color.
-    {
-        ImGui::TextDisabled("MODE");
-        struct MC { const char* l; C col; };
-        const MC mc[4] = {{"OBJ", INK}, {"PNT", BLUE}, {"EDG", GREEN}, {"FACE", ORANGE}};
-        float bw = (ImGui::GetContentRegionAvail().x - 3 * 4.0f) / 4.0f;
-        for (int i = 0; i < 4; ++i) {
-            if (i) ImGui::SameLine(0, 4.0f);
-            bool active = ((int)*s.edit_mode == i);
-            ImGui::PushStyleColor(ImGuiCol_Text, active ? lin(mc[i].col) : lin(MUTE));
-            ImGui::PushStyleColor(ImGuiCol_Border, active ? lin(mc[i].col) : lin(BG_RAISED));
-            if (ImGui::Button(mc[i].l, ImVec2(bw, 0))) *s.edit_mode = (EditMode)i;
-            ImGui::PopStyleColor(2);
+    // Embedded item24 catalog: bounded SQLite pages, never a full in-memory
+    // inventory. Native Solid Edge assets remain discoverable but only rows
+    // with a ready STEP can be inserted in this Linux build.
+    if (ImGui::CollapsingHeader("COMPONENTS · ITEM", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (s.item_query && s.item_query_capacity > 0) {
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::InputTextWithHint("##item-search", "SEARCH SKU / NAME...",
+                                         s.item_query, s.item_query_capacity))
+                s.item_filters_changed = true;
         }
-    }
-    ImGui::Dummy(ImVec2(0, 4));
+        if (s.item_category) {
+            const int max_category = (int)s.item_categories.size();
+            *s.item_category = std::clamp(*s.item_category, 0, max_category);
+            const char* preview = *s.item_category == 0
+                                      ? "ALL CATEGORIES"
+                                      : s.item_categories[(size_t)*s.item_category - 1].c_str();
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::BeginCombo("##item-category", preview)) {
+                if (ImGui::Selectable("ALL CATEGORIES", *s.item_category == 0)) {
+                    *s.item_category = 0;
+                    s.item_filters_changed = true;
+                }
+                for (int i = 0; i < max_category; ++i) {
+                    const bool selected = *s.item_category == i + 1;
+                    if (ImGui::Selectable(s.item_categories[(size_t)i].c_str(), selected)) {
+                        *s.item_category = i + 1;
+                        s.item_filters_changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+        }
+        if (s.item_ready_only) {
+            if (ImGui::Checkbox("READY CAD ONLY", s.item_ready_only))
+                s.item_filters_changed = true;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                ImGui::SetTooltip("STEP THAT CARBON CAN INSERT NOW; NATIVE .PAR/.ASM STAY LISTED");
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("REFRESH")) s.action = SidebarAction::ItemRefresh;
 
-    // Display modes: slowly spinning wireframe platonic solids — tetra, octa,
-    // hexa, icosa — climbing in complexity with the render mode. OP-1 toys
-    // that happen to be the buttons.
-    {
-        ImGui::TextDisabled("DISPLAY");
-        const char* dm[4] = {"WIRE", "GHOST", "SHADE", "RENDER"};
-        float bw = std::min((ImGui::GetContentRegionAvail().x - 12.0f) / 4.0f, 86.0f);
-        for (int i = 0; i < 4; ++i) {
-            if (i) ImGui::SameLine(0, 4.0f);
-            if (platonic_button(dm[i], i, ((int)*s.display == i), bw))
-                *s.display = (DisplayMode)i;
+        if (!s.item_catalog_available) {
+            ImGui::PushStyleColor(ImGuiCol_Text, lin(MUTE));
+            ImGui::TextWrapped("%s", s.item_catalog_status.empty()
+                                         ? "ITEM CATALOG INDEX NOT FOUND"
+                                         : s.item_catalog_status.c_str());
+            ImGui::PopStyleColor();
+        } else {
+            ImGui::BeginChild("##item-results", ImVec2(0, 230.0f), ImGuiChildFlags_Borders);
+            for (int i = 0; i < (int)s.item_rows.size(); ++i) {
+                const ComponentRow& row = s.item_rows[(size_t)i];
+                const bool selected = row.definition_id == s.item_selected;
+                ImGui::PushID(i);
+                ImGui::PushStyleColor(ImGuiCol_Text, selected ? lin(ORANGE) : lin(INK));
+                if (ImGui::Selectable(row.name.c_str(), selected,
+                                      ImGuiSelectableFlags_AllowDoubleClick)) {
+                    s.clicked_item = i;
+                    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+                        row.ready_asset_count > 0)
+                        s.action = SidebarAction::ItemInsert;
+                }
+                ImGui::PopStyleColor();
+                if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+                    ImGui::SetDragDropPayload("CARBON_ITEM24_PART",
+                                              row.definition_id.c_str(),
+                                              row.definition_id.size() + 1);
+                    ImGui::TextUnformatted(row.name.c_str());
+                    ImGui::TextDisabled("%s", row.part_number.c_str());
+                    ImGui::EndDragDropSource();
+                }
+                ImGui::PushStyleColor(ImGuiCol_Text,
+                                      row.ready_asset_count > 0 ? lin(GREEN) : lin(MUTE));
+                ImGui::Text("%s · %s%s%s",
+                            row.part_number.empty() ? "NO SKU" : row.part_number.c_str(),
+                            row.category.c_str(),
+                            row.ready_asset_count > 0 ? " · READY" : " · NATIVE CAD",
+                            row.ambiguous ? " · CHECK ID" : "");
+                ImGui::PopStyleColor();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                    ImGui::SetTooltip("%d CAD ASSET(S), %d READY FOR DIRECT IMPORT",
+                                      row.asset_count, row.ready_asset_count);
+                ImGui::Separator();
+                ImGui::PopID();
+            }
+            if (s.item_rows.empty()) ImGui::TextDisabled("NO MATCHING COMPONENTS");
+            ImGui::EndChild();
+
+            ImGui::BeginDisabled(!s.item_can_previous);
+            if (ImGui::Button("< PREV")) s.action = SidebarAction::ItemPrevious;
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::Text("PAGE %zu", s.item_page);
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!s.item_can_next);
+            if (ImGui::Button("NEXT >")) s.action = SidebarAction::ItemNext;
+            ImGui::EndDisabled();
+
+            const ComponentRow* chosen = nullptr;
+            for (const ComponentRow& row : s.item_rows)
+                if (row.definition_id == s.item_selected) chosen = &row;
+            const bool can_insert = chosen && chosen->ready_asset_count > 0;
+            ImGui::BeginDisabled(!can_insert);
+            if (ImGui::Button("INSERT SELECTED CAD", ImVec2(-1, 0)))
+                s.action = SidebarAction::ItemInsert;
+            ImGui::EndDisabled();
+            if (chosen && !can_insert)
+                ImGui::TextDisabled("EXACT NATIVE CAD · SOLID EDGE CONVERSION REQUIRED");
         }
+        ImGui::Dummy(ImVec2(0, 4));
     }
-    ImGui::Dummy(ImVec2(0, 4));
+    ImGui::Separator();
+
+
+    // Tool grid — every modeling tool as a wireframe-cube diagram (the tool
+    // applied to a cube). kTools order matches ToolIconKind; kind = index.
+    if (ImGui::CollapsingHeader("TOOLS", ImGuiTreeNodeFlags_DefaultOpen)) {
+        const float avail = ImGui::GetContentRegionAvail().x;
+        const float tile = ImGui::GetFontSize() * 3.8f;
+        const int per_row = std::clamp((int)(avail / tile + 0.5f), 5, 8);
+        const float bw =
+            std::min((avail - (float)(per_row - 1) * 4.0f) / (float)per_row,
+                     ImGui::GetFontSize() * 4.0f);
+        for (int i = 0; i < kToolCount; ++i) {
+            if (i % per_row) ImGui::SameLine(0, 4.0f);
+            if (tool_icon(kTools[i].l, kTools[i].tip, i, bw)) s.action = kTools[i].a;
+        }
+        ImGui::Dummy(ImVec2(0, 4));
+    }
+    ImGui::Separator();
+
+    // FRAME — the aluminum-profile construction workspace (ALUFRAME.md).
+    // Rails/brackets/mounts are parametric records; the BOM is always live.
+    if (s.alu_available && ImGui::CollapsingHeader("FRAME", ImGuiTreeNodeFlags_DefaultOpen)) {
+        const float bw = (ImGui::GetContentRegionAvail().x - 2 * 4.0f) / 3.0f;
+        struct FB { const char* l; const char* tip; SidebarAction a; };
+        const FB fbs[3] = {
+            {"RAIL", "PLACE A RAIL / RE-LENGTH THE SELECTED RAIL (W)", SidebarAction::FrRail},
+            {"BRACKET", "ANGLE BRACKETS ON OPEN JOINTS (J)", SidebarAction::FrBracket},
+            {"MOUNT", "MOUNT A PART'S HOLE ON A T-SLOT (N)", SidebarAction::FrMount},
+        };
+        for (int i = 0; i < 3; ++i) {
+            if (i) ImGui::SameLine(0, 4.0f);
+            if (ImGui::Button(fbs[i].l, ImVec2(bw, 0))) s.action = fbs[i].a;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                ImGui::SetTooltip("%s", fbs[i].tip);
+        }
+        // Active profile: one cycle button, no dropdown ceremony.
+        if (ImGui::Button(("PROFILE: " + s.alu_profile).c_str(), ImVec2(-1, 0)))
+            s.action = SidebarAction::FrCycleProfile;
+        if (s.alu_rails + s.alu_brackets + s.alu_mounts + s.alu_parts > 0) {
+            ImGui::PushStyleColor(ImGuiCol_Text, lin(MUTE));
+            if (s.alu_parts)
+                ImGui::Text("%d RAILS / %d COMPONENTS", s.alu_rails, s.alu_parts);
+            else ImGui::Text("%d RAILS \xC2\xB7 %d BRACKETS \xC2\xB7 %d MOUNTS", s.alu_rails,
+                            s.alu_brackets, s.alu_mounts);
+            if (s.alu_open_joints > 0 && !s.alu_parts) {
+                ImGui::SameLine();
+                ImGui::PushStyleColor(ImGuiCol_Text, lin(ORANGE));
+                ImGui::Text("\xC2\xB7 %d OPEN", s.alu_open_joints);
+                ImGui::PopStyleColor();
+            }
+            if (!s.alu_bom_line.empty())
+                ImGui::TextUnformatted(s.alu_bom_line.c_str());
+            if (s.alu_parts) ImGui::TextWrapped("BOM EXPORT COUNTS FRAME RECORDS; IMPORTED COMPONENTS ARE SEPARATE.");
+            ImGui::PopStyleColor();
+            if (ImGui::Button("EXPORT BOM (CSV + MD)", ImVec2(-1, 0)))
+                s.action = SidebarAction::FrExportBom;
+        }
+        ImGui::Dummy(ImVec2(0, 4));
+    }
+    ImGui::Separator();
 
     // Toggle row: snap / gumball / grid / hidden lines — every mode switch a
     // click away, color = its state.
@@ -484,101 +764,30 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     ImGui::Dummy(ImVec2(0, 6));
     ImGui::Separator();
 
-    // Materials — fixed presets only, by design (materials.hpp). A swatch of
-    // the albedo + the name per button; no parameters, nothing to tweak.
-    // Applies to the selection (face/object mode), or everything if none.
-    if (ImGui::CollapsingHeader("MATERIAL", ImGuiTreeNodeFlags_DefaultOpen)) {
-        float mat_auto = (float)((kMaterialCount + 1) / 2) *
-                             (ImGui::GetFrameHeight() + 4.0f) + 4.0f;
-        float mh = (s.panel_mat_h && *s.panel_mat_h > 0.0f)
-                       ? std::clamp(*s.panel_mat_h, 40.0f, 400.0f)
-                       : mat_auto;
-        ImGui::BeginChild("##matgrid", ImVec2(0, mh), ImGuiChildFlags_None);
-        float bw = (ImGui::GetContentRegionAvail().x - 4.0f) / 2.0f;
-        for (int i = 0; i < kMaterialCount; ++i) {
-            if (i % 2) ImGui::SameLine(0, 4.0f);
-            ImGui::PushID(2000 + i);
-            ImVec2 p = ImGui::GetCursorScreenPos();
-            if (ImGui::Button("##mat", ImVec2(bw, 0))) s.clicked_material = i;
-            ImVec2 bs = ImGui::GetItemRectSize();
-            const glm::vec3& a = kMaterials[i].albedo;
-            ImU32 sw = ImGui::ColorConvertFloat4ToU32(
-                ImVec4(srgb_to_linear(a.x), srgb_to_linear(a.y), srgb_to_linear(a.z), 1.0f));
-            float my = p.y + bs.y * 0.5f;
-            dl->AddRectFilled(ImVec2(p.x + 6, my - 4), ImVec2(p.x + 14, my + 4), sw);
-            dl->AddText(ImVec2(p.x + 19, p.y + (bs.y - ImGui::GetFontSize()) * 0.5f),
-                        u32(MUTE), kMaterials[i].name);
-            ImGui::PopID();
-        }
-        ImGui::EndChild();
-        if (s.panel_mat_h) height_grip("mat", s.panel_mat_h, mh, 40.0f, 400.0f);
-    }
-    ImGui::Dummy(ImVec2(0, 4));
-    ImGui::Separator();
-
-    // Environment (easyhdri picker): two-up thumbnail grid + scroll, so any
-    // number of HDRIs stays inside its fixed slice of the sidebar.
-    if (s.hdri && ImGui::CollapsingHeader("ENVIRONMENT", ImGuiTreeNodeFlags_DefaultOpen)) {
-        float tw = (ImGui::GetContentRegionAvail().x - 12.0f) * 0.5f;
-        float eh = (s.panel_env_h && *s.panel_env_h > 0.0f)
-                       ? std::clamp(*s.panel_env_h, 60.0f, 500.0f)
-                       : 156.0f;
-        ImGui::BeginChild("##envgrid", ImVec2(0, eh), ImGuiChildFlags_None);
-        for (int i = 0; i < (int)s.hdri->entries().size(); ++i) {
-            const HdriEntry& e = s.hdri->entries()[i];
-            bool active = (i == s.hdri->active());
-            if (i % 2) ImGui::SameLine(0, 4.0f);
-            ImGui::PushID(1000 + i);
-            if (active) ImGui::PushStyleColor(ImGuiCol_Border, lin(ORANGE));
-            if (ImGui::ImageButton("thumb", (ImTextureID)e.thumb_id, ImVec2(tw, tw * 0.5f)))
-                s.hdri->set_active(i);
-            if (active) ImGui::PopStyleColor();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", e.name.c_str());
-            ImGui::PopID();
-        }
-        ImGui::EndChild();
-        if (s.panel_env_h) height_grip("env", s.panel_env_h, eh, 60.0f, 500.0f);
-        float kx = ImGui::GetContentRegionAvail().x;
-        ImGui::Dummy(ImVec2(0, 2));
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + kx * 0.5f - 46.0f - 18.0f);
-        knob("ROTATE", s.env_rot_deg, 0.0f, 360.0f, BLUE, "%.0f", true, 0.0f);
-        ImGui::SameLine(0, 36.0f);
-        knob("GAIN", s.env_gain, 0.0f, 3.0f, GREEN, "%.2f", false, 1.0f);
-        ImGui::Dummy(ImVec2(0, 6));
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + kx * 0.5f - 46.0f - 18.0f);
-        knob("SAT", s.env_sat, 0.0f, 2.0f, RED, "%.2f", false, 1.0f);
-        ImGui::SameLine(0, 36.0f);
-        knob("AMBIENT", s.env_ambient, 0.0f, 0.35f, INK, "%.2f", false, 0.0f);
-        if (s.env_ground) {
-            ImGui::Dummy(ImVec2(0, 4));
-            bool gon = *s.env_ground;
-            ImGui::PushStyleColor(ImGuiCol_Text, gon ? lin(GREEN) : lin(MUTE));
-            ImGui::PushStyleColor(ImGuiCol_Border, gon ? lin(GREEN) : lin(BG_RAISED));
-            if (ImGui::Button(gon ? "GROUND ON" : "GROUND OFF",
-                              ImVec2(ImGui::GetContentRegionAvail().x, 0)))
-                *s.env_ground = !gon;
-            ImGui::PopStyleColor(2);
-            if (*s.env_ground && s.env_ground_z_scale && s.env_ground_z_offset) {
-                ImGui::Dummy(ImVec2(0, 6));
-                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + kx * 0.5f - 46.0f - 18.0f);
-                knob("Z SCALE", s.env_ground_z_scale, 0.25f, 4.0f, BLUE,
-                     "%.2f", false, 1.0f);
-                ImGui::SameLine(0, 36.0f);
-                knob("Z OFFSET", s.env_ground_z_offset, -1.0f, 1.0f, BLUE,
-                     "%+.2f", false, 0.0f);
-            }
-        }
+    // Material drag ghost: a little swatch rides the cursor toward the drop.
+    if (s.drag_material >= 0 && s.drag_material < kMaterialCount) {
+        ImDrawList* fg = ImGui::GetForegroundDrawList();
+        const ImVec2 mp = ImGui::GetMousePos();
+        const glm::vec3& a = kMaterials[s.drag_material].albedo;
+        const ImU32 sw = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(srgb_to_linear(a.x), srgb_to_linear(a.y), srgb_to_linear(a.z), 1.0f));
+        fg->AddRectFilled(ImVec2(mp.x + 10, mp.y + 10), ImVec2(mp.x + 26, mp.y + 26), sw);
+        fg->AddRect(ImVec2(mp.x + 10, mp.y + 10), ImVec2(mp.x + 26, mp.y + 26),
+                    u32(INK), 0.0f, 0, 1.0f);
+        fg->AddText(ImVec2(mp.x + 30, mp.y + 12), u32(INK),
+                    kMaterials[s.drag_material].name);
     }
 
     ImGui::Dummy(ImVec2(0, 28.0f)); // keep scrolled content clear of the footer
 
     // Stats footer, pinned: display · snap · ortho · tris · fps. Drawn on its
-    // own opaque strip so overflowing sections never collide with it.
+    // own readable strip so overflowing sections never collide with it.
     {
         float y = io.DisplaySize.y - ImGui::GetFontSize() - 10.0f;
         float x = 10.0f;
         ImDrawList* fg = ImGui::GetForegroundDrawList();
-        fg->AddRectFilled(ImVec2(0, y - 8.0f), ImVec2(W, io.DisplaySize.y), u32(BG_CANVAS));
+        fg->AddRectFilled(ImVec2(0, y - 8.0f), ImVec2(W, io.DisplaySize.y),
+                          u32(GLASS_WASH));
         fg->AddLine(ImVec2(0, y - 8.0f), ImVec2(W, y - 8.0f), u32(BG_RAISED), 1.0f);
         auto chunk = [&](const char* txt, C col) {
             tracked_text(fg, ImVec2(x, y), u32(col), txt);
@@ -615,11 +824,12 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) *width_px = 300.0f; // default
     ImGui::End();
     ImGui::End();
+    ImGui::PopStyleColor();
 }
 
 // ===========================================================================
 // CAMERA ORIENTATION CUBE — ported from Photon (3Photon's op1_wireframe alien
-// cube), recolored to 6Photon ink/orange and remapped for the Z-up CAD world.
+// cube), recolored to Carbon ink/orange and remapped for the Z-up CAD world.
 // Cube space: x = world X, y = world Z (up), z = world -Y (front toward the
 // viewer at identity) — so F/R/T labels match the Rhino-style view presets.
 // ===========================================================================
@@ -789,11 +999,12 @@ const PlatonicMesh& platonic(int kind) {
 }
 } // namespace
 
-bool Ui::platonic_button(const char* label, int kind, bool active, float w) {
+bool Ui::platonic_button(const char* label, int kind, bool active, float w,
+                         bool show_label) {
     using namespace theme;
     const PlatonicMesh& m = platonic(kind);
     const float icon_h = w;
-    const float h = icon_h + ImGui::GetFontSize() + 4.0f;
+    const float h = icon_h + (show_label ? ImGui::GetFontSize() + 4.0f : 0.0f);
     ImVec2 p0 = ImGui::GetCursorScreenPos();
     ImGui::PushID(label);
     bool clicked = ImGui::InvisibleButton("##solid", ImVec2(w, h));
@@ -801,9 +1012,13 @@ bool Ui::platonic_button(const char* label, int kind, bool active, float w) {
     bool hovered = ImGui::IsItemHovered();
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    // Slow spin, dephased per solid; hover gives it a nudge.
-    float t = (float)ImGui::GetTime();
-    float spin = t * (hovered ? 1.4f : 0.35f) + (float)kind * 1.7f;
+    // Nearly imperceptible idle drift, dephased per solid; hover spins it up.
+    // Phase accumulates (rather than scaling absolute time) so the hover
+    // speed change never makes the solid jump to a different angle.
+    static float phase[8] = {};
+    const int slot = kind & 7;
+    phase[slot] += ImGui::GetIO().DeltaTime * (hovered ? 0.9f : 0.03f);
+    float spin = phase[slot] + (float)kind * 1.7f;
     float tilt = 0.5f;
     float cs = std::cos(spin), sn = std::sin(spin);
     float ct = std::cos(tilt), st = std::sin(tilt);
@@ -822,10 +1037,473 @@ bool Ui::platonic_button(const char* label, int kind, bool active, float w) {
         }
         dl->AddLine(ImVec2(q[0].x, q[0].y), ImVec2(q[1].x, q[1].y), col, 1.0f);
     }
-    ImVec2 ts = ImGui::CalcTextSize(label);
-    dl->AddText(ImVec2(cx - ts.x * 0.5f, p0.y + icon_h + 2.0f),
-                u32(active ? INK : MUTE), label);
+    if (show_label) {
+        ImVec2 ts = ImGui::CalcTextSize(label);
+        dl->AddText(ImVec2(cx - ts.x * 0.5f, p0.y + icon_h + 2.0f),
+                    u32(active ? INK : MUTE), label);
+    }
     return clicked;
+}
+
+
+// --- tool icons ---------------------------------------------------------------
+// Every modeling tool drawn as "the tool applied to a wireframe cube": one
+// static isometric diagram per tool. Base geometry stays in the gray ramp;
+// the tool's effect is the ink line — and the single ORANGE accent only while
+// hovered (four-color rule). No idle animation; hover adds a gentle wobble.
+namespace {
+
+// Kind ids for Ui::tool_icon — order matches the sidebar grid table.
+enum ToolIconKind {
+    TI_Line, TI_Rect, TI_Circle, TI_Slot, TI_Arc, TI_Offset, TI_Trim,
+    TI_Extrude, TI_PushPull, TI_Hole, TI_Inset, TI_Chamfer,
+    TI_Union, TI_Subtract, TI_Intersect, TI_Mirror, TI_Split,
+    TI_LinArr, TI_PolarArr
+};
+
+struct IcoView {
+    float cs, sn, ct, st, cx, cy, sc;
+    ImVec2 pt(const glm::vec3& p) const {
+        const float rx = p.x * cs - p.y * sn;
+        const float ry = p.x * sn + p.y * cs;
+        const float rz = ry * st + p.z * ct;
+        return ImVec2(cx + rx * sc, cy - rz * sc);
+    }
+};
+
+void ico_line(ImDrawList* dl, const IcoView& v, const glm::vec3& a,
+              const glm::vec3& b, ImU32 col, float th = 1.0f) {
+    dl->AddLine(v.pt(a), v.pt(b), col, th);
+}
+
+void ico_dashed(ImDrawList* dl, const IcoView& v, const glm::vec3& a,
+                const glm::vec3& b, ImU32 col) {
+    const int n = 9; // odd: starts and ends with ink
+    for (int i = 0; i < n; i += 2) {
+        const glm::vec3 p = a + (b - a) * ((float)i / n);
+        const glm::vec3 q = a + (b - a) * ((float)(i + 1) / n);
+        dl->AddLine(v.pt(p), v.pt(q), col, 1.0f);
+    }
+}
+
+void ico_cube(ImDrawList* dl, const IcoView& v, const glm::vec3& c,
+              const glm::vec3& h, ImU32 col, bool dashed = false) {
+    const glm::vec3 s[2] = {c - h, c + h};
+    auto P = [&](int x, int y, int z) { return glm::vec3(s[x].x, s[y].y, s[z].z); };
+    const int e[12][6] = {{0,0,0, 1,0,0}, {1,0,0, 1,1,0}, {1,1,0, 0,1,0}, {0,1,0, 0,0,0},
+                          {0,0,1, 1,0,1}, {1,0,1, 1,1,1}, {1,1,1, 0,1,1}, {0,1,1, 0,0,1},
+                          {0,0,0, 0,0,1}, {1,0,0, 1,0,1}, {1,1,0, 1,1,1}, {0,1,0, 0,1,1}};
+    for (auto& ed : e) {
+        if (dashed)
+            ico_dashed(dl, v, P(ed[0], ed[1], ed[2]), P(ed[3], ed[4], ed[5]), col);
+        else
+            ico_line(dl, v, P(ed[0], ed[1], ed[2]), P(ed[3], ed[4], ed[5]), col);
+    }
+}
+
+// Polyline of 2D points lifted onto the z = zh plane.
+void ico_flat(ImDrawList* dl, const IcoView& v, const glm::vec2* pts, int n,
+              float zh, ImU32 col, bool closed, float th = 1.0f) {
+    for (int i = 0; i + 1 < n + (closed ? 1 : 0); ++i) {
+        const glm::vec2& a = pts[i];
+        const glm::vec2& b = pts[(i + 1) % n];
+        ico_line(dl, v, {a.x, a.y, zh}, {b.x, b.y, zh}, col, th);
+    }
+}
+
+void ico_circle(ImDrawList* dl, const IcoView& v, const glm::vec2& c, float r,
+                float zh, ImU32 col, float a0 = 0.0f, float a1 = 6.2831853f) {
+    const int n = 20;
+    for (int i = 0; i < n; ++i) {
+        const float t0 = a0 + (a1 - a0) * i / n;
+        const float t1 = a0 + (a1 - a0) * (i + 1) / n;
+        ico_line(dl, v, {c.x + r * std::cos(t0), c.y + r * std::sin(t0), zh},
+                 {c.x + r * std::cos(t1), c.y + r * std::sin(t1), zh}, col);
+    }
+}
+
+void ico_rect(ImDrawList* dl, const IcoView& v, float hx, float hy, float zh,
+              ImU32 col, float th = 1.0f) {
+    const glm::vec2 r[4] = {{-hx, -hy}, {hx, -hy}, {hx, hy}, {-hx, hy}};
+    ico_flat(dl, v, r, 4, zh, col, true, th);
+}
+
+} // namespace
+
+bool Ui::tool_icon(const char* label, const char* tip, int kind, float w,
+                   bool show_label) {
+    using namespace theme;
+    const float icon_h = w;
+    const float h = icon_h + (show_label ? ImGui::GetFontSize() + 4.0f : 0.0f);
+    ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImGui::PushID(label);
+    bool clicked = ImGui::InvisibleButton("##tool", ImVec2(w, h));
+    ImGui::PopID();
+    const bool hovered = ImGui::IsItemHovered();
+    if (hovered && tip && *tip) ImGui::SetTooltip("%s", tip);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    IcoView v;
+    const float t = (float)ImGui::GetTime();
+    const float spin = 0.62f + (hovered ? 0.10f * std::sin(2.0f * t) : 0.0f);
+    const float tilt = 0.55f;
+    v.cs = std::cos(spin);
+    v.sn = std::sin(spin);
+    v.ct = std::cos(tilt);
+    v.st = std::sin(tilt);
+    v.cx = p0.x + w * 0.5f;
+    v.cy = p0.y + icon_h * 0.58f;
+    v.sc = w * 0.185f;
+
+    const ImU32 base = u32(hovered ? INK : MUTE);
+    // Persistent semantic ink: sketches blue, addition green, removal red,
+    // repetition violet. Hover changes the well, never the operation meaning.
+    const C family = kind <= TI_Offset ? BLUE :
+        (kind == TI_Trim || kind == TI_Hole || kind == TI_Subtract || kind == TI_Split) ? RED :
+        (kind == TI_Mirror || kind == TI_LinArr || kind == TI_PolarArr) ? VIOLET : GREEN;
+    const ImU32 fx = u32(family);
+    if (hovered) dl->AddRect(p0, ImVec2(p0.x + w, p0.y + h), u32(GLASS_EDGE), 6.0f);
+
+    switch (kind) {
+        case TI_Line: {
+            ico_cube(dl, v, {0, 0, 0}, {1, 1, 1}, base);
+            const glm::vec2 p[4] = {{-0.65f, -0.45f}, {-0.15f, 0.5f},
+                                    {0.25f, -0.35f}, {0.7f, 0.45f}};
+            ico_flat(dl, v, p, 4, 1.0f, fx, false, 1.5f);
+            break;
+        }
+        case TI_Rect:
+            ico_cube(dl, v, {0, 0, 0}, {1, 1, 1}, base);
+            ico_rect(dl, v, 0.55f, 0.55f, 1.0f, fx, 1.5f);
+            break;
+        case TI_Circle:
+            ico_cube(dl, v, {0, 0, 0}, {1, 1, 1}, base);
+            ico_circle(dl, v, {0, 0}, 0.55f, 1.0f, fx);
+            break;
+        case TI_Slot:
+            ico_cube(dl, v, {0, 0, 0}, {1, 1, 1}, base);
+            ico_line(dl, v, {-0.4f, 0.3f, 1.0f}, {0.4f, 0.3f, 1.0f}, fx, 1.5f);
+            ico_line(dl, v, {-0.4f, -0.3f, 1.0f}, {0.4f, -0.3f, 1.0f}, fx, 1.5f);
+            ico_circle(dl, v, {0.4f, 0.0f}, 0.3f, 1.0f, fx, -1.5708f, 1.5708f);
+            ico_circle(dl, v, {-0.4f, 0.0f}, 0.3f, 1.0f, fx, 1.5708f, 4.7124f);
+            break;
+        case TI_Arc:
+            ico_cube(dl, v, {0, 0, 0}, {1, 1, 1}, base);
+            ico_circle(dl, v, {0.0f, -0.75f}, 1.1f, 1.0f, fx, 0.6109f, 2.5307f);
+            break;
+        case TI_Offset:
+            ico_cube(dl, v, {0, 0, 0}, {1, 1, 1}, base);
+            ico_rect(dl, v, 0.7f, 0.7f, 1.0f, fx, 1.5f);
+            ico_rect(dl, v, 0.35f, 0.35f, 1.0f, base);
+            break;
+        case TI_Trim: {
+            ico_cube(dl, v, {0, 0, 0}, {1, 1, 1}, base);
+            const glm::vec2 L[6] = {{-0.7f, -0.7f}, {0.7f, -0.7f}, {0.7f, 0.05f},
+                                    {0.05f, 0.05f}, {0.05f, 0.7f}, {-0.7f, 0.7f}};
+            ico_flat(dl, v, L, 6, 1.0f, fx, true, 1.5f);
+            ico_dashed(dl, v, {0.05f, 0.7f, 1.0f}, {0.7f, 0.7f, 1.0f}, base);
+            ico_dashed(dl, v, {0.7f, 0.05f, 1.0f}, {0.7f, 0.7f, 1.0f}, base);
+            break;
+        }
+        case TI_Extrude: {
+            ico_cube(dl, v, {0, 0, 0}, {1, 1, 1}, base);
+            ico_rect(dl, v, 0.5f, 0.5f, 2.0f, fx, 1.5f);
+            for (float sx : {-0.5f, 0.5f})
+                for (float sy : {-0.5f, 0.5f})
+                    ico_line(dl, v, {sx, sy, 1.0f}, {sx, sy, 2.0f}, fx);
+            break;
+        }
+        case TI_PushPull: {
+            ico_cube(dl, v, {0, 0, 0}, {1, 1, 1}, base);
+            ico_rect(dl, v, 1.0f, 1.0f, 1.85f, fx, 1.5f);
+            for (float sx : {-1.0f, 1.0f})
+                for (float sy : {-1.0f, 1.0f})
+                    ico_line(dl, v, {sx, sy, 1.0f}, {sx, sy, 1.85f}, fx);
+            break;
+        }
+        case TI_Hole:
+            ico_cube(dl, v, {0, 0, 0}, {1, 1, 1}, base);
+            ico_circle(dl, v, {0, 0}, 0.42f, 1.0f, fx);
+            ico_dashed(dl, v, {0, 0, 1.5f}, {0, 0, -1.0f}, fx);
+            break;
+        case TI_Inset:
+            ico_cube(dl, v, {0, 0, 0}, {1, 1, 1}, base);
+            ico_rect(dl, v, 0.5f, 0.5f, 1.0f, fx, 1.5f);
+            for (float sx : {-1.0f, 1.0f})
+                for (float sy : {-1.0f, 1.0f})
+                    ico_line(dl, v, {sx, sy, 1.0f}, {sx * 0.5f, sy * 0.5f, 1.0f}, base);
+            break;
+        case TI_Chamfer: {
+            // Cube with the +x top edge cut at 45 degrees.
+            const float k = 0.5f;
+            for (float sy : {-1.0f, 1.0f}) {
+                ico_line(dl, v, {-1, sy, 1}, {k, sy, 1}, base);      // top
+                ico_line(dl, v, {1, sy, k}, {1, sy, -1}, base);      // +x side
+                ico_line(dl, v, {k, sy, 1}, {1, sy, k}, fx);         // chamfer
+                ico_line(dl, v, {-1, sy, -1}, {1, sy, -1}, base);    // bottom x
+                ico_line(dl, v, {-1, sy, 1}, {-1, sy, -1}, base);    // -x vert
+            }
+            for (float sx : {-1.0f, 1.0f}) {
+                ico_line(dl, v, {sx, -1, -1}, {sx, 1, -1}, base);
+            }
+            ico_line(dl, v, {-1, -1, 1}, {-1, 1, 1}, base);
+            ico_line(dl, v, {k, -1, 1}, {k, 1, 1}, fx);
+            ico_line(dl, v, {1, -1, k}, {1, 1, k}, fx);
+            break;
+        }
+        case TI_Union:
+            ico_cube(dl, v, {-0.4f, 0, 0}, {0.65f, 0.65f, 0.65f}, fx);
+            ico_cube(dl, v, {0.4f, 0, 0}, {0.65f, 0.65f, 0.65f}, fx);
+            break;
+        case TI_Subtract:
+            ico_cube(dl, v, {-0.4f, 0, 0}, {0.65f, 0.65f, 0.65f}, fx);
+            ico_cube(dl, v, {0.4f, 0, 0}, {0.65f, 0.65f, 0.65f}, base, true);
+            break;
+        case TI_Intersect:
+            ico_cube(dl, v, {-0.4f, 0, 0}, {0.65f, 0.65f, 0.65f}, base, true);
+            ico_cube(dl, v, {0.4f, 0, 0}, {0.65f, 0.65f, 0.65f}, base, true);
+            ico_cube(dl, v, {0, 0, 0}, {0.25f, 0.65f, 0.65f}, fx);
+            break;
+        case TI_Mirror: {
+            ico_cube(dl, v, {-0.62f, 0, -0.05f}, {0.42f, 0.42f, 0.42f}, base);
+            ico_cube(dl, v, {0.62f, 0, -0.05f}, {0.42f, 0.42f, 0.42f}, fx, true);
+            const glm::vec3 q[4] = {{0, -1, -1.05f}, {0, 1, -1.05f},
+                                    {0, 1, 1.05f}, {0, -1, 1.05f}};
+            for (int i = 0; i < 4; ++i) ico_line(dl, v, q[i], q[(i + 1) % 4], fx);
+            break;
+        }
+        case TI_Split: {
+            ico_cube(dl, v, {0, 0, 0}, {0.85f, 0.85f, 0.85f}, base);
+            const glm::vec3 q[4] = {{-1.2f, -1.2f, 0.05f}, {1.2f, -1.2f, 0.05f},
+                                    {1.2f, 1.2f, 0.05f}, {-1.2f, 1.2f, 0.05f}};
+            for (int i = 0; i < 4; ++i) ico_line(dl, v, q[i], q[(i + 1) % 4], fx, 1.5f);
+            break;
+        }
+        case TI_LinArr:
+            ico_cube(dl, v, {-0.85f, 0, -0.1f}, {0.34f, 0.34f, 0.34f}, fx);
+            ico_cube(dl, v, {0.0f, 0, -0.1f}, {0.34f, 0.34f, 0.34f}, base);
+            ico_cube(dl, v, {0.85f, 0, -0.1f}, {0.34f, 0.34f, 0.34f}, base);
+            break;
+        case TI_PolarArr: {
+            ico_dashed(dl, v, {0, 0, -1.2f}, {0, 0, 1.3f}, fx);
+            for (int i = 0; i < 3; ++i) {
+                const float a = 1.5708f + (float)i * 2.0944f;
+                ico_cube(dl, v, {0.9f * std::cos(a), 0.9f * std::sin(a), -0.3f},
+                         {0.34f, 0.34f, 0.34f}, i == 0 ? fx : base);
+            }
+            break;
+        }
+        default:
+            ico_cube(dl, v, {0, 0, 0}, {1, 1, 1}, base);
+            break;
+    }
+
+    if (show_label) {
+        ImVec2 ts = ImGui::CalcTextSize(label);
+        dl->AddText(ImVec2(v.cx - ts.x * 0.5f, p0.y + icon_h + 2.0f),
+                    u32(hovered ? INK : MUTE), label);
+    }
+    return clicked;
+}
+
+// Viewport overlays, square buttons throughout: the four-color MODE strip
+// down the viewport's left edge and the DISPLAY platonic icons at the top
+// right. Both sit on translucent canvas chips so they read over any model.
+void Ui::selection_details(const SidebarState& s) {
+    const auto primary = s.selected_solids && !s.selected_solids->empty() ? s.selected_solids->back() : UINT32_MAX;
+    const SolidRow* row = nullptr;
+    for (const auto& candidate : s.solids) if (candidate.id == primary) { row = &candidate; break; }
+    if (!row && (!s.inspection || !s.inspection->valid)) return;
+    using namespace theme;
+    const auto& io = ImGui::GetIO();
+    const float available = io.DisplaySize.x - sidebar_w_ - 28.0f;
+    const float width = std::min(360.0f, available);
+    if (width < 120.0f) return;
+    const float y = menu_h_ + ImGui::GetFontSize() * 3.5f + 20.0f;
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - width - 12.0f, y), ImGuiCond_Always);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0),
+        ImVec2(width, std::max(80.0f, io.DisplaySize.y - y - 12.0f)));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(GLASS_WASH));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+    ImGui::Begin("OBJECT DETAILS##selection", nullptr,
+        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse |
+        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings);
+    record_backdrop(4);
+    if (s.selected_solids && s.selected_solids->size() > 1)
+        ImGui::TextDisabled("%zu OBJECTS SELECTED / ACTIVE OBJECT", s.selected_solids->size());
+    ImGui::PushTextWrapPos(0.0f);
+    if (row) {
+    ImGui::TextColored(lin(ORANGE), "%s", row->label.c_str());
+    ImGui::Separator();
+    ImGui::TextDisabled("GROUP");
+    ImGui::TextWrapped("%s", row->group.empty() ? "DOCUMENT ROOT" : row->group.c_str());
+    ImGui::TextDisabled("MATERIAL PRESET");
+    ImGui::TextUnformatted(row->material == -2 ? "MIXED" :
+        row->material >= 0 && row->material < kMaterialCount ? kMaterials[row->material].name : "UNASSIGNED");
+    ImGui::Text("%u TRIANGLES / MESH GEOMETRY", row->tris);
+    ImGui::Text("%s / %s", row->visible ? "VISIBLE" : "HIDDEN", row->locked ? "LOCKED" : "UNLOCKED");
+    ImGui::TextDisabled("SOURCE");
+    ImGui::TextWrapped("%s", row->source.empty() ? s.file_name.c_str() : row->source.c_str());
+    if (!row->details.empty()) {
+        ImGui::Separator();
+        ImGui::TextWrapped("%s", row->details.c_str());
+    }
+    }
+    if (row && s.component_inspector) s.component_inspector(row->id);
+    if (s.inspection && s.inspection->valid) {
+        const auto& m = *s.inspection;
+        const auto size = (m.maximum - m.minimum) / double(s.unit_scale);
+        ImGui::Separator();
+        ImGui::TextDisabled("MEASURE / %s", s.unit_label);
+        ImGui::Text("X  %.4f", size.x);
+        ImGui::Text("Y  %.4f", size.y);
+        ImGui::Text("Z  %.4f", size.z);
+        if (m.distance >= 0) ImGui::Text("Length  %.4f", m.distance / s.unit_scale);
+        if (m.area >= 0) ImGui::Text("Area  %.4f %s^2", m.area / (s.unit_scale * s.unit_scale), s.unit_label);
+        if (m.angle_degrees >= 0) ImGui::Text("Normal angle  %.3f deg", m.angle_degrees);
+        ImGui::TextDisabled("Mesh-derived measurements");
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+}
+
+void Ui::viewport_overlays(SidebarState& s) {
+    selection_details(s);
+    using namespace theme;
+    ImGuiIO& io = ImGui::GetIO();
+    if (s.gizmo_space) {
+        ImGui::SetNextWindowPos(ImVec2(sidebar_w_ + 16, menu_h_ + 12), ImGuiCond_Always);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(GLASS_WASH));
+        ImGui::Begin("##coordinate_toolbar", nullptr, ImGuiWindowFlags_NoDecoration |
+            ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::TextDisabled("AXES"); ImGui::SameLine();
+        const char* spaces[] = {s.face_selected ? "Face" : "Auto", "World", "Object"};
+        for (int i=0; i<3; ++i) {
+            if (i) ImGui::SameLine();
+            if (*s.gizmo_space == i) ImGui::PushStyleColor(ImGuiCol_Button, lin(BG_HOVER));
+            const bool selected = *s.gizmo_space == i;
+            if (ImGui::Button(spaces[i])) *s.gizmo_space = i;
+            if (selected) ImGui::PopStyleColor();
+            if (i==2 && ImGui::IsItemHovered()) ImGui::SetTooltip("Frame derived from a planar face of the object");
+        }
+        ImGui::Separator();
+        ImGui::TextDisabled("SKETCH"); ImGui::SameLine();
+        const char* planes[] = {"XY", "XZ", "YZ"};
+        for (int i=0;i<3;++i) { if(i)ImGui::SameLine(); if(ImGui::SmallButton(planes[i]))s.sketch_plane=i; }
+        if(s.sketch_construction) ImGui::Checkbox("Construction", s.sketch_construction);
+        ImGui::End(); ImGui::PopStyleColor();
+    }
+    const float side = ImGui::GetFontSize() * 2.4f; // square tiles
+    const ImVec4 chip = lin(GLASS_WASH);
+    const ImGuiWindowFlags flags =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoFocusOnAppearing |
+        ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings;
+
+    // The catalog already publishes a typed drag payload. While that payload
+    // is active, expose the actual 3D viewport as its delivery target. The
+    // temporary target exists only during the drag, so normal camera/editor
+    // mouse input is unaffected.
+    const ImGuiPayload* active_payload = ImGui::GetDragDropPayload();
+    if (active_payload && active_payload->IsDataType("CARBON_ITEM24_PART")) {
+        const ImVec2 drop_pos(sidebar_w_, menu_h_);
+        const ImVec2 drop_size(std::max(1.0f, io.DisplaySize.x - sidebar_w_),
+                               std::max(1.0f, io.DisplaySize.y - menu_h_));
+        ImGui::SetNextWindowPos(drop_pos, ImGuiCond_Always);
+        ImGui::SetNextWindowSize(drop_size, ImGuiCond_Always);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        const ImGuiWindowFlags drop_flags =
+            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
+            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground;
+        ImGui::Begin("##item24-viewport-drop", nullptr, drop_flags);
+        ImGui::InvisibleButton("##item24-drop-target", ImGui::GetContentRegionAvail());
+        const bool hovered = ImGui::IsItemHovered();
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* delivered =
+                    ImGui::AcceptDragDropPayload("CARBON_ITEM24_PART")) {
+                if (delivered->IsDelivery() && delivered->Data && delivered->DataSize > 1) {
+                    s.item_dropped_definition =
+                        static_cast<const char*>(delivered->Data);
+                    s.action = SidebarAction::ItemDrop;
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImU32 outline = u32(hovered ? ORANGE : MUTE);
+        dl->AddRect(drop_pos, ImVec2(drop_pos.x + drop_size.x, drop_pos.y + drop_size.y),
+                    outline, 0.0f, 0, hovered ? 3.0f : 1.0f);
+        const char* label = hovered ? "DROP TO PLACE WITH SNAPPING" : "DRAG INTO VIEWPORT";
+        const ImVec2 text_size = ImGui::CalcTextSize(label);
+        dl->AddText(ImVec2(drop_pos.x + (drop_size.x - text_size.x) * 0.5f,
+                           drop_pos.y + 18.0f), outline, label);
+        ImGui::End();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+    }
+
+    // MODE: OBJ / PNT / EDG / FACE, vertically centered on the left edge.
+    if (s.edit_mode) {
+        struct MC { const char* l; C col; };
+        const MC mc[4] = {{"OBJ", INK}, {"PNT", ORANGE}, {"EDG", GREEN}, {"FACE", ORANGE}};
+        const float h = 4.0f * side + 3.0f * 4.0f + 12.0f;
+        ImGui::SetNextWindowPos(
+            ImVec2(sidebar_w_ + 14.0f, (io.DisplaySize.y - h) * 0.5f),
+            ImGuiCond_Always);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, chip);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 6.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 4.0f);
+        ImGui::Begin("##modestrip", nullptr, flags);
+        record_backdrop(1);
+        ImGui::PushStyleColor(ImGuiCol_Button,
+                              ImVec4(lin(BG_CANVAS).x, lin(BG_CANVAS).y,
+                                     lin(BG_CANVAS).z, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, lin(BG_HOVER));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, lin(BG_RAISED));
+        for (int i = 0; i < 4; ++i) {
+            const bool active = ((int)*s.edit_mode == i);
+            ImGui::PushStyleColor(ImGuiCol_Text, active ? lin(mc[i].col) : lin(MUTE));
+            ImGui::PushStyleColor(ImGuiCol_Border,
+                                  active ? lin(mc[i].col) : lin(BG_RAISED));
+            if (ImGui::Button(mc[i].l, ImVec2(side, side)))
+                *s.edit_mode = (EditMode)i;
+            ImGui::PopStyleColor(2);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("TAB CYCLES");
+        }
+        ImGui::PopStyleColor(3);
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor();
+    }
+
+    // DISPLAY: square platonic icons, top-right of the viewport.
+    if (s.display) {
+        const char* dm[4] = {"WIREFRAME", "GHOSTED", "SHADED", "RENDERED"};
+        const float w = 4.0f * side + 3.0f * 4.0f + 12.0f;
+        ImGui::SetNextWindowPos(
+            ImVec2(io.DisplaySize.x - w - 12.0f, menu_h_ + 10.0f), ImGuiCond_Always);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, chip);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 6.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 4.0f);
+        ImGui::Begin("##displaystrip", nullptr, flags);
+        record_backdrop(2);
+        for (int i = 0; i < 4; ++i) {
+            if (i) ImGui::SameLine(0, 4.0f);
+            if (platonic_button(dm[i], i, ((int)*s.display == i), side,
+                                /*show_label=*/false))
+                *s.display = (DisplayMode)i;
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s \xc2\xb7 CTRL+TAB CYCLES", dm[i]);
+        }
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor();
+    }
 }
 
 
@@ -838,8 +1516,29 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
     float bar_h = 0.0f;
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 7.0f));
     if (ImGui::BeginMainMenuBar()) {
+        // The Carbon 6C mark, redrawn as vectors from the app icon (superscript
+        // 6 + big C on a dark rounded badge) so it stays crisp at menu-bar size.
+        {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float fh = ImGui::GetFrameHeight();
+            const float bh = ImGui::GetFontSize() * 1.55f;
+            ImVec2 p = ImGui::GetCursorScreenPos();
+            p.x += 8.0f;
+            p.y += (fh - bh) * 0.5f;
+            dl->AddRectFilled(p, ImVec2(p.x + bh, p.y + bh), u32(BG_CANVAS),
+                              bh * 0.22f);
+            dl->AddRect(p, ImVec2(p.x + bh, p.y + bh), u32(BG_RAISED), bh * 0.22f,
+                        0, 1.0f);
+            ImFont* f = font_mono_ ? font_mono_ : ImGui::GetFont();
+            dl->AddText(f, bh * 0.40f, ImVec2(p.x + bh * 0.12f, p.y + bh * 0.10f),
+                        u32(INK), "6");
+            dl->AddText(f, bh * 0.82f, ImVec2(p.x + bh * 0.38f, p.y + bh * 0.16f),
+                        u32(INK), "C");
+            ImGui::Dummy(ImVec2(bh + 14.0f, fh));
+            ImGui::SameLine(0.0f, 0.0f);
+        }
         ImGui::PushStyleColor(ImGuiCol_Text, lin(INK));
-        ImGui::TextUnformatted(" 6PHOTON ");
+        ImGui::TextUnformatted("CARBON ");
         ImGui::PopStyleColor();
 
         if (ImGui::BeginMenu("FILE")) {
@@ -847,8 +1546,19 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
             if (ImGui::MenuItem("OPEN RECOVERY", nullptr, false, s.has_recovery))
                 s.action = SidebarAction::OpenRecovery;
             ImGui::Separator();
-            if (ImGui::MenuItem("EXPORT STL", "CTRL+S")) s.action = SidebarAction::ExportStl;
-            if (ImGui::MenuItem("EXPORT PLY", "CTRL+SHIFT+S")) s.action = SidebarAction::ExportPly;
+            if (ImGui::MenuItem("SAVE", "CTRL+S")) s.action = SidebarAction::Save;
+            if (ImGui::MenuItem("SAVE AS...", "CTRL+SHIFT+S"))
+                s.action = SidebarAction::SaveAs;
+            ImGui::Separator();
+            if (ImGui::MenuItem("TECHNICAL DRAWINGS / 5K VIEWS...", "F7")) s.action = SidebarAction::DrawingExport;
+            if (ImGui::MenuItem("EXPORT STL...")) s.action = SidebarAction::ExportStl;
+            if (ImGui::MenuItem("EXPORT PLY...")) s.action = SidebarAction::ExportPly;
+            if (ImGui::MenuItem("EXPORT OBJ...")) s.action = SidebarAction::ExportObj;
+            if (ImGui::MenuItem("EXPORT OFF...")) s.action = SidebarAction::ExportOff;
+            if (ImGui::MenuItem("EXPORT GLB...")) s.action = SidebarAction::ExportGlb;
+            if (ImGui::MenuItem("EXPORT 3MF...")) s.action = SidebarAction::Export3mf;
+            if (ImGui::MenuItem("EXPORT BLENDER PACKAGE"))
+                s.action = SidebarAction::ExportBlender;
             if (ImGui::MenuItem("SCREENSHOT", "F12")) s.action = SidebarAction::Screenshot;
             ImGui::Separator();
             if (ImGui::MenuItem("QUIT", "CTRL+Q")) s.action = SidebarAction::Quit;
@@ -866,7 +1576,14 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
             if (ImGui::MenuItem("INVERT SELECTION", "CTRL+I")) s.action = SidebarAction::InvertSel;
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu("WORKSHOP")) {
+            if (ImGui::MenuItem("NURBS SURFACE EDITOR...", "F5")) s.action = SidebarAction::Nurbs;
+            if (ImGui::MenuItem("COMPONENTS, PINS AND BOM...", "F8")) s.action = SidebarAction::Workshop;
+            ImGui::EndMenu();
+        }
         if (ImGui::BeginMenu("VIEW")) {
+            if (s.environment_open && ImGui::MenuItem("MATERIALS AND LIGHTING", "F9", *s.environment_open))
+                *s.environment_open = !*s.environment_open;
             if (ImGui::MenuItem("FRAME SELECTION", "F")) s.action = SidebarAction::Frame;
             if (ImGui::MenuItem("FRAME ALL", "ALT+F")) s.action = SidebarAction::FrameAll;
             ImGui::Separator();
@@ -918,6 +1635,30 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
             for (const MI& m : mi)
                 if (ImGui::MenuItem(m.l, m.k)) s.action = m.a;
             ImGui::Separator();
+            const MI sk[8] = {{"SKETCH LINE / POLYLINE", "L", SidebarAction::SkLine},
+                              {"SKETCH RECTANGLE", "B", SidebarAction::SkRect},
+                              {"SKETCH CIRCLE", "K", SidebarAction::SkCircle},
+                              {"SKETCH SLOT", "T", SidebarAction::SkSlot},
+                              {"SKETCH ARC (IN POLYLINE)", "A", SidebarAction::SkArc},
+                              {"OFFSET PROFILE...", "ALT+O", SidebarAction::SkOffset},
+                              {"TRIM PROFILE", "ALT+T", SidebarAction::SkTrim},
+                              {"EXTRUDE...", "E", SidebarAction::Extrude}};
+            for (const MI& m : sk)
+                if (ImGui::MenuItem(m.l, m.k)) s.action = m.a;
+            ImGui::Separator();
+            const MI gi[10] = {{"HOLE...", "D", SidebarAction::Hole},
+                               {"INSET / POCKET / BOSS...", "I", SidebarAction::Inset},
+                               {"CHAMFER...", "X", SidebarAction::Chamfer},
+                               {"UNION", "U", SidebarAction::BoolUnion},
+                               {"SUBTRACT", "ALT+U", SidebarAction::BoolSubtract},
+                               {"INTERSECT", "ALT+I", SidebarAction::BoolIntersect},
+                               {"MIRROR...", "ALT+M", SidebarAction::Mirror},
+                               {"SPLIT...", "V", SidebarAction::Split},
+                               {"LINEAR ARRAY...", "ALT+P", SidebarAction::LinPattern},
+                               {"POLAR ARRAY...", "ALT+C", SidebarAction::CircPattern}};
+            for (const MI& m : gi)
+                if (ImGui::MenuItem(m.l, m.k)) s.action = m.a;
+            ImGui::Separator();
             const char* prim[5] = {"ADD BOX...", "ADD CYLINDER...", "ADD SPHERE...",
                                    "ADD CONE...", "ADD PLANE..."};
             for (int i = 0; i < 5; ++i)
@@ -931,6 +1672,8 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("HELP")) {
+            if (ImGui::MenuItem("KEYBOARD SHORTCUTS...", "HOME")) s.action = SidebarAction::Shortcuts;
+            ImGui::Separator();
             help_palette(s);
             ImGui::EndMenu();
         }
@@ -968,7 +1711,7 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
         ImGui::TextUnformatted("a recovery snapshot is written either way.");
         ImGui::PopStyleColor();
         ImGui::Dummy(ImVec2(0, 6));
-        if (ImGui::Button("EXPORT STL + QUIT", ImVec2(180, 0))) {
+        if (ImGui::Button("SAVE + QUIT", ImVec2(180, 0))) {
             s.action = SidebarAction::ExportStlQuit;
             ImGui::CloseCurrentPopup();
         }
@@ -1042,8 +1785,11 @@ void Ui::help_palette(SidebarState& s) {
     //     20-23 = toggles (snap/gumball/grid/ground), -1 = info only.
     static const Row rows[] = {
         {"OPEN FILE", "CTRL+O", SidebarAction::Open, 0},
-        {"EXPORT STL", "CTRL+S", SidebarAction::ExportStl, 0},
-        {"EXPORT PLY (VERTEX COLORS)", "CTRL+SHIFT+S", SidebarAction::ExportPly, 0},
+        {"SAVE", "CTRL+S", SidebarAction::Save, 0},
+        {"SAVE AS", "CTRL+SHIFT+S", SidebarAction::SaveAs, 0},
+        {"EXPORT STL (PICK LOCATION)", "FILE MENU", SidebarAction::ExportStl, 0},
+        {"EXPORT PLY (VERTEX COLORS)", "FILE MENU", SidebarAction::ExportPly, 0},
+        {"EXPORT BLENDER PACKAGE (CYCLES)", "FILE MENU", SidebarAction::ExportBlender, 0},
         {"SCREENSHOT", "F12", SidebarAction::Screenshot, 0},
         {"QUIT", "CTRL+Q", SidebarAction::Quit, 0},
         {"MOVE", "M", SidebarAction::Move, 0},
@@ -1053,6 +1799,24 @@ void Ui::help_palette(SidebarState& s) {
         {"SCALE", "S", SidebarAction::Scale, 0},
         {"SCALE 1D", "ALT+S", SidebarAction::Scale1D, 0},
         {"PUSH/PULL FACE", "P", SidebarAction::PushPull, 0},
+        {"SKETCH LINE / POLYLINE", "L", SidebarAction::SkLine, 0},
+        {"SKETCH RECTANGLE", "B", SidebarAction::SkRect, 0},
+        {"SKETCH CIRCLE", "K", SidebarAction::SkCircle, 0},
+        {"SKETCH SLOT", "T", SidebarAction::SkSlot, 0},
+        {"SKETCH ARC (CONTINUES POLYLINE)", "A", SidebarAction::SkArc, 0},
+        {"OFFSET PROFILE", "ALT+O", SidebarAction::SkOffset, 0},
+        {"TRIM PROFILE (LAST LOOP CUTS)", "ALT+T", SidebarAction::SkTrim, 0},
+        {"EXTRUDE PROFILE (+ADD / -CUT)", "E", SidebarAction::Extrude, 0},
+        {"HOLE (DRILL ON FACE)", "D", SidebarAction::Hole, 0},
+        {"INSET / POCKET / BOSS", "I", SidebarAction::Inset, 0},
+        {"CHAMFER EDGES", "X", SidebarAction::Chamfer, 0},
+        {"BOOLEAN UNION", "U", SidebarAction::BoolUnion, 0},
+        {"BOOLEAN SUBTRACT", "ALT+U", SidebarAction::BoolSubtract, 0},
+        {"BOOLEAN INTERSECT", "ALT+I", SidebarAction::BoolIntersect, 0},
+        {"MIRROR ACROSS FACE", "ALT+M", SidebarAction::Mirror, 0},
+        {"SPLIT BODY WITH FACE PLANE", "V", SidebarAction::Split, 0},
+        {"LINEAR ARRAY", "ALT+P", SidebarAction::LinPattern, 0},
+        {"POLAR ARRAY (WORLD Z)", "ALT+C", SidebarAction::CircPattern, 0},
         {"DELETE SELECTION", "DEL", SidebarAction::Delete, 0},
         {"UNDO", "CTRL+Z", SidebarAction::Undo, 0},
         {"REDO", "CTRL+SHIFT+Z / CTRL+Y", SidebarAction::Redo, 0},
@@ -1061,7 +1825,7 @@ void Ui::help_palette(SidebarState& s) {
         {"SELECT ALL", "CTRL+A", SidebarAction::SelectAll, 0},
         {"INVERT SELECTION", "CTRL+I", SidebarAction::InvertSel, 0},
         {"FRAME SELECTION", "F", SidebarAction::Frame, 0},
-        {"FRAME ALL", "ALT+F / Z / HOME", SidebarAction::FrameAll, 0},
+        {"FRAME ALL", "ALT+F / Z", SidebarAction::FrameAll, 0},
         {"ORTHOGRAPHIC TOGGLE", "O", SidebarAction::ToggleOrtho, 0},
         {"WIREFRAME DISPLAY", "CTRL+TAB CYCLES", SidebarAction::None, 1},
         {"GHOSTED DISPLAY", "CTRL+TAB CYCLES", SidebarAction::None, 2},
@@ -1076,8 +1840,8 @@ void Ui::help_palette(SidebarState& s) {
         {"GRID TOGGLE", "G", SidebarAction::None, 22},
         {"HDRI GROUND PROJECTION", "ENVIRONMENT PANEL", SidebarAction::None, 23},
         {"MARQUEE: DRAG L>R WINDOW, R>L CROSSING", "LMB DRAG", SidebarAction::None, -1},
-        {"ORBIT", "MMB / MX FRONT BUTTON", SidebarAction::None, -1},
-        {"PAN", "SHIFT+MMB / MX BACK BUTTON", SidebarAction::None, -1},
+        {"ORBIT", "RMB / MMB / MX BACK BUTTON", SidebarAction::None, -1},
+        {"PAN", "SHIFT+RMB / SHIFT+MMB / MX FRONT BUTTON", SidebarAction::None, -1},
         {"NUMERIC INPUT DURING COMMANDS", "TYPE DIGITS + ENTER", SidebarAction::None, -1},
         {"HDRI SATURATION / AMBIENT FILL", "SAT + AMBIENT KNOBS", SidebarAction::None, -1},
         {"CANCEL COMMAND / DESELECT", "ESC", SidebarAction::None, -1},

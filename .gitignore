@@ -3,3 +3,7 @@ build/
 compile_commands.json
 third_party/
 third_party/opennurbs/
+__pycache__/
+*.pyc
+progress/*.png
+output/

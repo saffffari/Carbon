@@ -1,7 +1,12 @@
 #pragma once
+#include "alu/doc.hpp"
+#include "blender_export.hpp"
 #include "camera.hpp"
 #include "edit_mesh.hpp"
+#include "geom/ops.hpp"
 #include "hdri.hpp"
+#include "item_browser.hpp"
+#include "item_catalog.hpp"
 #include "bg_pass.hpp"
 #include "line_renderer.hpp"
 #include "mesh.hpp"
@@ -11,10 +16,17 @@
 #include "post.hpp"
 #include "snap.hpp"
 #include "ssao.hpp"
+#include "step_import_job.hpp"
 #include "ui.hpp"
+#include "workshop.hpp"
+#include "agent_bridge.hpp"
+#include "inspection.hpp"
+#include "drawing_export.hpp"
+#include "nurbs_panel.hpp"
 #include "vk_context.hpp"
 
 #include <atomic>
+#include <array>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -25,10 +37,28 @@ struct GLFWwindow;
 namespace photon {
 
 // Rhino-style modal commands. Nicknames: M move, C copy, R rotate, alt+R
-// rotate3d, S scale, alt+S scale1d, P pushpull.
-enum class Cmd { None, Move, Copy, Rotate, Rotate3D, Scale, Scale1D, PushPull };
+// rotate3d, S scale, alt+S scale1d, P pushpull. The geometry commands (from
+// Chamfer on) run through the Photon Geometry operation boundary
+// (geom::evaluate) instead of the matrix-preview machinery: X chamfer,
+// D hole, I inset, U union, alt+U subtract, alt+I intersect, alt+M mirror,
+// V split, alt+P linear pattern, alt+C circular pattern.
+// Sketch commands (editor_sketch.cpp) draw closed 2D profiles on a work
+// plane pinned from a planar face (or the world grid): L line/polyline,
+// B rectangle, K circle, T slot, A arc (continues the polyline), alt+O
+// offset profile, alt+T trim (last loop cuts the others), E extrude.
+// Frame commands (editor_frame.cpp, ALUFRAME.md) build aluminum-profile
+// constructions: W rail (click-drag along a snapped axis; on a selected rail:
+// retype length), J angle bracket on an open butt joint, N mount a part's
+// hole onto a T-slot.
+enum class Cmd {
+    None, Move, Copy, Rotate, Rotate3D, Scale, Scale1D, PushPull,
+    Chamfer, Hole, Inset, Union, Subtract, Intersect, Mirror, Split,
+    LinPattern, CircPattern,
+    SkLine, SkRect, SkCircle, SkSlot, SkArc, SkOffset, SkTrim, Extrude,
+    FrRail, FrBracket, FrMount
+};
 
-// The 6Photon application: one window, the Vulkan context, a mesh renderer, an
+// The Carbon application: one window, the Vulkan context, a mesh renderer, an
 // orbit camera, the OP-1 HUD, and the frame loop. A CLI arg or drag-and-drop
 // opens a model. Built as a lightweight default opener for STEP/STL/OBJ/PLY
 // that can also nudge geometry (tab-cycled edit modes, Rhino-style commands).
@@ -42,11 +72,63 @@ public:
              const std::string& start_env = "", int start_emode = -1, int mat_all = -1);
 
 private:
+    Shortcuts shortcuts_;
+    Workshop workshop_;
+    bool environment_open_ = false;
+    bool render_denoise_ = true;
+    NurbsPanel nurbs_panel_;
+    bool nurbs_open_ = false;
+    struct NurbsRevision {
+        nurbs::Surface surface;
+        bool active = false;
+        uint32_t solid = EditMesh::kNone;
+        std::string source;
+    };
+    NurbsRevision nurbs_state_;
+    std::vector<NurbsRevision> nurbs_undo_, nurbs_redo_;
+    uint64_t nurbs_geometry_revision_ = ~0ull;
+    void draw_nurbs_editor();
+    bool open_nurbs(const std::string& path);
+    bool publish_nurbs(bool new_surface, const std::string& source = {});
+    bool pick_nurbs_control();
+    void nurbs_capture_undo();
+    void nurbs_restore_undo(bool redo);
+    void nurbs_finish_restore();
+    AgentBridge agent_bridge_;
+    alu::JValue agent_request(const alu::JValue& request);
+    std::string last_screenshot_path_;
+    int gizmo_space_ = 0; // 0 face on a face selection, 1 world, 2 geometric object frame
+    std::array<glm::vec3,3> gum_axes_{{{1,0,0},{0,1,0},{0,0,1}}};
+    uint64_t gum_basis_revision_ = ~0ull;
+    uint64_t gum_basis_selection_ = 0;
+    int gum_basis_space_ = -1;
+    glm::vec3 gum_cached_center_{};
+    bool gum_cached_selection_valid_ = false;
+    Inspection inspection_;
+    DrawingExport drawing_export_;
+    bool workshop_bound_ = false;
+    uint64_t workshop_geometry_revision_ = 0;
+    std::vector<uint8_t> workshop_base_materials_;
+    std::vector<SolidRow> ui_solid_cache_;
+    uint64_t ui_stats_revision_ = ~0ull;
+    std::string ui_bom_summary_, ui_bom_detail_;
+    size_t ui_alu_open_joints_ = 0;
+    uint64_t inspection_revision_ = ~0ull, inspection_selection_ = 0;
+    bool click_ctrl_ = false;
     void init_window();
     void main_loop();
     void cleanup();
 
+    struct PendingStepLoad;
     void load_file(const std::string& path);
+    void poll_step_load();
+    void cancel_step_load(const std::string& status = {});
+    bool begin_step_load(PendingStepLoad request);
+    void finish_loaded_file(const std::string& path, EditMesh loaded,
+                            bool append_to_frame);
+    void finish_prepared_file(const std::string& path,
+                              PreparedStepMesh prepared);
+    void finish_inserted_item(EditMesh loaded, const PendingStepLoad& request);
     void refit();
     void refit_selection(); // frame the selection, or everything if none
     void select_all();
@@ -55,7 +137,18 @@ private:
     void paste_clipboard();
     void open_file_dialog();
     void poll_file_dialog();
-    void export_mesh(bool ply);
+    // Save / Save As / Export. Save writes straight back to the current file
+    // when it is an on-disk mesh we can author (.stl/.ply); everything else —
+    // new documents, Save As, exports, and non-writable sources like STEP —
+    // opens a native save dialog (kdialog/zenity, same worker thread as Open).
+    void save_document(bool save_as);
+    void export_dialog(bool ply);
+    void export_blender_package();
+    void init_item_catalog();
+    void apply_item_catalog_filters();
+    void insert_selected_item(bool begin_move = false);
+    void save_file_dialog(const std::string& suggest, int purpose);
+    bool write_mesh_file(const std::string& path, bool update_current);
     // Crash insurance: every 5 min of dirty state, the WHOLE edit mesh dumps
     // to a single recovery slot (never the original file). FILE > OPEN
     // RECOVERY brings it back after a crash.
@@ -81,6 +174,17 @@ private:
     void advance_command();                   // click / enter progresses the stage
     void cancel_command(bool restore);
     void commit_edit(const glm::mat4& M, bool keep_selection = false);
+    // --- geometry commands (editor_ops.cpp): typed ops through geom::evaluate
+    static bool is_geom_cmd(Cmd c);
+    void start_geom_command(Cmd c);   // stage setup + argument gathering
+    void geom_click();                // LMB advances face/point stages
+    void geom_enter();                // ENTER consumes numbuf_ (may be empty)
+    // Evaluate + publish: on success swaps in the new revision, pushes one
+    // undo entry, selects new bodies, reports timing; on failure shows the
+    // stable status label and keeps the command alive. `base` overrides the
+    // input snapshot (PushPull evaluates against its pre-prepare backup).
+    bool commit_geom_op(const geom::GeometryOp& op, const std::string& ok_hint,
+                        const EditMesh* base = nullptr);
     bool transform_active() const;
     void reset_transform_state();
     void apply_numeric();
@@ -140,7 +244,7 @@ private:
     int gumball_hit(const glm::vec2& px) const; // kind*4+axis, or -1
     void draw_gumball(struct ImDrawList* dl);
 
-    // Tiny key=value settings at ~/.config/6photon/settings.
+    // Tiny key=value settings at ~/.config/carbon/settings.
     void load_settings();
     void save_settings();
     SsaoPass ssao_;
@@ -150,7 +254,33 @@ private:
     bool rt_ok_ = false;
     TonemapPass tonemap_;
     Ui ui_;
+    item24::ItemCatalog item_catalog_;
+    item24::ItemBrowser item_browser_{60};
+    std::array<char, 192> item_query_{};
+    int item_category_ = 0; // 0 = all; browser categories are 1-based in UI
+    bool item_ready_only_ = false;
+    std::string item_catalog_status_;
     Camera camera_;
+
+    struct PendingStepLoad {
+        enum class Kind { None, OpenFile, InsertItem } kind = Kind::None;
+        enum class Phase { CacheProbe, Worker, CacheRestore } phase =
+            Phase::CacheProbe;
+        std::string path;
+        std::uint64_t geometry_revision = 0;
+        bool append_to_frame = false;
+        bool begin_move = false;
+        std::string item_name;
+        std::string item_category;
+        std::string item_supplier;
+        std::string item_definition_id;
+        std::string item_part_number;
+
+        bool active() const { return kind != Kind::None; }
+    };
+    PendingStepLoad pending_step_;
+    StepImportJob step_process_;
+    StepMeshDecodeJob step_decode_;
 
     EditMesh emesh_;                      // CAD source of truth
     Mesh mesh_;                           // derived render soup (uploaded)
@@ -160,14 +290,20 @@ private:
     SnapEngine snap_;
 
     // --- selection -------------------------------------------------------------
+    uint64_t selection_epoch_ = 0;
     std::vector<uint32_t> sel_;           // ids; meaning depends on sel_kind_
     EditMesh clip_mesh_;                  // ctrl+C geometry snapshot (cross-file safe)
-    std::atomic<bool> dialog_active_{false}; // ctrl+O picker (background thread)
+    std::atomic<bool> dialog_active_{false}; // file picker (background thread)
     std::thread dialog_thread_;
     std::mutex dialog_mx_;
     std::string dialog_path_;
+    // What the completed dialog result means: 0 open, 1 save (rebinds the
+    // document to the chosen path), 2 export STL copy, 3 export PLY copy.
+    int dialog_purpose_ = 0;
+    bool quit_after_save_ = false; // exit-prompt SAVE & QUIT path
     EditMode sel_kind_ = EditMode::Object;
     int hover_ = -1;
+    int mat_drag_ = -1; // material swatch mid-drag toward the viewport
 
     // --- modal command state -----------------------------------------------------
     Cmd cmd_ = Cmd::None;
@@ -177,6 +313,83 @@ private:
     glm::vec3 cmd_axis_{0.0f, 0.0f, 1.0f}; // rotate/scale1d axis
     glm::vec3 cmd_ref_{0.0f};    // rotate/scale reference point
     float cmd_value_ = 0.0f;     // live readout (dist / deg / factor)
+    // Geometry-command scratch: target face, staged values (dia/width...),
+    // instance count, and a picked frame — double precision (canonical op
+    // intent), converted from typed units at entry.
+    uint32_t op_face_ = 0xffffffffu;
+    double op_dval_[2] = {0.0, 0.0};
+    uint32_t op_count_ = 0;
+    glm::dvec3 op_origin_{0.0};
+    glm::dvec3 op_normal_{0.0, 0.0, 1.0};
+
+    // --- aluframe state (editor_frame.cpp, ALUFRAME.md) ------------------------
+    // Parametric records are the source of truth; the solids they materialize
+    // in emesh_ are derived caches tracked by alu_solids_. Records ride the
+    // undo stack in lockstep with the mesh revisions.
+    alu::AluDoc alu_;
+    alu::AluCatalog alu_cat_;
+    int alu_cat_state_ = 0; // 0 not tried, 1 ok, -1 failed (warned once)
+    std::vector<std::pair<uint32_t, uint32_t>> alu_solids_; // {alu id, solid id}
+    struct AluRev {
+        alu::AluDoc doc;
+        std::vector<std::pair<uint32_t, uint32_t>> map;
+    };
+    std::vector<AluRev> alu_undo_, alu_redo_;
+    alu::AluMount mount_pending_;      // FrMount staging (bolts, then seat)
+    uint32_t mount_solid_ = 0xffffffffu;
+    glm::dmat4 mount_xf_{1.0};         // live seating transform (preview)
+    bool mount_hits_ = false;          // AABB overlap warning this frame
+    uint32_t rail_snap_host_ = 0;       // rail owning a new-rail start snap
+    // Solid -> source file of the import that brought it in (mount records
+    // persist the path so .aluframe reloads can re-import the part).
+    std::vector<std::pair<uint32_t, std::string>> import_src_;
+    // Catalog identity for inserted supplier parts. Geometry still lives in
+    // EditMesh, but per-solid provenance survives the Blender hand-off.
+    std::vector<BlenderEntityMetadata> catalog_import_meta_;
+    static bool is_frame_cmd(Cmd c);
+    const alu::AluCatalog* alu_catalog();     // lazy-loads; warns once on failure
+    void start_frame_command(Cmd c);
+    void frame_click();
+    void frame_enter();
+    void draw_frame_overlay(struct ImDrawList* dl);
+    uint32_t alu_of_solid(uint32_t solid) const; // alu id or 0
+    void alu_bind(uint32_t alu_id);              // map alu id -> new bodies (sel_)
+    void alu_on_delete(const std::vector<uint32_t>& solids);
+    void alu_on_matrix(const std::vector<uint32_t>& solids, const glm::mat4& M);
+    void alu_clear();
+    void alu_register_import(uint32_t first_solid, const std::string& path);
+    void alu_open(const std::string& path);      // .aluframe -> regenerated scene
+    bool alu_save(const std::string& path);
+    void alu_export_bom();
+    std::vector<alu::JointHit> alu_open_joints() const; // joints without brackets
+    bool alu_mount_seat(const alu::AluMount& m, glm::dmat4* out) const;
+    void solid_verts(uint32_t solid, std::vector<uint32_t>* out) const;
+
+    // --- sketch state (editor_sketch.cpp) --------------------------------------
+    // A lightweight profile on a work plane — NOT a sketch workbench. The
+    // plane pins on the first click (planar face under the cursor, else the
+    // world grid at the snapped point). Closed loops persist until Escape
+    // with no command active, a commit that consumes them, or a file load.
+    bool sketch_active_ = false;
+    bool sketch_construction_ = false; // next path is reference-only
+    bool sketch_path_construction_ = false; // captured when a path starts
+    std::vector<std::vector<glm::dvec2>> sketch_refs_; // open reference paths
+    geom::PlaneFrame sketch_frame_;
+    std::vector<std::vector<glm::dvec2>> sketch_loops_; // closed loops
+    std::vector<glm::dvec2> sketch_pts_;                // in-progress polyline
+    uint32_t sketch_body_ = 0xffffffffu; // body of the pinned face (kNone = grid)
+    static bool is_sketch_cmd(Cmd c);
+    void start_sketch_command(Cmd c);
+    void sketch_click();
+    void sketch_enter();
+    void sketch_clear();
+    // Pin the work plane from the cursor (face plane or grid). False = no pin.
+    bool sketch_pin_plane();
+    bool sketch_set_plane(int plane); // 0 XY, 1 XZ, 2 YZ; rejects occupied work planes
+    void sketch_finish_path(std::vector<glm::dvec2> path, bool closed);
+    glm::dvec2 sketch_cursor() const;  // cursor snapped + projected to the plane
+    void draw_sketch_overlay(struct ImDrawList* dl);
+    double extrude_drag_value() const; // cursor distance along the plane normal
     glm::mat4 preview_{1.0f};
     bool preview_active_ = false;
     std::vector<uint32_t> cmd_verts_;
@@ -230,11 +443,13 @@ private:
     // Path-trace accumulation: restart the average on ANY visible change.
     uint32_t accum_count_ = 0;
     uint64_t geometry_rev_ = 0;
+    uint64_t rt_geometry_rev_ = ~0ull;
     uint64_t prev_geom_rev_ = ~0ull;
     glm::mat4 prev_pt_vp_{0.0f};
     int prev_env_ = -1;
     float prev_env_gain_ = -1.0f, prev_env_rot_ = -1.0f;
     float prev_env_sat_ = -1.0f, prev_env_amb_ = -1.0f;
+    float prev_env_backdrop_ = -1.0f, prev_env_gscale_ = -1.0f;
     bool prev_env_ground_ = false;
     float prev_env_ground_z_scale_ = -1.0f;
     float prev_env_ground_z_offset_ = 2.0f;
@@ -252,6 +467,8 @@ private:
     float env_ground_z_offset_ = 0.0f; // floor shift from model min, in scene radii
     float env_sat_ = 1.0f;     // HDRI saturation grade (1 = as shot)
     float env_ambient_ = 0.05f; // white dome fill; lifts shadows (env-scaled)
+    float env_backdrop_ = 1.0f;     // primary-ray sky brightness (0 hides it)
+    float env_ground_scale_ = 1.0f; // ground-projection dome footprint
 
     std::string current_path_; // full path of the open file
     bool dirty_ = false;           // edits since load/export (gates autosave + exit prompt)

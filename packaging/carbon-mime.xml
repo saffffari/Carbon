@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- MIME globs for formats Carbon opens that the stock shared-mime-info on this
+     system either misses (.step .ply .fbx .3dm) or misassigns (.obj -> tgif).
+     Installed to ~/.local/share/mime/packages/ by install.sh. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/step">
+    <comment>STEP CAD model</comment>
+    <glob pattern="*.step" weight="60"/>
+    <glob pattern="*.stp" weight="60"/>
+  </mime-type>
+  <mime-type type="model/obj">
+    <comment>Wavefront OBJ mesh</comment>
+    <!-- weight 80 outranks tgif's *.obj claim (default weight 50) -->
+    <glob pattern="*.obj" weight="80"/>
+  </mime-type>
+  <mime-type type="model/x-ply">
+    <comment>PLY 3D mesh</comment>
+    <glob pattern="*.ply" weight="60"/>
+  </mime-type>
+  <mime-type type="model/x-fbx">
+    <comment>Autodesk FBX scene</comment>
+    <glob pattern="*.fbx" weight="60"/>
+  </mime-type>
+  <mime-type type="model/x-3dm">
+    <comment>Rhino openNURBS model</comment>
+    <glob pattern="*.3dm" weight="60"/>
+  </mime-type>
+  <mime-type type="application/x-aluframe">
+    <comment>Carbon aluminum-profile frame</comment>
+    <glob pattern="*.aluframe" weight="60"/>
+  </mime-type>
+</mime-info>

@@ -13,7 +13,7 @@ namespace photon {
 // strongest nearby snap always wins without any setup:
 //   END > MID > CEN > ON-EDGE > ON-FACE > construction plane (z = 0).
 // The last two tiers guarantee a drag always lands SOMEWHERE sensible.
-enum class SnapType { None, End, Mid, Cen, OnEdge, OnFace, Plane };
+enum class SnapType { None, End, Mid, Cen, OnEdge, OnFace, Plane, Intersection };
 
 inline const char* snap_name(SnapType t) {
     switch (t) {
@@ -23,6 +23,7 @@ inline const char* snap_name(SnapType t) {
         case SnapType::OnEdge: return "EDGE";
         case SnapType::OnFace: return "FACE";
         case SnapType::Plane: return "PLANE";
+        case SnapType::Intersection: return "INT";
         default: return "";
     }
 }
@@ -31,6 +32,7 @@ struct SnapHit {
     SnapType type = SnapType::None;
     glm::vec3 point{0.0f}; // world
     glm::vec2 px{0.0f};    // projected screen position (glyph anchor)
+    uint32_t solid = EditMesh::kNone; // source body for ownership-aware tools
     bool valid() const { return type != SnapType::None; }
 };
 
@@ -56,9 +58,11 @@ private:
         glm::vec3 p;
         SnapType t;
         uint32_t v0 = EditMesh::kNone, v1 = EditMesh::kNone; // source verts (skip-if-moving)
+        uint32_t solid = EditMesh::kNone;
     };
     std::vector<Cand> cands_;
-    std::vector<std::pair<uint32_t, uint32_t>> feat_edges_; // vert pairs, for ON-EDGE
+    struct EdgeCand { uint32_t v0, v1, solid; };
+    std::vector<EdgeCand> feat_edges_; // source edge and body, for ON-EDGE
 };
 
 } // namespace photon

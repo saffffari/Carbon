@@ -34,6 +34,7 @@ public:
                 VkImageView imp_view, VkSampler imp_sampler); // trace one sample into HDR
     void shutdown(VkContext& ctx);
     bool ready() const { return pipeline_ != VK_NULL_HANDLE && tlas_ != VK_NULL_HANDLE; }
+    VkImageView guide_view(uint32_t frame_index) const { return guide_views_[frame_index]; }
 
 private:
     struct Buffer {
@@ -50,6 +51,8 @@ private:
     void create_pipeline();   // dsl + layout + RT pipeline + descriptor pool/sets
     void build_sbt();         // shader binding table from the pipeline's group handles
     void destroy_geometry();  // drop BLAS/TLAS + their buffers (on re-upload / shutdown)
+    void ensure_guides(VkExtent2D extent);
+    void destroy_guides();
 
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = VK_NULL_HANDLE;
@@ -61,6 +64,11 @@ private:
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     VkDescriptorPool pool_ = VK_NULL_HANDLE;
     VkDescriptorSet sets_[VkContext::FRAMES_IN_FLIGHT]{};
+    // Geometry guides are per frame so filtering cannot race the next trace.
+    VkImage guide_images_[VkContext::FRAMES_IN_FLIGHT]{};
+    VkImageView guide_views_[VkContext::FRAMES_IN_FLIGHT]{};
+    VmaAllocation guide_allocs_[VkContext::FRAMES_IN_FLIGHT]{};
+    VkExtent2D guide_extent_{};
 
     Buffer sbt_{};
     VkStridedDeviceAddressRegionKHR rgen_region_{}, miss_region_{}, hit_region_{}, call_region_{};

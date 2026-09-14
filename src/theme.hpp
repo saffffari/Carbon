@@ -3,7 +3,7 @@
 
 #include <cmath>
 
-// 6Photon visual language — see DESIGN.md. OP-1 display aesthetic: flat vector
+// Carbon visual language — see DESIGN.md. OP-1 display aesthetic: flat vector
 // on near-black, TE safety orange as THE selection color, four encoder colors
 // mapped to the four edit modes (object=ink, point=blue, edge=green, face=orange).
 // Everything else stays in the OP-XY gray monoramp.
@@ -28,12 +28,17 @@ inline constexpr float BG_VIEWPORT_LINEAR = 0.012f; // deep grey, ~#141414 after
 inline constexpr C BG_WELL    = rgb(0x12, 0x12, 0x12); // UI wells / panels
 inline constexpr C BG_RAISED  = rgb(0x2c, 0x2c, 0x2c); // grid, hairlines, inactive strokes
 inline constexpr C BG_HOVER   = rgb(0x3f, 0x3f, 0x3f); // raised / hover
+// Material surfaces sit over Carbon's app-internal blurred canvas. Their
+// neutral wash preserves text contrast without making the window transparent.
+inline constexpr C GLASS_WASH = rgb(0x14, 0x1c, 0x27, 0.64f);
+inline constexpr C GLASS_EDGE = rgb(0x9c, 0xb2, 0xc8, 0.30f);
 inline constexpr C MUTE       = rgb(0x7a, 0x7a, 0x7a); // secondary text
 inline constexpr C INK        = rgb(0xf2, 0xf2, 0xf2); // lines, text, object mode
 inline constexpr C ORANGE     = rgb(0xff, 0x66, 0x00); // selection + face mode (TE orange)
 inline constexpr C BLUE       = rgb(0x2f, 0x8f, 0xdd); // snap glyphs, point mode
 inline constexpr C GREEN      = rgb(0x24, 0xbd, 0x7e); // edge mode, positive status
 inline constexpr C RED        = rgb(0xe2, 0x4b, 0x4a); // X axis / destructive
+inline constexpr C VIOLET     = rgb(0xb4, 0x9b, 0xee); // patterns and assembly
 
 // The swapchain is sRGB: raw values written by ImGui get gamma-encoded on
 // write, so feed it LINEAR values or the grays come out washed out.

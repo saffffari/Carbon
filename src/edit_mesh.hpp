@@ -63,7 +63,9 @@ struct EditMesh {
     // degenerates, then rebuild topology. weld_eps is RELATIVE to the bbox
     // diagonal (1e-6 is a good default). tri_face_seeds (optional, one id per
     // INPUT triangle — the STEP tessellator's exact B-rep face ids) replaces
-    // crease-angle region growing.
+    // crease-angle region growing. When solid seeds are present, weld_eps is
+    // relative to each solid's own bbox so small parts in a large assembly do
+    // not collapse; ordinary unseeded imports retain the complete-mesh bbox.
     // Merge another welded mesh in as NEW objects: fresh stable solid ids
     // starting at this mesh's solid_count. Rebuilds topology.
     void append(const EditMesh& other);

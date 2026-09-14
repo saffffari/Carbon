@@ -13,12 +13,17 @@ namespace {
 // Quantized-position key for welding. Collisions across cells are resolved by
 // the exact-match check in the bucket walk, so the hash only needs to be fast.
 struct CellKey {
+    uint32_t owner;
     int64_t x, y, z;
-    bool operator==(const CellKey& o) const { return x == o.x && y == o.y && z == o.z; }
+    bool operator==(const CellKey& o) const {
+        return owner == o.owner && x == o.x && y == o.y && z == o.z;
+    }
 };
 struct CellHash {
     size_t operator()(const CellKey& k) const {
-        return (size_t)(k.x * 73856093ll ^ k.y * 19349663ll ^ k.z * 83492791ll);
+        return (size_t)((uint64_t)k.x * 73856093ull ^ (uint64_t)k.y * 19349663ull ^
+                        (uint64_t)k.z * 83492791ull ^
+                        (uint64_t)k.owner * 2654435761ull);
     }
 };
 
@@ -92,9 +97,55 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
     const bool seeded = tri_face_seeds && tri_face_seeds->size() == input_tri_count;
     const bool sseeded = tri_solid_seeds && tri_solid_seeds->size() == input_tri_count;
 
+    struct WeldSpace {
+        glm::vec3 origin{0.0f};
+        float eps = 0.0f;
+        float inv_cell = 0.0f;
+    };
     const float diag = glm::length(soup.bmax - soup.bmin);
-    const float eps = std::max(diag, 1e-6f) * rel_weld_eps;
-    const float inv_cell = 1.0f / std::max(eps, 1e-30f);
+    const float global_eps = std::max(diag, 1e-6f) * rel_weld_eps;
+    const WeldSpace global_space{
+        glm::vec3(0.0f), global_eps, 1.0f / std::max(global_eps, 1e-30f)};
+
+    // A STEP assembly may place sub-millimetre hardware beside metre-scale
+    // structure. Scaling every object's tolerance from the complete assembly
+    // silently collapses narrow features on the small parts. Seeded imports
+    // therefore derive one weld space per persistent solid. Ordinary
+    // unseeded mesh imports deliberately retain their historical global-bbox
+    // tolerance and encounter order.
+    struct SolidWeldBounds {
+        glm::vec3 bmin{std::numeric_limits<float>::max()};
+        glm::vec3 bmax{std::numeric_limits<float>::lowest()};
+        WeldSpace space;
+    };
+    std::unordered_map<uint32_t, SolidWeldBounds> solid_spaces;
+    if (sseeded) {
+        solid_spaces.reserve(std::min(input_tri_count, (size_t)4096));
+        uint32_t active_owner = kNone;
+        SolidWeldBounds* active_bounds = nullptr;
+        for (size_t t = 0; t < input_tri_count; ++t) {
+            const uint32_t owner = (*tri_solid_seeds)[t];
+            // Importers emit at least one complete face at a time, so most
+            // adjacent triangles share an owner. Avoid hashing that owner for
+            // every triangle while retaining arbitrary seed ordering.
+            if (active_bounds == nullptr || owner != active_owner) {
+                active_owner = owner;
+                active_bounds = &solid_spaces[owner];
+            }
+            for (size_t corner = 0; corner < 3; ++corner) {
+                const glm::vec3& p = soup.verts[soup.indices[t * 3 + corner]].pos;
+                active_bounds->bmin = glm::min(active_bounds->bmin, p);
+                active_bounds->bmax = glm::max(active_bounds->bmax, p);
+            }
+        }
+        for (auto& [owner, bounds] : solid_spaces) {
+            (void)owner;
+            const float solid_diag = glm::length(bounds.bmax - bounds.bmin);
+            const float solid_eps = std::max(solid_diag, 1e-6f) * rel_weld_eps;
+            bounds.space = {bounds.bmin, solid_eps,
+                            1.0f / std::max(solid_eps, 1e-30f)};
+        }
+    }
 
     std::unordered_map<CellKey, std::vector<uint32_t>, CellHash> grid;
     grid.reserve(soup.verts.size());
@@ -105,23 +156,26 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
     // spatial grid fast while making candidate acceptance object-local.
     std::vector<uint32_t> pos_owner;
     pos_owner.reserve(soup.verts.size());
-    auto weld = [&](const glm::vec3& p, uint32_t owner) {
-        // Probe every cell the epsilon-ball around p can touch (<= 2 per axis).
-        const int64_t lo[3] = {(int64_t)std::floor((p.x - eps) * inv_cell),
-                               (int64_t)std::floor((p.y - eps) * inv_cell),
-                               (int64_t)std::floor((p.z - eps) * inv_cell)};
-        const int64_t hi[3] = {(int64_t)std::floor((p.x + eps) * inv_cell),
-                               (int64_t)std::floor((p.y + eps) * inv_cell),
-                               (int64_t)std::floor((p.z + eps) * inv_cell)};
+    auto weld = [&](const glm::vec3& p, uint32_t owner, const WeldSpace& space) {
+        const glm::vec3 q = p - space.origin;
+        // Probe every cell the epsilon-ball around p can touch (<= 3 per axis).
+        const int64_t lo[3] = {
+            (int64_t)std::floor((q.x - space.eps) * space.inv_cell),
+            (int64_t)std::floor((q.y - space.eps) * space.inv_cell),
+            (int64_t)std::floor((q.z - space.eps) * space.inv_cell)};
+        const int64_t hi[3] = {
+            (int64_t)std::floor((q.x + space.eps) * space.inv_cell),
+            (int64_t)std::floor((q.y + space.eps) * space.inv_cell),
+            (int64_t)std::floor((q.z + space.eps) * space.inv_cell)};
         uint32_t found = kNone;
         for (int64_t cx = lo[0]; cx <= hi[0] && found == kNone; ++cx)
             for (int64_t cy = lo[1]; cy <= hi[1] && found == kNone; ++cy)
                 for (int64_t cz = lo[2]; cz <= hi[2] && found == kNone; ++cz) {
-                    auto it = grid.find({cx, cy, cz});
+                    auto it = grid.find({owner, cx, cy, cz});
                     if (it == grid.end()) continue;
                     for (uint32_t cand : it->second)
                         if (pos_owner[cand] == owner &&
-                            glm::length(em.pos[cand] - p) <= eps) {
+                            glm::length(em.pos[cand] - p) <= space.eps) {
                             found = cand;
                             break;
                         }
@@ -130,8 +184,9 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
             found = (uint32_t)em.pos.size();
             em.pos.push_back(p);
             pos_owner.push_back(owner);
-            grid[{(int64_t)std::floor(p.x * inv_cell), (int64_t)std::floor(p.y * inv_cell),
-                  (int64_t)std::floor(p.z * inv_cell)}]
+            grid[{owner, (int64_t)std::floor(q.x * space.inv_cell),
+                  (int64_t)std::floor(q.y * space.inv_cell),
+                  (int64_t)std::floor(q.z * space.inv_cell)}]
                 .push_back(found);
         }
         return found;
@@ -146,19 +201,54 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
     if (!sseeded) {
         remap.resize(soup.verts.size());
         for (size_t i = 0; i < soup.verts.size(); ++i)
-            remap[i] = weld(soup.verts[i].pos, 0);
+            remap[i] = weld(soup.verts[i].pos, 0, global_space);
     }
+
+    // STEP triangulations are indexed, so the same source node commonly
+    // appears in many triangle corners. Cache the welded result per
+    // (source-index, solid) pair instead of repeating the 27-cell spatial
+    // lookup for every corner. A source index may still be referenced by more
+    // than one solid in arbitrary caller data; the solid stays part of the key
+    // so touching objects never share an editable vertex.
+    std::vector<uint32_t> seeded_owner;
+    std::vector<uint32_t> seeded_remap;
+    std::unordered_map<uint64_t, uint32_t> alternate_seeded_remap;
+    if (sseeded) {
+        seeded_owner.assign(soup.verts.size(), kNone);
+        seeded_remap.assign(soup.verts.size(), kNone);
+    }
+    auto seeded_weld = [&](uint32_t source, uint32_t owner, const WeldSpace& space) {
+        if (seeded_remap[source] == kNone) {
+            seeded_owner[source] = owner;
+            seeded_remap[source] = weld(soup.verts[source].pos, owner, space);
+            return seeded_remap[source];
+        }
+        if (seeded_owner[source] == owner) return seeded_remap[source];
+        const uint64_t key = ((uint64_t)source << 32) | owner;
+        auto it = alternate_seeded_remap.find(key);
+        if (it != alternate_seeded_remap.end()) return it->second;
+        const uint32_t mapped = weld(soup.verts[source].pos, owner, space);
+        alternate_seeded_remap.emplace(key, mapped);
+        return mapped;
+    };
 
     em.tris.reserve(soup.indices.size() / 3);
     std::vector<uint32_t> seeds; // filtered in sync with degenerate-tri drops
     std::vector<uint32_t> sseeds;
+    uint32_t active_owner = kNone;
+    const WeldSpace* active_space = nullptr;
     for (size_t i = 0; i + 2 < soup.indices.size(); i += 3) {
         const uint32_t owner = sseeded ? (*tri_solid_seeds)[i / 3] : 0;
-        const uint32_t a = sseeded ? weld(soup.verts[soup.indices[i]].pos, owner)
+        if (sseeded && (active_space == nullptr || owner != active_owner)) {
+            active_owner = owner;
+            active_space = &solid_spaces.at(owner).space;
+        }
+        const WeldSpace& space = sseeded ? *active_space : global_space;
+        const uint32_t a = sseeded ? seeded_weld(soup.indices[i], owner, space)
                                    : remap[soup.indices[i]];
-        const uint32_t b = sseeded ? weld(soup.verts[soup.indices[i + 1]].pos, owner)
+        const uint32_t b = sseeded ? seeded_weld(soup.indices[i + 1], owner, space)
                                    : remap[soup.indices[i + 1]];
-        const uint32_t c = sseeded ? weld(soup.verts[soup.indices[i + 2]].pos, owner)
+        const uint32_t c = sseeded ? seeded_weld(soup.indices[i + 2], owner, space)
                                    : remap[soup.indices[i + 2]];
         if (a == b || b == c || a == c) continue; // collapsed by welding
         em.tris.push_back({a, b, c});

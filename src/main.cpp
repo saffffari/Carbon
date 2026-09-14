@@ -4,8 +4,8 @@
 #include <cstring>
 #include <string>
 
-// 6Photon — a fast, GPU-accelerated CAD viewer / light editor.
-//   6photon [model.step|.stl|.obj|.ply] [--shot]
+// Carbon — a fast, GPU-accelerated CAD viewer / light editor.
+//   carbon [model.step|.stl|.obj|.ply] [--shot]
 // --shot renders a few frames, saves one PNG to progress/, and exits (headless
 //        smoke test). You can also drag-and-drop a model onto the window.
 // --mat N assigns material preset N (materials.hpp) to everything on load

@@ -1,0 +1,3 @@
+#include "rechner/instructions.hpp"
+#include <cstdio>
+using namespace photon::rechner;int main(){int f=0;auto m=make_volumetric_display_teensy_manual(10,20);if(m.steps.size()!=9)f++;if(set_step_state(m,"place",StepState::Complete).success)f++;if(!set_step_state(m,"inspect",StepState::Complete).success)f++;if(!set_step_state(m,"vusb-cut",StepState::Complete).success)f++;if(!set_step_state(m,"place",StepState::Complete).success)f++;auto h=highlighted_ports(m,"hub75");if(h.size()!=9||h[0].instance!=10)f++;auto text=render_manual_markdown(m);if(text.find("[x] **Seat Teensy") == std::string::npos||text.find("VUSB") == std::string::npos)f++;std::printf("rechner instructions: 6 checks, %d failures\n",f);return f?1:0;}

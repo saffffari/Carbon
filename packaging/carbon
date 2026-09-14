@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# carbon <file> — open a model in Carbon from the terminal, detached so the
+# shell comes right back. Extra flags pass straight through (--shot, --mode).
+exec setsid /home/alex/elements/carbon/packaging/carbon-launch.sh "$@" > /dev/null 2>&1 < /dev/null &

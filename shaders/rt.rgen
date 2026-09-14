@@ -9,6 +9,7 @@
 layout(binding = 0) uniform accelerationStructureEXT topLevelAS;
 layout(binding = 1, rgba16f) uniform image2D outImage;
 layout(binding = 4) uniform sampler2D envMap; // equirect radiance
+layout(binding = 6, rgba16f) uniform image2D guideImage; // normal + scene-normalized distance
 
 layout(push_constant) uniform PC {
     mat4 inv_viewproj; // clip -> world
@@ -19,6 +20,7 @@ layout(push_constant) uniform PC {
 } pc;                  // cam_pos.w = samples per frame
 
 struct Payload {
+    vec3 emission;
     vec3 albedo;
     vec3 nrm;   // shading normal, faced toward the ray origin
     vec3 gnrm;  // geometric facet normal (terminator-safe ray offsets)
@@ -27,6 +29,7 @@ struct Payload {
     float roughness; // imperfection layer at the hit point)
 };
 layout(location = 0) rayPayloadEXT Payload pay;
+layout(location = 1) rayPayloadEXT float shadowVisible;
 
 uint pcg(inout uint state) {
     state = state * 747796405u + 2891336453u;
@@ -68,6 +71,7 @@ void main() {
     int spp = clamp(int(pc.cam_pos.w), 1, 16);
 
     vec3 total = vec3(0.0);
+    vec4 guide = vec4(0.0); // zero = sky; negative distance = projected floor
     for (int s = 0; s < spp; ++s) {
         // Jittered primary ray (antialiasing across the accumulation).
         vec2 pixel = vec2(gl_LaunchIDEXT.xy) + vec2(rnd(rng), rnd(rng));
@@ -96,24 +100,47 @@ void main() {
                 floor_t = (pc.ground.z - origin.z) / dir.z;
             if (floor_t > 0.0 && (pay.t < 0.0 || floor_t < pay.t)) {
                 vec3 p = origin + dir * floor_t;
+                if (s == 0 && bounce == 0)
+                    guide = vec4(0.0, 0.0, 1.0, -floor_t / max(pc.params.w, 1e-3));
                 float H = pc.params.w * 1.8 * pc.ground.w; // virtual capture height
-                vec3 pd = normalize(p - vec3(pc.ground.xy, pc.ground.z + H));
+                // SCALE knob: dome footprint — dividing the XY reach makes the
+                // projected floor features read larger (bigger virtual dome).
+                float gs = pc.light_dir.w > 1e-3 ? pc.light_dir.w : 1.0;
+                vec3 pd = normalize(vec3((p.xy - pc.ground.xy) / gs,
+                                         p.z - (pc.ground.z + H)));
                 vec3 base = env_radiance(pd);
                 vec3 sdir = cosine_sample(vec3(0.0, 0.0, 1.0), rng);
-                pay.t = -1.0;
-                traceRayEXT(topLevelAS, gl_RayFlagsOpaqueEXT, 0xFFu, 0u, 0u, 0u,
-                            p + vec3(0.0, 0.0, eps), eps, sdir, tmax, 0);
-                float vis = (pay.t < 0.0) ? 1.0 : 0.22; // caught shadow
-                if (bounce > 0 || pc.params.z > 0.5)
+                // Visibility only: skip material evaluation and terminate at
+                // the first occluder rather than shading its closest triangle.
+                shadowVisible = 0.0;
+                traceRayEXT(topLevelAS, gl_RayFlagsOpaqueEXT |
+                            gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
+                            0xFFu, 0u, 0u, 1u,
+                            p + vec3(0.0, 0.0, eps), eps, sdir, tmax, 1);
+                float vis = mix(0.22, 1.0, shadowVisible); // caught shadow
+                // params.z is the BACKDROP gain: primary rays scale by it
+                // (0 hides the floor/sky); bounces keep full energy so the
+                // model's lighting never changes.
+                if (bounce > 0)
                     radiance += throughput * base * vis;
+                else if (pc.params.z > 1e-3)
+                    radiance += throughput * base * vis * pc.params.z;
                 break;
             }
             if (pay.t < 0.0) {
                 // Primary rays show the sky only when the env-background flag
                 // is on (else the OP-1 void stays dark; the model still gets
                 // full HDRI light from bounce 1+).
-                if (bounce > 0 || pc.params.z > 0.5)
+                if (bounce > 0)
                     radiance += throughput * env_radiance(dir);
+                else if (pc.params.z > 1e-3)
+                    radiance += throughput * env_radiance(dir) * pc.params.z;
+                break;
+            }
+            if (s == 0 && bounce == 0)
+                guide = vec4(pay.nrm, pay.t / max(pc.params.w, 1e-3));
+            if (any(greaterThan(pay.emission, vec3(0.0)))) {
+                radiance += throughput * pay.emission;
                 break;
             }
             // Terminator guard: offset along the GEOMETRIC normal (a shading-
@@ -146,4 +173,5 @@ void main() {
     }
 
     imageStore(outImage, ivec2(gl_LaunchIDEXT.xy), vec4(total / float(spp), 1.0));
+    imageStore(guideImage, ivec2(gl_LaunchIDEXT.xy), guide);
 }

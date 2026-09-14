@@ -5,6 +5,7 @@
 #include <imgui_impl_vulkan.h>
 #include <stb_image.h>
 #include <tinyexr.h>
+#include <glm/gtc/packing.hpp>
 
 #include <chrono>
 #include <fstream>
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 
 namespace photon {
 
@@ -89,6 +91,32 @@ uint16_t f32_to_f16(float f) {
     return (uint16_t)(sign | ((uint32_t)exp << 10) | mant);
 }
 
+template <typename Sample>
+void upgrade_thumbnail(VkContext& ctx, VmaAllocator allocator, VkSampler sampler,
+                       HdriEntry& entry, const Sample& sample) {
+    if (entry.own_thumb) return;
+    constexpr uint32_t tw = 128, th = 64;
+    std::vector<uint8_t> pixels(tw * th * 4);
+    for (uint32_t y = 0; y < th; ++y)
+        for (uint32_t x = 0; x < tw; ++x) {
+            for (uint32_t channel = 0; channel < 3; ++channel) {
+                float value = sample(x * entry.width / tw, y * entry.height / th, channel);
+                value = std::isfinite(value) ? std::max(value, 0.0f) : 0.0f;
+                value = std::pow(value / (1.0f + value), 1.0f / 2.2f);
+                pixels[4 * (y * tw + x) + channel] =
+                    static_cast<uint8_t>(std::clamp(value * 255.0f, 0.0f, 255.0f));
+            }
+            pixels[4 * (y * tw + x) + 3] = 255;
+        }
+    make_texture(ctx, allocator, pixels.data(), tw, th, VK_FORMAT_R8G8B8A8_UNORM, 4,
+                 &entry.thumb, &entry.thumb_alloc, &entry.thumb_view);
+    // The old descriptor belongs to the shared placeholder. Do not release it
+    // while other inactive environments still use it.
+    entry.thumb_id = ImGui_ImplVulkan_AddTexture(sampler, entry.thumb_view,
+                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    entry.own_thumb = true;
+}
+
 } // namespace
 
 void HdriLibrary::init(VkContext& ctx) {
@@ -116,7 +144,7 @@ bool decode_radiance(const std::string& path, std::vector<float>* rgb, int* w, i
         float* rgba = nullptr;
         const char* err = nullptr;
         if (LoadEXR(&rgba, w, h, path.c_str(), &err) != TINYEXR_SUCCESS || !rgba) {
-            std::fprintf(stderr, "[6photon] EXR load failed: %s (%s)\n", path.c_str(),
+            std::fprintf(stderr, "[carbon] EXR load failed: %s (%s)\n", path.c_str(),
                          err ? err : "?");
             if (err) FreeEXRErrorMessage(err);
             return false;
@@ -133,7 +161,7 @@ bool decode_radiance(const std::string& path, std::vector<float>* rgb, int* w, i
     int comp = 0;
     float* data = stbi_loadf(path.c_str(), w, h, &comp, 3);
     if (!data) {
-        std::fprintf(stderr, "[6photon] HDR load failed: %s\n", path.c_str());
+        std::fprintf(stderr, "[carbon] HDR load failed: %s\n", path.c_str());
         return false;
     }
     rgb->assign(data, data + (size_t)*w * *h * 3);
@@ -194,38 +222,9 @@ void HdriLibrary::add_entry(VkContext& ctx, const std::string& path) {
         }
         if (img) stbi_image_free(img);
     }
-    // No sidecar: small radiance files (the bundled 1k .hdr set) are cheap
-    // enough to decode for a real thumbnail right now; big ones wait.
-    if (e.thumb_id == VK_NULL_HANDLE) {
-        std::error_code ec;
-        auto fsize = std::filesystem::file_size(path, ec);
-        if (!ec && fsize < 20u * 1024 * 1024) {
-            std::vector<float> rgb;
-            int w = 0, h = 0;
-            if (decode_radiance(path, &rgb, &w, &h)) {
-                const int tw = 128, th = 64;
-                std::vector<uint8_t> px((size_t)tw * th * 4);
-                for (int y = 0; y < th; ++y)
-                    for (int x = 0; x < tw; ++x) {
-                        int sx = x * w / tw, sy = y * h / th;
-                        const float* s = rgb.data() + 3 * ((size_t)sy * w + sx);
-                        for (int cch = 0; cch < 3; ++cch) {
-                            float v = s[cch];
-                            v = v / (1.0f + v);
-                            v = std::pow(v, 1.0f / 2.2f);
-                            px[4 * ((size_t)y * tw + x) + cch] =
-                                (uint8_t)std::clamp(v * 255.0f, 0.0f, 255.0f);
-                        }
-                        px[4 * ((size_t)y * tw + x) + 3] = 255;
-                    }
-                make_texture(ctx, allocator_, px.data(), tw, th, VK_FORMAT_R8G8B8A8_UNORM, 4,
-                             &e.thumb, &e.thumb_alloc, &e.thumb_view);
-                e.thumb_id = ImGui_ImplVulkan_AddTexture(
-                    sampler_, e.thumb_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-                e.own_thumb = true;
-            }
-        }
-    }
+    // Never decode radiance merely to decorate the startup picker. Entries
+    // without a sidecar use one shared placeholder until activation upgrades
+    // that entry's thumbnail from the already-needed full decode.
     if (e.thumb_id == VK_NULL_HANDLE) {
         if (placeholder_id_ == VK_NULL_HANDLE) {
             const uint8_t dark[4 * 4] = {24, 24, 24, 255, 32, 32, 32, 255,
@@ -253,7 +252,7 @@ struct CacheHeader {
 std::string cache_path_for(const std::string& src) {
     const char* home = std::getenv("HOME");
     std::filesystem::path dir =
-        std::filesystem::path(home ? home : ".") / ".cache" / "6photon" / "hdri";
+        std::filesystem::path(home ? home : ".") / ".cache" / "carbon" / "hdri";
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     return (dir / (std::filesystem::path(src).stem().string() + ".6ph")).string();
@@ -284,10 +283,15 @@ bool HdriLibrary::ensure_loaded(HdriEntry& e) {
     // --- fast path: decoded-cache hit -----------------------------------------
     {
         std::ifstream cf(cpath, std::ios::binary);
+        std::error_code cache_error;
+        const uint64_t cache_bytes = std::filesystem::file_size(cpath, cache_error);
         CacheHeader hd{};
         if (cf && cf.read(reinterpret_cast<char*>(&hd), sizeof(hd)) &&
             std::memcmp(hd.magic, "6PHDRI1", 7) == 0 && hd.src_size == ssize &&
-            hd.src_mtime == smtime && hd.w > 0 && hd.h > 0) {
+            hd.src_mtime == smtime && hd.w > 0 && hd.h > 0 &&
+            hd.w <= 16384 && hd.h <= 16384 && uint64_t(hd.w) * hd.h <= 134217728 &&
+            !cache_error && cache_bytes == sizeof(hd) + uint64_t(hd.w) * hd.h * 8 &&
+            std::all_of(std::begin(hd.sh), std::end(hd.sh), [](float v) { return std::isfinite(v); })) {
             std::vector<uint16_t> half((size_t)hd.w * hd.h * 4);
             if (cf.read(reinterpret_cast<char*>(half.data()),
                         (std::streamsize)(half.size() * 2))) {
@@ -296,10 +300,14 @@ bool HdriLibrary::ensure_loaded(HdriEntry& e) {
                 std::memcpy(e.sh, hd.sh, sizeof(hd.sh));
                 make_texture(*ctx_, allocator_, half.data(), e.width, e.height,
                              VK_FORMAT_R16G16B16A16_SFLOAT, 8, &e.image, &e.alloc, &e.view);
+                upgrade_thumbnail(*ctx_, allocator_, sampler_, e,
+                    [&](uint32_t x, uint32_t y, uint32_t channel) {
+                        return glm::unpackHalf1x16(half[4 * (size_t(y) * e.width + x) + channel]);
+                    });
                 e.loaded = true;
                 double ms = std::chrono::duration<double, std::milli>(
                                 std::chrono::steady_clock::now() - t0).count();
-                std::printf("[6photon] HDRI cached-load: %s (%ux%u, %.0f ms)\n",
+                std::printf("[carbon] HDRI cached-load: %s (%ux%u, %.0f ms)\n",
                             e.name.c_str(), e.width, e.height, ms);
                 return true;
             }
@@ -371,36 +379,40 @@ bool HdriLibrary::ensure_loaded(HdriEntry& e) {
     }
 
     // --- thumbnail upgrade (only if we only had the placeholder) -----------------
-    if (!e.own_thumb) {
-        const int tw = 128, th = 64;
-        std::vector<uint8_t> px((size_t)tw * th * 4);
-        for (int y = 0; y < th; ++y)
-            for (int x = 0; x < tw; ++x) {
-                int sx = x * w / tw, sy = y * h / th;
-                const float* s = data + 3 * ((size_t)sy * w + sx);
-                for (int cch = 0; cch < 3; ++cch) {
-                    float v = s[cch];
-                    v = v / (1.0f + v);
-                    v = std::pow(v, 1.0f / 2.2f);
-                    px[4 * ((size_t)y * tw + x) + cch] =
-                        (uint8_t)std::clamp(v * 255.0f, 0.0f, 255.0f);
-                }
-                px[4 * ((size_t)y * tw + x) + 3] = 255;
-            }
-        make_texture(*ctx_, allocator_, px.data(), tw, th, VK_FORMAT_R8G8B8A8_UNORM, 4,
-                     &e.thumb, &e.thumb_alloc, &e.thumb_view);
-        e.thumb_id = ImGui_ImplVulkan_AddTexture(sampler_, e.thumb_view,
-                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        e.own_thumb = true;
-    }
+    upgrade_thumbnail(*ctx_, allocator_, sampler_, e,
+        [&](uint32_t x, uint32_t y, uint32_t channel) {
+            return data[3 * (size_t(y) * e.width + x) + channel];
+        });
 
     e.loaded = true;
     double ms = std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - t0).count();
-    std::printf("[6photon] HDRI loaded: %s (%dx%d, %.0f ms, %.0f MB VRAM)\n",
+    std::printf("[carbon] HDRI loaded: %s (%dx%d, %.0f ms, %.0f MB VRAM)\n",
                 e.name.c_str(), w, h, ms, (double)w * h * 8 / 1e6);
     return true;
 }
+
+namespace {
+
+int smallest_environment(const std::vector<HdriEntry>& entries, bool studio_only) {
+    int best_index = -1;
+    std::uintmax_t best_bytes = std::numeric_limits<std::uintmax_t>::max();
+    for (int i = 0; i < (int)entries.size(); ++i) {
+        if (studio_only && entries[i].name.find("STUDIO") == std::string::npos)
+            continue;
+        std::error_code ec;
+        const std::uintmax_t bytes = std::filesystem::file_size(entries[i].path, ec);
+        if (ec) continue;
+        if (best_index < 0 || bytes < best_bytes ||
+            (bytes == best_bytes && entries[i].path < entries[best_index].path)) {
+            best_index = i;
+            best_bytes = bytes;
+        }
+    }
+    return best_index;
+}
+
+} // namespace
 
 void HdriLibrary::scan(VkContext& ctx, const std::vector<std::string>& dirs) {
     namespace fs = std::filesystem;
@@ -428,20 +440,14 @@ void HdriLibrary::scan(VkContext& ctx, const std::vector<std::string>& dirs) {
         }
     }
     if (active_ < 0 && !entries_.empty()) {
-        int pick = 0;
-        // Default: STUDIO_SMALL_03 (the house light), else any studio.
-        for (const char* want : {"STUDIO_SMALL_03", "STUDIO_SMALL"}) {
-            bool found = false;
-            for (int i = 0; i < (int)entries_.size() && !found; ++i)
-                if (entries_[i].name.find(want) != std::string::npos) {
-                    pick = i;
-                    found = true;
-                }
-            if (found) break;
-        }
+        // Automatic startup gets the lightest studio asset, not an arbitrary
+        // 8K/20K match. Explicit --env selection still activates by name.
+        int pick = smallest_environment(entries_, true);
+        if (pick < 0) pick = smallest_environment(entries_, false);
+        if (pick < 0) pick = 0;
         set_active(pick); // decodes just this one; the rest stay cold
     }
-    std::printf("[6photon] HDRI library: %zu environments\n", entries_.size());
+    std::printf("[carbon] HDRI library: %zu environments\n", entries_.size());
 }
 
 void HdriLibrary::set_active_by_name(const std::string& needle) {
@@ -452,7 +458,7 @@ void HdriLibrary::set_active_by_name(const std::string& needle) {
             set_active(i);
             return;
         }
-    std::fprintf(stderr, "[6photon] no HDRI matching '%s'\n", needle.c_str());
+    std::fprintf(stderr, "[carbon] no HDRI matching '%s'\n", needle.c_str());
 }
 
 void HdriLibrary::set_active(int i) {

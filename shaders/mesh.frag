@@ -10,8 +10,8 @@ layout(set = 0, binding = 0) uniform Env {
     vec4 sh[9];         // irradiance SH of the active HDRI (cosine-convolved)
     vec4 params;        // x = IBL on, y = intensity, z = rotation about +Z (rad), w = scene radius
     vec4 knobs;         // x = HDRI saturation, y = ambient white fill
-    vec4 mat_albedo[8]; // preset albedo, LINEAR rgb (materials.hpp)
-    vec4 mat_mr[8];     // x = metallic, y = roughness, z = imperfection strength
+    vec4 mat_albedo[19]; // preset albedo, LINEAR rgb (materials.hpp)
+    vec4 mat_mr[19];     // x = metallic, y = roughness, z = imperfection, w = emission
 } env;
 
 // Packed imperfection maps: R = smudges, G = scratches, B = metal grain.
@@ -76,8 +76,14 @@ void main() {
     if (dot(N, V) < 0.0) N = -N;
 
     // --- material preset (id rides v_color.r; table mirrors materials.hpp) --
-    int mid = clamp(int(round(v_color.r * 255.0)), 0, 7);
+    int mid = clamp(int(round(v_color.r * 255.0)), 0, 18);
     vec3 albedo = env.mat_albedo[mid].rgb;
+    if (env.mat_mr[mid].w > 0.0) {
+        // The powered-source preview is independent of environment brightness.
+        // RENDERED traces actual emissive hits; raster mode displays the source.
+        frag_color = vec4(albedo * env.mat_mr[mid].w, 1.0);
+        return;
+    }
     float metal = env.mat_mr[mid].x;
     float rough = env.mat_mr[mid].y;
 

@@ -110,7 +110,7 @@ void MeshRenderer::init(VkContext& ctx) {
                 rgba[4 * p + 3] = 255;
             }
         } else {
-            std::fprintf(stderr, "[6photon] imperfection maps missing — flat materials\n");
+            std::fprintf(stderr, "[carbon] imperfection maps missing — flat materials\n");
             w = h = 1;
             rgba = {128, 0, 128, 255}; // neutral: zero smudge/scratch/grain shift
         }

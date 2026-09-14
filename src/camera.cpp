@@ -43,7 +43,7 @@ glm::vec3 Camera::back_of(const glm::quat& q)  { return q * glm::vec3(0, 0, 1); 
 // over a pole the camera is legitimately upside-down, and re-leveling must
 // keep it upside-down instead of snapping 180° around the view axis. Returns
 // false (q untouched) when fwd is too close to world ±Z for "level" to mean
-// anything. 6Photon is a CAD app: the world is Z-UP (STEP/STL/Rhino convention).
+// anything. Carbon is a CAD app: the world is Z-UP (STEP/STL/Rhino convention).
 static bool level_orient(const glm::vec3& fwd, const glm::vec3& right_hint, glm::quat& q) {
     const glm::vec3 wup{0, 0, 1};
     glm::vec3 right = glm::cross(fwd, wup);
@@ -85,15 +85,22 @@ glm::mat4 Camera::proj(float aspect) const {
     // The NDC x shift (sidebar framing) is applied POST-projection so both
     // branches — and every consumer of inverse(proj*view) — agree on it.
     glm::mat4 shift = glm::translate(glm::mat4(1.0f), glm::vec3(ndc_shift_x_, 0.0f, 0.0f));
+    // Dolly changes the camera distance without calling fit(). Derive the
+    // depth range from the CURRENT (smoothed) pose every frame so zooming out
+    // can never carry the pivot or the scene through a stale far plane. Keep
+    // the near plane proportional to distance for useful depth precision.
+    const float clip_near = std::max(1e-3f, c_distance_ * 0.001f);
+    const float clip_far = std::max(clip_near + 1.0f,
+                                    c_distance_ + scene_scale_ * 6.0f + 10.0f);
     if (ortho_) {
         // Half-height of the ortho box = the perspective half-height at the pivot
         // distance, so switching projection keeps the framing (and zoom keeps working
         // via c_distance_). Same near/far so the depth range still brackets the scene.
         float h = c_distance_ * std::tan(fov_ * 0.5f);
         float w = h * aspect;
-        return shift * glm::ortho(-w, w, -h, h, near_, far_);
+        return shift * glm::ortho(-w, w, -h, h, clip_near, clip_far);
     }
-    return shift * glm::perspective(fov_, aspect, near_, far_);
+    return shift * glm::perspective(fov_, aspect, clip_near, clip_far);
 }
 
 void Camera::relevel(glm::quat& q) const {

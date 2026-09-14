@@ -1,5 +1,6 @@
 #pragma once
 #include "mesh.hpp"
+#include "materials.hpp"
 #include "vk_context.hpp"
 
 #include <glm/glm.hpp>
@@ -25,9 +26,10 @@ struct EnvUbo {
     glm::vec4 sh[9];
     glm::vec4 params;
     glm::vec4 knobs; // x = HDRI saturation, y = ambient white fill
-    glm::vec4 mat_albedo[8];
-    glm::vec4 mat_mr[8];
+    glm::vec4 mat_albedo[kMaterialCount];
+    glm::vec4 mat_mr[kMaterialCount]; // w = relative emission
 };
+static_assert(kMaterialCount == 19, "Update mesh.frag and rt.rchit material tables together");
 
 // Rasterizes a triangle mesh with simple Lambert/half-Lambert shading into the
 // HDR target. Follows PointRenderer exactly: init builds the pipeline+layout,

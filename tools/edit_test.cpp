@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
+#include <limits>
 #include <vector>
 
 using namespace photon;
@@ -358,6 +359,87 @@ int main() {
               "solid-aware welding preserves each object's authored coordinates");
     }
 
+    // A single indexed source vertex may be referenced by triangles assigned
+    // to different solids. Seeded-weld caching must retain the historical
+    // ownership split instead of leaking one object's editable vertex into
+    // another.
+    {
+        Mesh shared;
+        for (glm::vec3 p : {glm::vec3(0, 0, 0), glm::vec3(1, 0, 0),
+                            glm::vec3(0, 1, 0), glm::vec3(0, 0, 1),
+                            glm::vec3(0, -1, 0)})
+            shared.verts.push_back({p, {0, 0, 1}, {200, 200, 205, 255}});
+        shared.indices = {0, 1, 2, 0, 3, 4};
+        shared.bmin = {0, -1, 0};
+        shared.bmax = {1, 1, 1};
+        const std::vector<uint32_t> solid_seeds = {0, 1};
+        EditMesh split = EditMesh::from_mesh(shared, 1e-6f, 30.0f, nullptr,
+                                             &solid_seeds);
+        CHECK(split.solid_count == 2,
+              "shared source indices retain two seeded object identities");
+        std::vector<uint32_t> overlap;
+        const auto first = split.solid_verts(0);
+        const auto second = split.solid_verts(1);
+        std::set_intersection(first.begin(), first.end(), second.begin(), second.end(),
+                              std::back_inserter(overlap));
+        CHECK(overlap.empty(),
+              "shared source index is cached separately for each solid owner");
+        CHECK(split.pos.size() == 6,
+              "only the cross-solid shared source vertex is duplicated");
+    }
+
+    // Seeded CAD welding scales tolerance per solid, not from the complete
+    // assembly. A large structural member must not erase a narrow feature on
+    // a small part, while duplicated tessellation nodes along that part's
+    // B-rep face seam still need to meet.
+    {
+        Mesh mixed_scale;
+        for (glm::vec3 p : {
+                 glm::vec3(0, 0, 0), glm::vec3(1000000, 0, 0),
+                 glm::vec3(0, 1000000, 0),
+                 glm::vec3(10, 10, 0), glm::vec3(11, 10, 0),
+                 glm::vec3(11, 10.001f, 0),
+                 glm::vec3(10.000005f, 10, 0),
+                 glm::vec3(11, 10.001005f, 0),
+                 glm::vec3(10, 10.001f, 0)})
+            mixed_scale.verts.push_back({p, {0, 0, 1}, {200, 200, 205, 255}});
+        mixed_scale.indices = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+        mixed_scale.bmin = {0, 0, 0};
+        mixed_scale.bmax = {1000000, 1000000, 0};
+        const std::vector<uint32_t> solid_seeds = {0, 1, 1};
+        const std::vector<uint32_t> face_seeds = {10, 20, 20};
+        EditMesh local = EditMesh::from_mesh(mixed_scale, 1e-5f, 30.0f,
+                                             &face_seeds, &solid_seeds);
+
+        size_t tiny_tris = 0;
+        float tiny_min_y = std::numeric_limits<float>::max();
+        float tiny_max_y = std::numeric_limits<float>::lowest();
+        for (uint32_t t = 0; t < (uint32_t)local.tris.size(); ++t) {
+            if (local.tri_solid[t] != 1) continue;
+            ++tiny_tris;
+            for (uint32_t v : {local.tris[t].x, local.tris[t].y, local.tris[t].z}) {
+                tiny_min_y = std::min(tiny_min_y, local.pos[v].y);
+                tiny_max_y = std::max(tiny_max_y, local.pos[v].y);
+            }
+        }
+        int tiny_interior_edges = 0;
+        for (const EditMesh::Edge& edge : local.edges) {
+            if (edge.t1 == EditMesh::kNone) continue;
+            if (local.tri_solid[edge.t0] == 1 && local.tri_solid[edge.t1] == 1)
+                ++tiny_interior_edges;
+        }
+        CHECK(local.solid_count == 2,
+              "mixed-scale seeded assembly retains both solid identities");
+        CHECK(tiny_tris == 2,
+              "large assembly bounds do not collapse a small solid's triangles");
+        CHECK(tiny_max_y - tiny_min_y > 0.0009f,
+              "solid-local weld tolerance preserves the small solid's narrow feature");
+        CHECK(tiny_interior_edges == 1,
+              "solid-local weld tolerance still joins duplicated face-seam nodes");
+        CHECK(local.faces.size() == 2 && local.tri_face[1] == local.tri_face[2],
+              "solid-local welding preserves exact authored face provenance");
+    }
+
     // --- pushpull walls inherit a nonzero solid id -----------------------------------
     {
         EditMesh pair = em;
@@ -496,6 +578,24 @@ int main() {
         SnapHit h = snap.query(em, px, vp, viewport, ro, rd, 12.0f, 0.0f, nullptr);
         CHECK(h.type == SnapType::End, "corner query snaps END");
         CHECK(glm::length(h.point - glm::vec3(2, 1, 0.5f)) < 1e-4f, "END snap point exact");
+        CHECK(h.solid == 0, "snap retains source-solid ownership");
+        int edge_queries = 0;
+        bool projective_match = true;
+        auto project = [&](glm::vec3 p) {
+            const auto clip = vp * glm::vec4(p, 1);
+            return glm::vec2((clip.x / clip.w * .5f + .5f) * viewport.x,
+                             (.5f - clip.y / clip.w * .5f) * viewport.y);
+        };
+        for (const auto& edge : em.edges) {
+            if (!edge.feature) continue;
+            const auto cursor = glm::mix(project(em.pos[edge.v0]), project(em.pos[edge.v1]), .27f);
+            const auto edge_hit = snap.query(em, cursor, vp, viewport, ro, rd, 2.0f);
+            if (edge_hit.type != SnapType::OnEdge) continue;
+            ++edge_queries;
+            projective_match &= glm::length(project(edge_hit.point) - edge_hit.px) < 1e-3f;
+        }
+        CHECK(edge_queries > 0 && projective_match,
+              "perspective object-edge snaps reproject to their screen glyphs");
     }
 
     // --- primitives + append (MODEL > ADD) --------------------------------------

@@ -1,0 +1,242 @@
+{
+  "schema": "2photon.aluframe-catalog/v1",
+  "vendor": "item Industrietechnik (item24.com)",
+  "order_hint": "Paste article_no + qty into the item24 shop quick-order (direct entry); profiles use the shop cut-to-length service with cut_mm. Lines marked verified=false MUST be checked against the shop before ordering.",
+  "comment": "Section geometry here is representative (correct module, slot, lip, bore) — not item's manufacturing drawing. BOM mass uses weight_kg_m when non-zero, never modeled volume. Prices/weights of 0 mean unknown; fill them in from the shop, it's just a text file.",
+  "profiles": [
+    {
+      "key": "owned-2020-unverified",
+      "name": "OWNED 20X20 T-SLOT PROFILE — VERIFY",
+      "article_no": "",
+      "verified": false,
+      "line": 5,
+      "w_mm": 20, "h_mm": 20,
+      "slot_mm": 6, "throat_mm": 1.8, "cavity_w_mm": 7, "cavity_d_mm": 4,
+      "corner_r_mm": 1, "bore_mm": 4.2,
+      "slots_x": [0], "slots_y": [0],
+      "bores": [[0, 0]],
+      "comment": "Envelope model for Alex's owned 24-inch stock. Measure the actual section and identify its vendor before ordering or relying on slot geometry."
+    },
+    {
+      "key": "item-8-4040",
+      "name": "PROFILE 8 40X40 NATURAL",
+      "article_no": "0.0.026.03",
+      "product_url": "https://www.item24.com/en-us/profile-8-40x40-natural-2603",
+      "technical_drawing_url": "https://cdn.item24.com/product-assets/DOK_PROD_2603_%23SALL_%23AIN_%23V1.pdf",
+      "verified": true,
+      "line": 8,
+      "w_mm": 40, "h_mm": 40,
+      "slot_mm": 8, "throat_mm": 2, "cavity_w_mm": 14, "cavity_d_mm": 9.5,
+      "corner_r_mm": 2, "bore_mm": 6.8,
+      "slots_x": [0], "slots_y": [0],
+      "bores": [[0, 0]]
+    },
+    {
+      "key": "item-8-4040-l",
+      "name": "PROFILE 8 40X40 LIGHT NATURAL",
+      "article_no": "0.0.026.33",
+      "product_url": "https://www.item24.com/en-de/profile-8-40x40-light-natural-2633",
+      "technical_drawing_url": "https://cdn.item24.com/product-assets/DOK_PROD_2633_%23SEN_%23AIN_%23V1.pdf",
+      "weight_kg_m": 1.74,
+      "verified": true,
+      "line": 8,
+      "w_mm": 40, "h_mm": 40,
+      "slot_mm": 8, "throat_mm": 2, "cavity_w_mm": 14, "cavity_d_mm": 9.5,
+      "corner_r_mm": 2, "bore_mm": 6.8,
+      "slots_x": [0], "slots_y": [0],
+      "bores": [[0, 0]]
+    },
+    {
+      "key": "item-8-8040",
+      "name": "PROFILE 8 80X40 NATURAL",
+      "article_no": "0.0.026.04",
+      "product_url": "https://www.item24.com/en-ch/profile-8-80x40-natural-2604",
+      "technical_drawing_url": "https://cdn.item24.com/product-assets/DOK_PROD_2604_%23SEN_%23AIN_%23V1.pdf",
+      "verified": true,
+      "line": 8,
+      "w_mm": 80, "h_mm": 40,
+      "slot_mm": 8, "throat_mm": 2, "cavity_w_mm": 14, "cavity_d_mm": 9.5,
+      "corner_r_mm": 2, "bore_mm": 6.8,
+      "slots_x": [-20, 20], "slots_y": [0],
+      "bores": [[-20, 0], [20, 0]]
+    },
+    {
+      "key": "item-8-8080",
+      "name": "PROFILE 8 80X80 NATURAL",
+      "article_no": "",
+      "verified": false,
+      "line": 8,
+      "w_mm": 80, "h_mm": 80,
+      "slot_mm": 8, "throat_mm": 2, "cavity_w_mm": 14, "cavity_d_mm": 9.5,
+      "corner_r_mm": 2, "bore_mm": 6.8,
+      "slots_x": [-20, 20], "slots_y": [-20, 20],
+      "bores": [[-20, -20], [20, -20], [-20, 20], [20, 20]]
+    },
+    {
+      "key": "item-6-3030",
+      "name": "PROFILE 6 30X30 NATURAL",
+      "article_no": "",
+      "verified": false,
+      "line": 6,
+      "w_mm": 30, "h_mm": 30,
+      "slot_mm": 6, "throat_mm": 1.8, "cavity_w_mm": 11, "cavity_d_mm": 7.2,
+      "corner_r_mm": 1.5, "bore_mm": 5,
+      "slots_x": [0], "slots_y": [0],
+      "bores": [[0, 0]]
+    }
+  ],
+  "parts": [
+    {
+      "key": "item-angle-set-8-4040",
+      "name": "ANGLE BRACKET SET 8 40X40",
+      "article_no": "0.0.670.11",
+      "verified": true,
+      "kind": "angle-set",
+      "line": 8,
+      "a_mm": 39, "b_mm": 40, "t_mm": 9,
+      "includes": "bracket + cap + 2x ISO 7380 M8x18 + 2 washers + 2 T-slot nuts 8 St M8 (self-contained set)"
+    },
+    {
+      "key": "item-angle-set-8-8080",
+      "name": "ANGLE BRACKET SET 8 80X80",
+      "article_no": "",
+      "verified": false,
+      "kind": "angle-set",
+      "line": 8,
+      "a_mm": 79, "b_mm": 80, "t_mm": 12,
+      "includes": "bracket + cap + fastening hardware (self-contained set)"
+    },
+    {
+      "key": "item-angle-set-6-3030",
+      "name": "ANGLE BRACKET SET 6 30X30",
+      "article_no": "",
+      "verified": false,
+      "kind": "angle-set",
+      "line": 6,
+      "a_mm": 29, "b_mm": 30, "t_mm": 7,
+      "includes": "bracket + cap + fastening hardware (self-contained set)"
+    },
+    {
+      "key": "item-fastening-set-8",
+      "name": "STANDARD-FASTENING SET 8",
+      "article_no": "0.0.026.07",
+      "verified": true,
+      "kind": "fastening-set",
+      "line": 8,
+      "includes": "hidden butt-joint connector; needs an M8 core-bore tap in the joined rail"
+    },
+    {
+      "key": "item-fastening-set-6",
+      "name": "STANDARD-FASTENING SET 6",
+      "article_no": "",
+      "verified": false,
+      "kind": "fastening-set",
+      "line": 6,
+      "includes": "hidden butt-joint connector"
+    },
+    {
+      "key": "item-tnut-8-st-m8",
+      "name": "T-SLOT NUT 8 ST M8",
+      "article_no": "0.0.026.18",
+      "verified": true,
+      "kind": "tnut",
+      "thread": "M8",
+      "line": 8,
+      "a_mm": 13, "b_mm": 8, "t_mm": 6
+    },
+    {
+      "key": "item-tnut-8-st-m6",
+      "name": "T-SLOT NUT 8 ST M6",
+      "article_no": "",
+      "verified": false,
+      "kind": "tnut",
+      "thread": "M6",
+      "line": 8,
+      "a_mm": 13, "b_mm": 8, "t_mm": 6
+    },
+    {
+      "key": "item-tnut-8-st-m5",
+      "name": "T-SLOT NUT 8 ST M5",
+      "article_no": "",
+      "verified": false,
+      "kind": "tnut",
+      "thread": "M5",
+      "line": 8,
+      "a_mm": 13, "b_mm": 8, "t_mm": 6
+    },
+    {
+      "key": "item-tnut-8-st-m4",
+      "name": "T-SLOT NUT 8 ST M4",
+      "article_no": "",
+      "verified": false,
+      "kind": "tnut",
+      "thread": "M4",
+      "line": 8,
+      "a_mm": 13, "b_mm": 8, "t_mm": 6
+    },
+    {
+      "key": "item-tnut-6-st-m6",
+      "name": "T-SLOT NUT 6 ST M6",
+      "article_no": "",
+      "verified": false,
+      "kind": "tnut",
+      "thread": "M6",
+      "line": 6,
+      "a_mm": 10, "b_mm": 6, "t_mm": 5
+    },
+    {
+      "key": "item-cap-8-4040",
+      "name": "CAP 8 40X40",
+      "article_no": "",
+      "verified": false,
+      "kind": "cap",
+      "line": 8,
+      "a_mm": 40, "b_mm": 40, "t_mm": 4
+    },
+    {
+      "key": "item-cap-6-3030",
+      "name": "CAP 6 30X30",
+      "article_no": "",
+      "verified": false,
+      "kind": "cap",
+      "line": 6,
+      "a_mm": 30, "b_mm": 30, "t_mm": 3.5
+    },
+    {
+      "key": "screw-iso7380-m8x18",
+      "name": "BUTTON-HEAD SCREW ISO 7380 M8X18",
+      "article_no": "",
+      "verified": false,
+      "kind": "screw",
+      "thread": "M8",
+      "line": 8
+    },
+    {
+      "key": "screw-iso7380-m6x14",
+      "name": "BUTTON-HEAD SCREW ISO 7380 M6X14",
+      "article_no": "",
+      "verified": false,
+      "kind": "screw",
+      "thread": "M6",
+      "line": 8
+    },
+    {
+      "key": "screw-iso7380-m5x12",
+      "name": "BUTTON-HEAD SCREW ISO 7380 M5X12",
+      "article_no": "",
+      "verified": false,
+      "kind": "screw",
+      "thread": "M5",
+      "line": 8
+    },
+    {
+      "key": "screw-iso7380-m4x10",
+      "name": "BUTTON-HEAD SCREW ISO 7380 M4X10",
+      "article_no": "",
+      "verified": false,
+      "kind": "screw",
+      "thread": "M4",
+      "line": 8
+    }
+  ]
+}

@@ -1,28 +1,190 @@
-# 6Photon
+# Carbon
 
-The sixth in the xPhoton line: an extremely fast, NVIDIA-GPU-accelerated CAD
-viewer and light editor with a Rhino-ish workflow and a Teenage Engineering
-OP-1 face. Built as the default opener for STEP/STL/OBJ/PLY that can also
-nudge a face or two — not a parametric modeler (see [DESIGN.md](DESIGN.md)).
+> Open anything. Select the problem. Type the change. Save. Never "enter CAD."
 
-**C++20 / Vulkan 1.3**, dynamic rendering + sync2, hardware ray tracing on RTX.
-Core engine cherry-picked from [Photon](../Photon).
+Carbon (formerly 6Photon — six protons, same nucleus) is element six of the
+2photon table: an extremely fast, NVIDIA-GPU-accelerated geometry viewer and
+manufacturing editor with a direct CAD command flow and restrained tinted-glass
+controls, built on the shared Photon engine.
 
-## Build & run
+It is built to be the default opener for existing geometry and the fastest way
+to make small, valuable changes: enlarge a hole, add clearance, deepen a
+pocket, shave a face, add a slot or tab, remove a boss, or chamfer an edge.
+It is deliberately **not** a general parametric modeler and is not trying to
+replace Fusion, Rhino, NX, or SolidWorks.
+
+The product and geometry contracts are defined in:
+
+- [GEOMETRY.md](GEOMETRY.md) — authoritative modeling scope, architecture,
+  operation semantics, validation rules, and implementation order.
+- [DESIGN.md](DESIGN.md) — product interaction and visual language.
+- [docs/WORKSHOP.md](docs/WORKSHOP.md) — sourced components, pins, wiring checks,
+  electrical light state and purchasing records.
+- [docs/DRAWINGS.md](docs/DRAWINGS.md) — mesh-based SVG/PDF drawing sheets and
+  native 5K technical views.
+- [docs/MCP.md](docs/MCP.md) — opt-in local automation of the actual application.
+- [docs/CARBON_RESEARCH.md](docs/CARBON_RESEARCH.md) — cited workflow and
+  implementation research; recommendations remain separate from shipped status.
+- [BLENDER.md](BLENDER.md) — rendering hand-off package, topology policy,
+  Cycles setup, and verified limits.
+- [AGENTS.md](AGENTS.md) — repository rules for coding agents and contributors.
+
+**C++20 / Vulkan 1.3**, dynamic rendering + synchronization2, hardware ray
+tracing on RTX. The core renderer was cherry-picked from
+[Photon](../Photon).
+
+## Product contract
+
+Carbon optimizes one loop:
+
+1. Open an existing part immediately.
+2. Select a face, edge, hole, body, or lightweight 2D profile.
+3. Drag for an instant preview or type an exact value.
+4. Commit one reversible change.
+5. Export without touching the source file.
+
+The core modeling vocabulary is intentionally small:
+
+- Move, rotate, scale, copy, and delete bodies or sub-objects.
+- Draw polylines, rectangles, circles, arcs, and slots on a work plane.
+- Detect and offset closed profiles.
+- Extrude profiles as Add, Cut, or Intersect.
+- Push or pull supported faces by an exact distance.
+- Create and modify common holes, pockets, slots, bosses, and tabs.
+- Chamfer supported straight edges.
+- Perform robust booleans on valid solid meshes.
+- Mirror and pattern bodies; split a body with a plane; inset or delete a face.
+
+The September 2026 scope explicitly adds bounded native NURBS surfaces, static
+sourced assemblies, electronics inspection and technical drawing hand-off.
+These serve smaller workshop jobs without introducing a general constraint
+solver, arbitrary trimmed-surface solid modeling, CAM or deep parametric
+history. Parasolid remains an optional backend; Carbon's interaction model
+does not depend on it. A parametric timeline is separate follow-up work after
+the consolidated baseline is verified.
+
+## Status
+
+### Working now
+
+- STEP/IGES import through OpenCASCADE when available; B-rep face and solid
+  identities seed Carbon's logical mesh topology.
+- STL, OBJ, PLY, FBX, OFF, bounded static embedded GLB 2.0, and Rhino `.3dm`
+  mesh import; `.3dm` B-reps require saved
+  render meshes because openNURBS does not tessellate them.
+- Unit-aware box, cylinder, sphere, cone, and plane creation.
+- Object, point, edge, and logical-face selection. Object selection reveals its
+  folder path and row in the left tree and shows a right-side details panel
+  with name, group, material preset, source, and visibility/lock state.
+- Move, copy, 2D/3D rotate, uniform/axis scale, delete, and PushPull.
+- Typed solid operations through the Photon Geometry boundary
+  (`src/geom/`, Manifold-evaluated, validated, one undo step each):
+  boolean union/subtract/intersect, extrude Add/Cut, hole (through/blind),
+  inset/pocket/boss, straight-edge chamfer, split by face plane, mirror,
+  and linear/polar patterns. Planar PushPull commits lower to the exact
+  offset-face operation and fall back to the mesh cap edit when the body is
+  not a closed solid.
+- Work-plane profile sketching in the viewport: polyline, rectangle, circle,
+  arc, slot, reference construction paths, plane-local intersections,
+  orthogonal/numeric helpers, profile offset and trim (Clipper2), extruded as Add or Cut.
+- F5 opens the bounded native NURBS control-net editor. Untrimmed rational
+  surfaces retain double-precision control data and derive a display mesh;
+  they are separate from imported STEP/IGES B-reps. Save surface copy requires
+  a new `.carbon-surface` path and preserves existing source files and links.
+- Exact numeric input, snapping, GPU-resident live previews, undo/redo,
+  recovery autosave, and STL/PLY export.
+- Wireframe, ghosted, shaded, and RTX-rendered display modes.
+- Persistent wire colors and operation-colored previews; a collapsible bottom
+  Materials & Lighting drawer contains the HDRI library, rotation, strength,
+  backdrop, ground-projection controls and a rendered denoise toggle. Ground
+  dimensions are explicitly relative to model size.
+- Nineteen material presets preserve the original eight IDs and add three
+  relative-radiance emitters plus eight non-emitting wire insulation colors.
+- Home opens searchable, editable shortcuts with saved bindings and duplicate
+  conflict checks. Grid visibility and face/view-aligned grid orientation are
+  independent of geometry; the object inspector reports mesh-derived dimensions.
+- **Aluframe** ([ALUFRAME.md](ALUFRAME.md)): parametric
+  item-compatible T-slot rails (`W`), butt-joint detection with angle-bracket
+  seating (`J`), mounting imported parts onto slots by their bolt holes
+  (`N`), named component folders and version-2 `.aluframe` projects that save
+  freely placed imported geometry in project-owned mesh snapshots, and a live
+  rail-record BOM with vendor article
+  numbers exported as quick-order CSV + cut-list Markdown.
+- **Workshop** (`F8`, [docs/WORKSHOP.md](docs/WORKSHOP.md)): richer component
+  records, pins, nets, routes, sourced BOMs and evidence checks. Explicit
+  background materialization links selectable viewport solids to components;
+  recorded powered lights can toggle emission on an explicitly identified
+  source solid. Recorded cable routes display at their actual diameter with
+  rounded bends and pin-endpoint checks. Shared routes are labeled bundle
+  envelopes; conductor packing, fan-outs and manufacturing clearance remain
+  unverified. Missing component geometry blocks incomplete assembly publication;
+  invalid cable displays are omitted with reported reasons.
+- **Technical drawings** (`F7`, [docs/DRAWINGS.md](docs/DRAWINGS.md)): visible
+  mesh edges, aligned front/top/right views and overall dimensions in new
+  11 x 17 inch PDF/SVG sheets, plus a 5120 x 2880 technical view. Optional
+  title-block identity fields remain blank unless supplied. These are review
+  drawings, not automatically accepted manufacturing instructions.
+- **Local MCP** ([docs/MCP.md](docs/MCP.md)): opt-in same-user automation of the
+  running app with typed operation validation and revision checks. Full native
+  Workshop metadata can be read and replaced as one validated, undoable record
+  transaction; revised geometry is published only on explicit request.
+- Mesh export to STL, PLY, OBJ, OFF, GLB and 3MF. The new exchange paths are
+  geometry-focused; full scene hierarchy/material metadata round-trip is not
+  implied by their file extensions.
+- **Blender hand-off** ([BLENDER.md](BLENDER.md)): one-click non-destructive
+  scene packages with shared translated instances, Carbon and item24 metadata,
+  material provenance, and a generated Blender importer for Cycles materials,
+  conservative render bevels, procedural imperfections, camera, and lights.
+  Evaluated triangles are preserved honestly; generic quad retopology and
+  automatic subdivision are not claimed.
+
+Current STEP handling is import-only; edits export as mesh geometry. Boolean
+results are exact manifold meshes, not analytic B-rep; commits run on the
+interaction thread (worker offload for slow cases is planned).
+
+### Next geometry vertical slice
+
+1. `.6p` operation persistence and 3MF manufacturing-mesh export.
+2. Analytic STEP face/edge metadata retention.
+3. Off-thread cancellable commits and the micro-edit benchmark corpus.
+4. Local affected-region rebuilds and stable selection mapping.
+
+### Approved roadmap (TARGET)
+
+After the slice above, in order — the normative spec is
+[GEOMETRY.md](GEOMETRY.md) P5–P10:
+
+1. Sketch construction lines and intersection/tangent snapping.
+2. The ISO thread system: tapped holes, tap-an-existing-hole, and M1–M10
+   fasteners with modeled threads, all from one first-party thread table.
+3. Editable committed operations (parametric-lite) on top of `.6p` history.
+4. The derived finishing pass: automatic bevel and crease-preserving
+   subdivision, applied on top of exact geometry.
+5. Inspection instruments: measure, mass properties, section view,
+   two-revision compare; import auto-repair.
+6. Hand-off: DXF face outlines, text engraving, headless conversion, and an
+   optional mesh-backed hollow.
+
+Carbon stays not-a-parametric-CAD: operation parameters are editable;
+constraint-solved sketches and dependency-driven feature trees stay out.
+
+## Build and run
 
 ```sh
-cmake -S . -B build -G Ninja     # first run fetches deps (vk-bootstrap, VMA, ImGui, ...)
+cmake -S . -B build -G Ninja
 cmake --build build -j
-./build/6photon data/bracket.step
-./build/6photon model.stl --shot         # headless: save a PNG to progress/, exit
-./build/6photon model.stl --mode wire    # start in a specific display mode
-./build/edit_test                        # headless self-test of the mesh/snap core
+./build/carbon data/bracket.step
+./build/carbon model.stl --shot
+./build/carbon model.stl --mode wire
+./build/edit_test
 ```
 
-System deps: `vulkan-devel glfw glm cmake ninja` (shaderc for glslc).
+System dependencies: `vulkan-devel glfw glm cmake ninja` and `glslc`.
 
-**STEP import** needs OpenCASCADE. A minimal project-local build (no
-visualization, no Tcl — ~15 min) is preferred over a system install:
+### STEP/IGES import
+
+OpenCASCADE is optional. A minimal project-local build without visualization or
+Tcl is preferred over a system install:
 
 ```sh
 git clone --depth 1 --branch V7_9_1 https://github.com/Open-Cascade-SAS/OCCT third_party/occt-src
@@ -30,57 +192,143 @@ cmake -S third_party/occt-src -B third_party/occt-build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/third_party/occt \
   -DBUILD_MODULE_Draw=OFF -DBUILD_MODULE_Visualization=OFF -DBUILD_MODULE_DETools=OFF \
   -DUSE_OPENGL=OFF -DUSE_FREETYPE=OFF -DUSE_TCL=OFF -DUSE_TK=OFF
-cmake --build third_party/occt-build -j && cmake --install third_party/occt-build
-cmake -S . -B build && cmake --build build -j   # reconfigure picks it up
+cmake --build third_party/occt-build -j
+cmake --install third_party/occt-build
+cmake -S . -B build
+cmake --build build -j
 ```
 
-**Default opener**: `packaging/install.sh` registers the desktop entry, icon,
-and MIME defaults so STEP/STL files open in 6photon from your file manager.
+Direct interactive STEP/IGES document opens and catalog item insertions keep the
+UI responsive while cache decoding, CAD parsing, and CPU view preparation run
+in the background. On a first open Carbon runs OpenCASCADE in the sibling
+`step_load_worker` process, so a malformed vendor file cannot take down those UI
+paths. `Escape`, opening another file, or closing Carbon cancels that worker
+without waiting for foreign CAD code. Headless screenshot and Blender-export
+automation remain synchronous so they cannot capture an empty loading scene.
+Legacy `.aluframe` restoration is the current exception: uncached STEP mount
+references still load synchronously while the complete parametric document is
+regenerated.
+
+Successful imports are cached under `$XDG_CACHE_HOME/carbon/step-mesh` (or
+`~/.cache/carbon/step-mesh`). The source file is never modified. Cache entries
+are content-addressed, schema/options-versioned, integrity checked, atomically
+published, and disposable; invalid entries regenerate from the source. Default
+limits are 2 GiB per entry and 8 GiB total. Reopening still performs bounded
+cache decoding plus render/snap preparation, so multi-million-triangle files
+are responsive rather than literally zero-cost. Default shaded publication uses
+this path, but the final mesh/line GPU upload still happens on the UI thread and
+has not been visually timed. Entering the path-traced display also builds its GPU
+acceleration structures synchronously and is a separate performance frontier.
+
+The headless benchmark separates CAD parsing, cache restoration, and derived
+view work:
+
+```sh
+./build/step_load_benchmark --cached --derive model.step
+```
+
+STEP remains a tessellated mesh import with face/solid provenance, not an exact
+B-rep round-trip or a replacement for the original vendor file. Seeded STEP
+welding scales from each B-rep solid rather than the complete assembly, so a
+large frame cannot erase narrow features on its smaller hardware.
+
+### Default opener
+
+`packaging/install.sh` registers the desktop entry, icon, and MIME defaults so
+supported files open in Carbon from the file manager.
 
 ## Controls
 
-The left sidebar owns a quarter of the window (240px minimum): identity, the
-command line, edit/display modes, snap, the object tree, environment, and a
-status readout (display · snap · ortho · tris · fps). Its `<` chevron (or `H`)
-collapses it to a tiny tab on the left edge — the model stays optically
-centered in whatever viewport space remains, collapsed or not.
+The left sidebar contains identity, command line, selection/display modes,
+snap state, object tree and status. Its chevron or `H` collapses it. Materials
+and lighting live in the disclosable bottom drawer (`F9`), while compact tool
+controls can overlay the viewport. Home is the authoritative editable shortcut
+reference; this table lists defaults.
 
 | Input | Action |
 |---|---|
-| RMB / MMB drag | orbit (double-RMB re-pivots under cursor) |
-| Shift + RMB/MMB | pan |
-| scroll | dolly · `F` zoom to cursor · `Z`/`Home` frame all |
-| `O` | orthographic toggle (view cube: RMB the invader) |
-| view cube | click face = ortho preset · double = opposite · RMB = iso |
-| `Tab` | edit mode: OBJ → PNT → EDG → FACE (selection clears) |
-| `Ctrl+Tab` | display: WIREFRAME → GHOSTED → SHADED → RENDERED |
-| LMB | select (Shift adds) · advances the active command |
-| `M` / `C` | Move / Copy (copy = object mode) |
-| `R` / `Alt+R` | Rotate (world-Z) / Rotate3D (picked axis) |
+| RMB / MMB / MX back button | Orbit; double-RMB re-pivots under the cursor |
+| Shift + RMB/MMB, MX front button | Pan |
+| Scroll | Dolly |
+| `F` | Frame selection |
+| `Z` / `Alt+F` | Frame all |
+| `Home` | Search, edit, reset and save keyboard shortcuts |
+| `O` | Toggle orthographic projection |
+| View cube | Click face for preset; double-click for opposite; RMB for iso |
+| `Tab` | Cycle OBJ → PNT → EDG → FACE |
+| `Ctrl+Tab` | Cycle WIREFRAME → GHOSTED → SHADED → RENDERED |
+| LMB | Select; Shift adds; advances the active command |
+| `M` / `C` | Move / Copy |
+| `R` / `Alt+R` | Rotate / Rotate3D |
 | `S` / `Alt+S` | Scale / Scale1D |
 | `P` | PushPull the hovered or selected face |
-| type digits + `Enter` | exact distance / degrees / factor mid-command |
-| `Shift` (during drag) | detents (90° rings, 0.05 scale, 0.1 pushpull) |
-| LMB drag (empty space) | marquee: left-to-right = window select, right-to-left = crossing |
-| `Esc` | cancel command / clear selection · `Del` delete |
-| `Ctrl+Z` / `Ctrl+Shift+Z` | undo / redo |
-| `Ctrl+S` / `Ctrl+Shift+S` | export `<stem>-edit.stl` / `.ply` |
-| `H` | collapse/expand the sidebar (same as the `<` / `>` chevron) |
-| `F12` | screenshot to `progress/` |
+| `L` `B` `K` `T` `A` | Sketch polyline / rect / circle / slot / arc |
+| `Alt+O` / `Alt+T` | Offset profile / trim (last loop cuts the others) |
+| `E` | Extrude profile (+add / −cut); with no profile, PushPull |
+| `D` | Hole: click center, type diameter, depth or through |
+| `I` | Inset face: width + depth (+boss / −pocket) |
+| `X` | Chamfer selected edges by typed distance |
+| `U` / `Alt+U` / `Alt+I` | Boolean union / subtract / intersect |
+| `Alt+M` | Mirror selection across a clicked planar face |
+| `V` | Split bodies with a clicked face plane |
+| `Alt+P` / `Alt+C` | Linear / polar array |
+| `W` | Frame rail: click + drag along an axis, type exact length; on a selected rail: retype length |
+| `J` | Frame bracket: seat an angle-bracket set on the next open joint |
+| `N` | Frame mount: pick hole edges on an imported part, seat it on a T-slot |
+| Digits + `Enter` | Enter exact distance, angle, or factor |
+| Shift during drag | Apply command-specific detents |
+| Empty-space LMB drag | Window or crossing marquee selection |
+| `Esc` | Cancel command or clear selection |
+| `Del` | Delete selection |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo |
+| `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As (native picker for new or non-mesh docs) |
+| `H` | Collapse or expand the sidebar |
+| `G` | Show or hide the construction grid |
+| `F7` / `F8` / `F9` | Technical drawings / Workshop / Materials & Lighting |
+| `Alt+Left` / `Alt+Right` | Previous / next HDRI |
+| `F12` | Save a screenshot under `progress/` |
 
-Snapping is **always on**: END > MID > CEN > on-edge > on-face > plane,
-one screen-space tolerance, zero setup. Blue glyphs show what grabbed.
+`FILE > EXPORT BLENDER PACKAGE` writes a new sibling hand-off directory; it
+never overwrites an existing Blender package or the imported source.
+
+Snapping is always on: END > MID > CEN > on-edge > on-face > plane. One
+screen-space tolerance governs every snap and blue glyphs show what grabbed.
 
 ## Architecture
 
-- `EditMesh` (`edit_mesh.*`) — the CAD source of truth: welded verts, logical
-  faces (exact B-rep ids for STEP, crease-angle regions for meshes), feature
-  edges, solids. Render soup + feature-edge lines are derived views.
-- Live edits preview on the GPU: moving verts are flagged in the VBO and the
-  vertex shaders apply a push-constant matrix — zero re-uploads while dragging;
-  confirm bakes on the CPU and rebuilds topology.
-- Display modes: contour+edge wireframe · ghosted (depth prepass + translucent
-  shell) · shaded (SH-irradiance IBL from the active HDRI + SSAO + ink edges) ·
-  RENDERED (hardware path tracer, 4 bounces, progressive accumulation).
-- HDRIs: drop `.hdr` files in `assets/hdri` or `~/.config/6photon/hdri`
-  (Poly Haven studios ship in-repo, CC0).
+### Current edit and render path
+
+- `EditMesh` is the current editable source of truth: welded vertices,
+  triangles, persistent objects, logical faces, and feature edges. STEP face
+  IDs are retained; mesh faces are classified by crease-aware region growing.
+- The drawable triangle soup and feature lines are derived from `EditMesh`.
+- Live transform previews stay on the GPU: moving vertices are flagged once
+  and transformed by a push-constant matrix until commit.
+- Commit mutates CPU geometry, rebuilds logical topology, and refreshes
+  derived GPU data. Full solid validation is part of the target geometry path,
+  not the current mesh editor.
+
+### Target Photon Geometry path
+
+- A double-precision canonical geometry document owns the immutable imported
+  base plus reversible `GeometryOp` revisions.
+- Stable entity IDs and explicit face boundary loops survive local edits.
+- Planes, cylinders, cones, circles, and lines retain analytic metadata when
+  available; unsupported free-form surfaces remain opaque or mesh-backed.
+- A `GeometryBackend` executes operations. The first backend uses permissive
+  solid-mesh and 2D-profile components; OpenCASCADE remains the current import
+  bridge and a possible supported export bridge; Parasolid is optional.
+- Float render meshes, acceleration structures, and previews are derived and
+  replaceable caches, never the only copy of exact operation intent.
+
+See [GEOMETRY.md](GEOMETRY.md) for the normative contract.
+
+## Visual system
+
+Display modes are contour-and-edge wireframe, depth-aware ghosted, shaded with
+HDRI/SSAO/SSGI and ink edges, and a progressive RTX renderer with optional
+geometry-guided spatial denoising. The filter is a display pass over accumulated
+samples; it is not a calibrated convergence or performance guarantee.
+Drop additional `.hdr` files in `assets/hdri` or
+`~/.config/carbon/hdri`. See [DESIGN.md](DESIGN.md) for the complete visual
+and interaction language.
