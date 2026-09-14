@@ -1,0 +1,266 @@
+diff --git a/src/app.cpp b/src/app.cpp
+index 528eb41..9b9c90a 100644
+--- a/src/app.cpp
++++ b/src/app.cpp
+@@ -1350,6 +1350,8 @@ void App::main_loop() {
+         glfwPollEvents();
+         poll_file_dialog();
+         poll_step_load();
++        timeline_sync_geometry();
++        poll_timeline();
+         agent_bridge_.poll([this](const alu::JValue& request) { return agent_request(request); });
+         if (workshop_bound_ && workshop_geometry_revision_ != geometry_rev_) {
+             workshop_.invalidate_viewport(); workshop_bound_ = false;
+@@ -1633,6 +1635,7 @@ void App::main_loop() {
+             workshop_.draw(&alu_, alu_catalog());
+             drawing_export_.draw(emesh_, &solid_hidden_, current_path_, ui_bom_detail_);
+             draw_nurbs_editor();
++            draw_timeline();
+             if (sb.clicked_item >= 0 &&
+                 sb.clicked_item < (int)item_browser_.rows().size())
+                 item_browser_.select(
+@@ -1694,6 +1697,7 @@ void App::main_loop() {
+             switch (sb.action) {
+                 case SidebarAction::DrawingExport: drawing_export_.visible = true; break;
+                 case SidebarAction::Nurbs: nurbs_open_ = true; break;
++                case SidebarAction::Timeline: timeline_open_ = true; break;
+                 case SidebarAction::Shortcuts: ui_.toggle_shortcuts(); break;
+                 case SidebarAction::Workshop: workshop_.visible = !workshop_.visible; break;
+                 case SidebarAction::Move: start_command(Cmd::Move); break;
+@@ -2367,6 +2371,9 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
+         case GLFW_KEY_F5:
+             app->nurbs_open_ = !app->nurbs_open_;
+             break;
++        case GLFW_KEY_F6:
++            app->timeline_open_ = !app->timeline_open_;
++            break;
+         case GLFW_KEY_F7:
+             app->drawing_export_.visible = true;
+             break;
+diff --git a/src/app.hpp b/src/app.hpp
+index 31a2475..93ac52d 100644
+--- a/src/app.hpp
++++ b/src/app.hpp
+@@ -23,6 +23,8 @@
+ #include "inspection.hpp"
+ #include "drawing_export.hpp"
+ #include "nurbs_panel.hpp"
++#include "timeline.hpp"
++#include "timeline_panel.hpp"
+ #include "vk_context.hpp"
+
+ #include <atomic>
+@@ -76,6 +78,21 @@ private:
+     Workshop workshop_;
+     bool environment_open_ = false;
+     bool render_denoise_ = true;
++    timeline::Controller timeline_;
++    TimelinePanel timeline_panel_;
++    bool timeline_open_ = false;
++    uint64_t timeline_geometry_revision_ = ~0ull, timeline_mesh_fingerprint_ = 0;
++    std::vector<timeline::State> timeline_undo_, timeline_redo_;
++    void timeline_sync_geometry();
++    void timeline_capture_undo();
++    void timeline_restore_undo(bool redo);
++    void timeline_finish_restore();
++    bool timeline_enable(std::string* error);
++    bool timeline_append(const geom::GeometryOp&, const std::string& label, std::string* error);
++    bool timeline_open_file(const std::string& path, std::string* error);
++    bool timeline_save_file(const std::string& path, std::string* error);
++    void poll_timeline();
++    void draw_timeline();
+     NurbsPanel nurbs_panel_;
+     bool nurbs_open_ = false;
+     struct NurbsRevision {
+diff --git a/src/editor.cpp b/src/editor.cpp
+index 1fca8ca..78f913e 100644
+--- a/src/editor.cpp
++++ b/src/editor.cpp
+@@ -304,10 +304,11 @@ void App::push_undo() {
+     redo_stack_.clear();
+     alu_redo_.clear();
+     nurbs_capture_undo();
++    timeline_capture_undo();
+ }
+
+ bool App::transform_active() const {
+-    return cmd_ != Cmd::None || preview_active_ || gum_.kind != 0 || gum_try_ ||
++    return timeline_.pending() || cmd_ != Cmd::None || preview_active_ || gum_.kind != 0 || gum_try_ ||
+            gum_release_;
+ }
+
+@@ -345,6 +346,7 @@ void App::reset_transform_state() {
+ void App::undo() {
+     if (transform_active() || undo_stack_.empty()) return;
+     nurbs_restore_undo(false);
++    timeline_restore_undo(false);
+     redo_stack_.push_back(emesh_);
+     emesh_ = std::move(undo_stack_.back());
+     undo_stack_.pop_back();
+@@ -362,12 +364,14 @@ void App::undo() {
+     rebuild_grid();
+     rebuild_render_data();
+     nurbs_finish_restore();
++    timeline_finish_restore();
+     hint_ = "UNDO";
+ }
+
+ void App::redo() {
+     if (transform_active() || redo_stack_.empty()) return;
+     nurbs_restore_undo(true);
++    timeline_restore_undo(true);
+     undo_stack_.push_back(emesh_);
+     emesh_ = std::move(redo_stack_.back());
+     redo_stack_.pop_back();
+@@ -385,6 +389,7 @@ void App::redo() {
+     rebuild_grid();
+     rebuild_render_data();
+     nurbs_finish_restore();
++    timeline_finish_restore();
+     hint_ = "REDO";
+ }
+
+diff --git a/src/shortcuts.cpp b/src/shortcuts.cpp
+index b91fb43..38655cc 100644
+--- a/src/shortcuts.cpp
++++ b/src/shortcuts.cpp
+@@ -20,6 +20,7 @@ void Shortcuts::reset() {
+     add("save", "Save", "File", GLFW_KEY_S, C);
+     add("save_as", "Save as", "File", GLFW_KEY_S, C | S);
+     add("nurbs", "NURBS surface editor", "Model", GLFW_KEY_F5);
++    add("timeline", "Experimental feature timeline", "Model", GLFW_KEY_F6);
+     add("drawings", "Technical drawings / 5K views", "File", GLFW_KEY_F7);
+     add("screenshot", "Screenshot", "File", GLFW_KEY_F12);
+     add("quit", "Quit", "File", GLFW_KEY_Q, C);
+diff --git a/src/ui.cpp b/src/ui.cpp
+index 8009c25..b1698c4 100644
+--- a/src/ui.cpp
++++ b/src/ui.cpp
+@@ -1578,6 +1578,7 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
+         }
+         if (ImGui::BeginMenu("WORKSHOP")) {
+             if (ImGui::MenuItem("NURBS SURFACE EDITOR...", "F5")) s.action = SidebarAction::Nurbs;
++            if (ImGui::MenuItem("EXPERIMENTAL FEATURE TIMELINE...", "F6")) s.action = SidebarAction::Timeline;
+             if (ImGui::MenuItem("COMPONENTS, PINS AND BOM...", "F8")) s.action = SidebarAction::Workshop;
+             ImGui::EndMenu();
+         }
+diff --git a/src/ui.hpp b/src/ui.hpp
+index 7c453a3..d42dafa 100644
+--- a/src/ui.hpp
++++ b/src/ui.hpp
+@@ -34,7 +34,7 @@ inline const char* display_mode_name(DisplayMode m) {
+ // Clickable command actions (the sidebar mirrors every shortcut — nothing
+ // relies on the keyboard alone).
+ enum class SidebarAction {
+-    None, Move, Copy, Rotate, Rotate3D, Scale, Scale1D, PushPull,
++    None, Timeline, Move, Copy, Rotate, Rotate3D, Scale, Scale1D, PushPull,
+     Chamfer, Hole, Inset, BoolUnion, BoolSubtract, BoolIntersect,
+     Mirror, Split, LinPattern, CircPattern,
+     SkLine, SkRect, SkCircle, SkSlot, SkArc, SkOffset, SkTrim, Extrude,
+diff --git a/tools/carbon_mcp.py b/tools/carbon_mcp.py
+index a4ebc3a..cdb498f 100644
+--- a/tools/carbon_mcp.py
++++ b/tools/carbon_mcp.py
+@@ -50,6 +50,7 @@ def string(description="", **options):
+ REVISION = {"type": "integer", "minimum": 0, "maximum": 9007199254740991,
+             "description": "Current geometry revision from carbon_status; stale mutations fail."}
+ RECORD_REVISION = {**REVISION, "description": "Current Workshop record_revision from carbon_workshop document or workshop_record_revision from carbon_status."}
++TIMELINE_REVISION = {**REVISION, "description": "Current timeline_revision from carbon_timeline status; independent of the geometry revision."}
+ BOOL = {"type": "boolean"}
+ IDS = {"type": "array", "items": {"type": "integer", "minimum": 0,
+         "maximum": 4294967294}, "maxItems": 10000}
+@@ -107,7 +108,17 @@ TOOLS = [
+     tool("carbon_geometry", "Preview or commit a typed Photon Geometry operation validated by the live app. "
+          "Use the typed operation contract in docs/MCP.md; preview validates without changing the document. A commit is one undo step.",
+          {"operation": {"type": "object", "description": "Typed operation accepted by the running build; no code strings."},
+-          "preview": BOOL, "expected_revision": REVISION}, ("operation", "expected_revision")),
++         "preview": BOOL, "expected_revision": REVISION}, ("operation", "expected_revision")),
++    tool("carbon_timeline", "Inspect or enable editable operations, append/edit a typed feature, suppress a feature, move the "
++         "rollback marker, cancel replay, or save/open a native timeline. All mutations require current geometry and timeline revisions. "
++         "Replay is asynchronous: accepted is not completed; poll status until pending=false and inspect the terminal result. "
++         "Manual equivalent: the timeline panel and ordinary typed geometry commands when recording is enabled.",
++         {"action": string(enum=["status", "panel", "enable", "append", "edit", "suppress", "marker", "cancel", "save", "open"]),
++          "feature_id": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
++          "operation": {"type": "object", "description": "Typed Photon operation using explicit units, as accepted by carbon_geometry."},
++          "label": string(maxLength=256), "suppressed": BOOL, "position": {"type": "integer", "minimum": 0},
++          "path": string(minLength=1), **PAGING,
++          "expected_revision": REVISION, "expected_timeline_revision": TIMELINE_REVISION}, ("action",)),
+     tool("carbon_command", "Begin a manual command by name; later calls can supply a numeric-entry string and enter=true. "
+          "This uses the same sketch/frame command path as the UI; inspect returned hint and active state for the next input.",
+          {"name": string(enum=["move", "copy", "rotate", "rotate3d", "scale", "scale1d", "pushpull", "hole", "pocket", "chamfer", "union", "subtract", "intersect", "split", "mirror", "linear_pattern", "circular_pattern", "line", "rectangle", "circle", "slot", "arc", "offset", "trim", "extrude", "rail", "bracket", "mount"]),
+@@ -378,6 +389,30 @@ class Server:
+                 if not isinstance(name, str) or name not in TOOL_BY_NAME:
+                     raise ProtocolError(-32602, "Unknown Carbon tool")
+                 validate(arguments, TOOL_BY_NAME[name]["inputSchema"])
++                if name == "carbon_timeline":
++                    action = arguments["action"]
++                    allowed = {"action"}
++                    required = set()
++                    if action not in ("status", "panel"):
++                        required |= {"expected_revision", "expected_timeline_revision"}
++                    if action == "status":
++                        allowed |= {"offset", "limit"}
++                    if action in ("append", "edit"):
++                        required.add("operation")
++                    if action == "append":
++                        allowed.add("label")
++                    if action in ("edit", "suppress"):
++                        required.add("feature_id")
++                    if action == "suppress":
++                        required.add("suppressed")
++                    if action == "marker":
++                        required.add("position")
++                    if action in ("save", "open"):
++                        required.add("path")
++                    if required - set(arguments):
++                        raise ProtocolError(-32602, "Missing timeline action parameter: " + sorted(required - set(arguments))[0])
++                    if set(arguments) - allowed - required:
++                        raise ProtocolError(-32602, "Unsupported parameter for this timeline action")
+                 if name == "carbon_drawing":
+                     action = arguments.get("action", "status")
+                     if action != "start" and set(arguments) - {"action"}:
+diff --git a/tools/test_carbon_mcp.py b/tools/test_carbon_mcp.py
+index acbb8f8..cfc1e4a 100644
+--- a/tools/test_carbon_mcp.py
++++ b/tools/test_carbon_mcp.py
+@@ -59,7 +59,7 @@ class ProtocolTests(unittest.TestCase):
+     def test_tools_list_and_invalid_cursor(self):
+         initialize(self.server)
+         tools = self.server.dispatch(request("tools/list"))["result"]["tools"]
+-        self.assertEqual(len(tools), 21)
++        self.assertEqual(len(tools), 22)
+         self.assertEqual(len({t["name"] for t in tools}), len(tools))
+         for tool in tools:
+             self.assertEqual(tool["inputSchema"]["type"], "object")
+@@ -145,6 +145,31 @@ class ProtocolTests(unittest.TestCase):
+             self.assertIn("result", self.server.dispatch(request("tools/call", {"name": "carbon_workshop", "arguments": arguments})))
+             self.assertEqual(self.app.calls[-1], ("carbon_workshop", arguments))
+
++    def test_timeline_action_arguments(self):
++        initialize(self.server)
++        revisions = {"expected_revision": 7, "expected_timeline_revision": 2}
++        invalid = [{"action": "enable", "expected_revision": 7},
++                   {"action": "status", "operation": {}},
++                   {"action": "edit", "feature_id": 1, **revisions},
++                   {"action": "append", "operation": {}, "feature_id": 1, **revisions},
++                   {"action": "suppress", "feature_id": 1, **revisions},
++                   {"action": "marker", "position": -1, **revisions},
++                   {"action": "save", **revisions},
++                   {"action": "cancel", "expected_revision": 7, "expected_timeline_revision": True}]
++        for arguments in invalid:
++            self.assertIn("error", self.server.dispatch(request("tools/call", {"name": "carbon_timeline", "arguments": arguments})))
++        self.assertEqual(self.app.calls, [])
++        valid = [{"action": "status", "limit": 20}, {"action": "panel"}, {"action": "enable", **revisions},
++                 {"action": "append", "operation": {"type": "hole", "units": "mm"}, "label": "Mounting hole", **revisions},
++                 {"action": "edit", "feature_id": 1, "operation": {"type": "hole", "units": "mm"}, **revisions},
++                 {"action": "suppress", "feature_id": 1, "suppressed": True, **revisions},
++                 {"action": "marker", "position": 0, **revisions},
++                 {"action": "cancel", **revisions},
++                 {"action": "save", "path": "/tmp/part.carbon-timeline", **revisions}]
++        for arguments in valid:
++            self.assertIn("result", self.server.dispatch(request("tools/call", {"name": "carbon_timeline", "arguments": arguments})))
++            self.assertEqual(self.app.calls[-1], ("carbon_timeline", arguments))
++
+     def test_ui_visibility_and_space(self):
+         initialize(self.server)
+         arguments = {"visible": False, "nurbs": False, "gizmo_space": "world"}

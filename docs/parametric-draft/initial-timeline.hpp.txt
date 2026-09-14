@@ -1,0 +1,131 @@
+#pragma once
+// Experimental typed body-feature history. Render state belongs to the App.
+#include "geom/ops.hpp"
+#include <compare>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+
+namespace photon::timeline {
+using FeatureId = uint64_t;
+
+// producer=0 addresses a seed solid; otherwise ordinal addresses the stable
+// output position of one producing feature. It never stores a replay body ID.
+struct BodyKey {
+    FeatureId producer = 0;
+    uint32_t ordinal = 0;
+    auto operator<=>(const BodyKey&) const = default;
+};
+
+struct Feature {
+    FeatureId id = 0;
+    std::string label;
+    geom::GeometryOp operation;
+    std::vector<BodyKey> targets; // same order as the typed operation body slots
+    bool suppressed = false;
+};
+
+struct Document {
+    std::shared_ptr<const EditMesh> seed;
+    std::string seed_source;
+    std::vector<Feature> features;
+    size_t marker = 0; // evaluated prefix length, including suppressed entries
+    uint64_t revision = 0;
+    FeatureId next_id = 1;
+};
+
+using BodyMap = std::map<BodyKey, uint32_t>;
+using Evaluator = std::function<geom::OperationResult(const EditMesh&, const geom::GeometryOp&)>;
+struct Progress {
+    FeatureId feature = 0;
+    size_t completed = 0, total = 0;
+    double evaluate_ms = 0;
+};
+struct ReplayResult {
+    geom::OpStatus status = geom::OpStatus::EvaluatorFailure;
+    FeatureId failed_feature = 0;
+    std::string detail;
+    EditMesh mesh; // valid only on complete success; never a partial prefix
+    BodyMap bodies;
+    std::vector<Progress> timings;
+    bool ok() const { return status == geom::OpStatus::Ok; }
+};
+
+// Expand all-body defaults once and bind actual current targets to their
+// semantic producer references. Initial slice refuses face/edge addressing
+// and multiple-input body producers until stable output correspondence lands.
+bool capture_feature(FeatureId id, const geom::GeometryOp&, const EditMesh& before,
+                     const BodyMap& identities, const std::string& label,
+                     Feature* out, std::string* error = nullptr);
+
+// Pure replay of a candidate. Run on a worker; cancellation is checked before
+// and after each indivisible geom::evaluate, including before publication.
+// The App publishes one complete candidate only when both expected revisions
+// still match; that main-thread transaction is intentionally outside this API.
+ReplayResult replay(const Document& candidate,
+                    const std::function<bool()>& cancelled = {},
+                    const std::function<void(const Progress&)>& progress = {},
+                    const Evaluator& evaluator = geom::evaluate);
+
+// One self-contained native file: metadata plus a checksummed binary seed.
+// Save never replaces an existing file or symlink. Load does not replay.
+bool save_document(const Document&, const std::string& path, std::string* error = nullptr);
+bool load_document(const std::string& path, Document*, std::string* error = nullptr);
+
+struct State {
+    Document document;
+    BodyMap bodies;
+    bool enabled = false, attached = true;
+};
+struct Completed {
+    State state;
+    EditMesh mesh;
+    std::vector<Progress> timings;
+    uint64_t job_id = 0;
+};
+
+class Controller {
+public:
+    Controller() = default;
+    ~Controller();
+    Controller(const Controller&) = delete;
+    Controller& operator=(const Controller&) = delete;
+    const State& snapshot() const { return state_; }
+    uint64_t revision() const { return revision_; }
+    uint64_t job_id() const { return job_id_; }
+    bool pending() const { return bool(job_); }
+    Progress progress() const;
+    const std::string& status() const { return status_; }
+    const std::string& outcome() const { return outcome_; }
+    FeatureId failed_feature() const { return failed_feature_; }
+    bool enable(const EditMesh& seed, const std::string& source, uint64_t geometry_revision,
+                std::string* error = nullptr); // explicit enable/rebase, no mesh mutation
+    void restore(State state, uint64_t geometry_revision); // undo/redo, cancels pending job
+    void publish(State state, uint64_t geometry_revision); // root calls after one mesh+history undo entry
+    void adopt_geometry_revision(uint64_t geometry_revision); // only after App verified unchanged mesh
+    void detach(const std::string& reason);
+    bool append(const geom::GeometryOp&, const EditMesh& before, uint64_t geometry_revision,
+                const std::string& label, std::string* error = nullptr);
+    bool edit(FeatureId, const geom::GeometryOp&, uint64_t geometry_revision, std::string* error = nullptr);
+    bool suppress(FeatureId, bool suppressed, uint64_t geometry_revision, std::string* error = nullptr);
+    bool set_marker(size_t, uint64_t geometry_revision, std::string* error = nullptr);
+    bool open(const std::string& path, uint64_t geometry_revision, std::string* error = nullptr);
+    bool save(const std::string& path, std::string* error = nullptr) const;
+    void cancel();
+    // Nonblocking. Drains failures internally; successful candidate does not
+    // mutate committed state until the caller publishes its single transaction.
+    bool take_completed(uint64_t current_geometry_revision, Completed*);
+private:
+    struct Job;
+    std::shared_ptr<Job> job_;
+    State state_;
+    uint64_t revision_ = 0, geometry_revision_ = 0, job_id_ = 0;
+    FeatureId failed_feature_ = 0;
+    std::string status_, outcome_ = "idle";
+    bool ready(uint64_t geometry_revision, std::string* error);
+    bool launch(Document candidate, uint64_t geometry_revision, std::string* error,
+                const std::string& load_path = {});
+    void install(State state, uint64_t geometry_revision);
+};
+} // namespace photon::timeline

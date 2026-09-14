@@ -1,0 +1,160 @@
+# Experimental Carbon timeline proposal
+
+Draft only, 2026-09-14. No repository file has been changed for this proposal.
+
+## First user-visible slice
+
+Start from the current mesh with an explicit Enable history action. It becomes
+the immutable seed; native STEP remains a referenced source, never an exact
+edited B-rep. Record subsequent typed body operations as ordered features.
+Use a narrow bottom strip above the lighting drawer with an origin tile,
+operation chips, suppression marks and a draggable end marker. Clicking a chip
+opens its typed parameters in the right inspector. Enter or Apply replays;
+pointer motion edits only a disposable parameter draft. A failed feature is
+red with a specific error, later candidates are blocked, and the prior complete
+document stays visible. The strip labels the whole mode Experimental.
+
+Initial editable tools: standalone/profile Add/Cut/Intersect extrusion, Hole,
+Pocket, Transform/Delete/Boolean bodies, plus single-input Mirror, Split and
+Linear/Circular Pattern. Primitive creation can be an initial seed or lower to
+an extrusion later. Frame rail records, NURBS pole editing and free mesh surgery
+remain separate workflows for this slice.
+
+## Why the existing mesh undo stack is insufficient
+
+`App::commit_geom_op` already holds an immutable input, calls `geom::evaluate`,
+and publishes exactly once with `push_undo`. The global 32-entry stack stores
+whole mesh revisions and lockstep Frame/NURBS state. It cannot re-evaluate an
+earlier parameter. Add a separate small timeline document snapshot to each
+global undo revision; share its immutable seed by `shared_ptr<const EditMesh>`.
+Undo and redo restore both mesh and timeline through the same global commands.
+Do not create a second independent feature-history undo button.
+
+`src/operation_json.cpp` is a strict parser for all 12 GeometryOp variants.
+It has no encoder yet. Add `operation_json(const GeometryOp&)` beside it using
+canonical millimeter values, preserve frame X/Z, all profile loops and matrix
+columns, and round-trip every variant through the existing parser. Do not
+persist display labels as operation semantics.
+
+## Canonical records and public API
+
+`TimelineDocument`: shared immutable seed, seed URI/hash, explicit `mm` units,
+ordered records, evaluated-prefix marker, monotonic feature ID and timeline
+revision. `Feature`: stable ID, user name, typed GeometryOp, body-reference
+bindings and suppression state. The evaluated mesh and feature timing/status
+rows are disposable results.
+
+The drafted `timeline.hpp/.cpp` implement pure capture/replay and semantic body
+binding. They are syntax-checked only; they are not yet an integrated product.
+Add a main-thread `TimelineController` with:
+
+```cpp
+enable(seed, source, geometry_revision);
+append(op, label, expected_revision);
+edit(feature_id, candidate_same_type_op, expected_revision);
+set_suppressed(feature_id, bool, expected_revision);
+set_marker(prefix_count, expected_revision);
+cancel();
+poll();
+take_completed(expected_geometry_revision, CompletedTransaction*);
+```
+
+All editing calls construct a candidate document; none mutate committed state.
+Appending while the marker is before the end fails with `Return to end or
+explicitly discard later features`. Do not silently delete the suffix.
+Suppression retains the record and ID; it is different from deleting history.
+Changing a feature's kind or target requires a separate explicit reselect
+operation, not an accidental side effect of a numeric parameter edit.
+
+## Body and topology references
+
+Raw solid IDs are insufficient: suppressing an early pattern can move later
+IDs, and deleting the highest solid causes `EditMesh` to reuse that integer.
+Bind targets as `{producer_feature_id, output_ordinal}`; producer zero means
+the original seed solid ID. Replay resolves these keys to current mesh IDs,
+retires a consumed identity immediately, and rejects missing upstream outputs.
+Expand implicit all-body Hole/Pocket/Cut targets once at capture. A later
+created body must not become an accidental target of an earlier all-body cut.
+
+Single-input body producers make output ordinals meaningful (pattern copy
+number, negative split half, one mirror copy). Multi-input Split can change
+which bodies intersect a moved plane while retaining the same output count;
+multi-body copies can reorder by face traversal. Refuse these producers until
+the evaluator returns explicit source-body-to-created-body correspondence.
+
+OffsetFace/ChamferEdges use unstable face/edge indices. The first slice refuses
+these records. A bounded follow-up may capture target-body geometry/topology
+fingerprints plus owning BodyKey and permit replay only when the input target
+body is unchanged. Otherwise stop with `Reselect target`; never guess the
+nearest face or edge. General topological naming remains outside this slice.
+
+## Replay, cancellation and publication
+
+One background worker evaluates a candidate from seed through the marker.
+Check cancellation before and after every `geom::evaluate` and before
+publication. The evaluator has no cancellation argument, so a single Manifold
+call cannot currently be interrupted: UI says `Cancelling after current
+operation`. The worker never calls ImGui, Vulkan or mutates App state.
+
+Each request captures a job generation, timeline revision and App geometry
+revision. Main-thread publication requires all three to still match and no
+cancel request. On success call one global `push_undo`, then atomically publish
+mesh, timeline, resolved body map and selection once. On failure/cancel/stale
+result discard the candidate mesh; report failed feature ID and stable
+OpStatus. Never publish the last successful prefix of a failed replay.
+Editing the parameters again launches a new candidate from the last committed
+timeline, while optional red parameter drafts remain visibly uncommitted.
+
+The first implementation copies the seed and carries only one working mesh;
+it does not cache a full mesh after every feature. Cap features at 4096 and
+retain current operation size bounds. Later add LRU checkpoints only with a
+measured byte budget, invalidating checkpoints at/after the earliest changed
+feature. Full replay is acceptable for this experimental slice but must not
+run while dragging a slider.
+
+## External edits, source preservation and persistence
+
+Every unrecorded mesh mutation must detach history immediately, independently
+of whether the UI is visible. Reject Apply while detached; show an explicit
+Rebase from current mesh action to start a new seed/history. Never silently
+discard Frame/NURBS metadata or reset history after a generic transform.
+Where feasible, existing whole-body transforms can lower to TransformBodies
+only while history is enabled; mesh-point and topology surgery remain outside.
+
+Use a new `.carbon-timeline` document with schema/version, `units:mm`, seed
+asset URI plus SHA256, feature records and marker. Store a project-owned seed
+`.carpart` beside the manifest, publish with a new-only atomic save transaction,
+and retain the imported source URI as provenance. Load validates the full
+candidate and asset hash before replay; it publishes nothing on malformed
+operation, missing seed, missing reference or replay failure. A saved evaluated
+mesh may be a hash-keyed cache, never a replacement for the seed and operations.
+
+## Shared UI and MCP commands
+
+`carbon_timeline` actions: status/enable/append/edit/suppress/marker/cancel,
+plus new-only save/open if persistence lands in the same slice. Use stable
+feature IDs and explicit expected App/timeline revisions. Operation payloads
+use the strict existing schema. Status returns active/detached, job ID,
+committed revision, marker, feature labels/types/suppression, failed feature,
+timing and cancellation-pending state. A launch response is not success; await
+job completion. Both ImGui and MCP call the controller methods above.
+
+## Acceptance tests before integration claims
+
+1. Extrude block, cut hole, edit extrusion height: valid end result and one undo.
+2. Suppress independent feature: correct remaining result and one undo.
+3. Suppress producer used downstream: InvalidTargets, unchanged prior document.
+4. Suppress unrelated producer: later body IDs change but semantic refs resolve.
+5. Delete highest body then create another: old dependency remains missing.
+6. Change pattern count below a referenced copy: fail, never retarget another copy.
+7. Edit Hole to invalid diameter: evaluator failure, no candidate publication.
+8. Cancel before first, between ops, after evaluator, and immediately before
+   publication: no mesh/history revision or undo entry changes.
+9. Completion after external geometry revision changes: stale result discarded.
+10. Rollback marker 0/middle/end, suppressed entries and append-behind-marker
+    failure; failed rollback leaves committed marker and geometry intact.
+11. Global undo/redo restores native history plus mesh, including UI-hidden flow.
+12. Unit/typed-op round-trip, malformed/duplicate feature IDs and missing hashes.
+13. Material and unaffected seed-body identity preserved through replay.
+14. Live UI/MCP: actual parameter editing, suppression, rollback, cancel, save
+    copy and reload—not only standalone evaluator tests.

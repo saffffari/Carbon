@@ -1,0 +1,128 @@
+#include "timeline.hpp"
+#include <algorithm>
+#include <set>
+#include <type_traits>
+
+namespace photon::timeline {
+namespace {
+std::vector<uint32_t> live_bodies(const EditMesh& mesh) {
+    std::set<uint32_t> bodies(mesh.tri_solid.begin(), mesh.tri_solid.end());
+    return {bodies.begin(), bodies.end()};
+}
+std::vector<uint32_t*> body_slots(geom::GeometryOp& operation) {
+    std::vector<uint32_t*> result;
+    auto append = [&](auto& values) { for (auto& id : values) result.push_back(&id); };
+    std::visit([&](auto& op) {
+        using T = std::decay_t<decltype(op)>;
+        if constexpr (std::is_same_v<T, geom::BooleanBodies>) { append(op.lhs); append(op.rhs); }
+        else if constexpr (std::is_same_v<T, geom::ExtrudeProfile> ||
+                           std::is_same_v<T, geom::Hole> || std::is_same_v<T, geom::Pocket>) append(op.targets);
+        else if constexpr (!std::is_same_v<T, geom::OffsetFace> &&
+                            !std::is_same_v<T, geom::ChamferEdges>) append(op.bodies);
+    }, operation);
+    return result;
+}
+bool supported(const geom::GeometryOp& operation) {
+    return std::visit([](const auto& op) {
+        using T = std::decay_t<decltype(op)>;
+        if constexpr (std::is_same_v<T, geom::OffsetFace> || std::is_same_v<T, geom::ChamferEdges>) return false;
+        else if constexpr (std::is_same_v<T, geom::SplitBodies> || std::is_same_v<T, geom::MirrorBodies> ||
+                           std::is_same_v<T, geom::LinearPattern> || std::is_same_v<T, geom::CircularPattern>)
+            return op.bodies.size() == 1;
+        else return true;
+    }, operation);
+}
+void expand_targets(geom::GeometryOp& operation, const EditMesh& mesh) {
+    std::visit([&](auto& op) {
+        using T = std::decay_t<decltype(op)>;
+        if constexpr (std::is_same_v<T, geom::Hole> || std::is_same_v<T, geom::Pocket>) {
+            if (op.targets.empty()) op.targets = live_bodies(mesh);
+        } else if constexpr (std::is_same_v<T, geom::ExtrudeProfile>) {
+            if (op.targets.empty() && op.mode != geom::BoolMode::Add) op.targets = live_bodies(mesh);
+        }
+    }, operation);
+}
+} // namespace
+
+bool capture_feature(FeatureId id, const geom::GeometryOp& operation, const EditMesh& before,
+                     const BodyMap& identities, const std::string& label,
+                     Feature* out, std::string* error) {
+    auto reject = [&](const char* message) { if (error) *error = message; return false; };
+    if (!out || id == 0) return reject("Feature needs a nonzero stable ID");
+    if (!supported(operation)) return reject("Initial timeline supports body operations and single-input body producers");
+    Feature candidate{id, label, operation};
+    expand_targets(candidate.operation, before);
+    std::map<uint32_t, BodyKey> inverse;
+    for (const auto& [key, body] : identities) inverse.emplace(body, key);
+    const auto live = live_bodies(before);
+    for (const auto* body : body_slots(candidate.operation)) {
+        const auto found = inverse.find(*body);
+        if (found == inverse.end() || !std::binary_search(live.begin(), live.end(), *body))
+            return reject("Selected body has no live timeline identity");
+        candidate.targets.push_back(found->second);
+    }
+    *out = std::move(candidate);
+    if (error) error->clear();
+    return true;
+}
+
+ReplayResult replay(const Document& candidate, const std::function<bool()>& cancelled,
+                    const std::function<void(const Progress&)>& progress, const Evaluator& evaluator) {
+    ReplayResult result;
+    const auto stop = [&] { return cancelled && cancelled(); };
+    const auto reject = [&](geom::OpStatus status, FeatureId id, std::string detail) {
+        result.status = status; result.failed_feature = id; result.detail = std::move(detail);
+        return std::move(result);
+    };
+    if (!candidate.seed || candidate.marker > candidate.features.size() || candidate.features.size() > 4096)
+        return reject(geom::OpStatus::InvalidParams, 0, "Invalid timeline seed, marker or feature count");
+    if (stop()) return reject(geom::OpStatus::Cancelled, 0, "Replay cancelled");
+    EditMesh mesh = *candidate.seed;
+    BodyMap identities;
+    for (uint32_t id : live_bodies(mesh)) identities[{0, id}] = id;
+    std::set<FeatureId> seen;
+    for (const auto& feature : candidate.features)
+        if (feature.id == 0 || !seen.insert(feature.id).second)
+            return reject(geom::OpStatus::InvalidParams, feature.id, "Duplicate or zero feature ID");
+    for (size_t index = 0; index < candidate.marker; ++index) {
+        const auto& feature = candidate.features[index];
+        if (stop()) return reject(geom::OpStatus::Cancelled, feature.id, "Replay cancelled");
+        if (feature.suppressed) continue;
+        if (!supported(feature.operation))
+            return reject(geom::OpStatus::Unsupported, feature.id, "This operation requires stable face/edge or multi-output correspondence");
+        auto operation = feature.operation;
+        const auto slots = body_slots(operation);
+        if (slots.size() != feature.targets.size())
+            return reject(geom::OpStatus::InvalidParams, feature.id, "Body binding count differs from operation targets");
+        const auto live = live_bodies(mesh);
+        for (size_t i = 0; i < slots.size(); ++i) {
+            const auto found = identities.find(feature.targets[i]);
+            if (found == identities.end() || !std::binary_search(live.begin(), live.end(), found->second))
+                return reject(geom::OpStatus::InvalidTargets, feature.id, "Required upstream body is suppressed, absent or consumed");
+            *slots[i] = found->second;
+        }
+        const auto step = Progress{feature.id, index, candidate.marker, 0};
+        if (progress) progress(step);
+        auto evaluated = evaluator(mesh, operation);
+        if (stop()) return reject(geom::OpStatus::Cancelled, feature.id, "Replay cancelled after current operation");
+        if (!evaluated.ok()) return reject(evaluated.status, feature.id, evaluated.detail);
+        // EditMesh can reuse the former highest solid ID after deletion.
+        // Retire consumed identities immediately so a later fresh solid can
+        // never satisfy a dependency on that old, deleted body by coincidence.
+        const auto next_live = live_bodies(evaluated.mesh);
+        std::erase_if(identities, [&](const auto& entry) {
+            return !std::binary_search(next_live.begin(), next_live.end(), entry.second) ||
+                   std::find(evaluated.new_bodies.begin(), evaluated.new_bodies.end(), entry.second) != evaluated.new_bodies.end();
+        });
+        for (size_t i = 0; i < evaluated.new_bodies.size(); ++i)
+            identities[{feature.id, uint32_t(i)}] = evaluated.new_bodies[i];
+        mesh = std::move(evaluated.mesh);
+        result.timings.push_back({feature.id, index + 1, candidate.marker, evaluated.timing.total_ms});
+    }
+    if (stop()) return reject(geom::OpStatus::Cancelled, 0, "Replay cancelled before publication");
+    result.mesh = std::move(mesh);
+    result.bodies = std::move(identities);
+    result.status = geom::OpStatus::Ok;
+    return result;
+}
+} // namespace photon::timeline

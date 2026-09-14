@@ -1,0 +1,81 @@
+# Carbon continuation handoff
+
+**Stopped at Alex's explicit request to conserve credits. Do not resume work until asked.**
+
+## Git and runnable state
+
+- Verified consolidated baseline: `a92916e` on `codex/carbon-consolidated`.
+- Baseline is one commit above `origin/main` (`15ac9b8`), incorporating the working linear `main` and `aluprofile` branches plus the previously uncommitted implementation.
+- Original `main`, `aluprofile` and `delta-force` refs are preserved. Nothing was pushed.
+- Current branch: `codex/parametric-carbon`, created **after** baseline verification and commit.
+- Product source on this branch is identical to `a92916e`. Incomplete timeline integration was removed at the stop request; its draft is preserved under `docs/parametric-draft/` as noncompiled text.
+- Existing `build/carbon` is the GPU-tested baseline binary. No timeline is active in it.
+- Read README.md, GEOMETRY.md and DESIGN.md completely before changes. The user's explicit expanded scope authorizes assemblies, drawings, bounded NURBS and a separate parametric experiment despite the older narrow product invariant in AGENTS.md.
+
+## Completed baseline, with evidence
+
+See `docs/CONSOLIDATION.md` for the integrated status and `docs/CARBON_RESEARCH.md` for the substantial official-doc/GitHub/arXiv research (54 references). Do not redo that research from scratch.
+
+- Face selection defaults to local face axes. Overlay switches Face/Auto, World and Object (Object is an inferred geometric frame, not an original retained transform).
+- Large orange points, heavier selection edges, semantic idle tool/selection wire colors; Ctrl second-edge loop and Ctrl+Shift additive loop selection with ambiguity rejection.
+- Light XY/XZ/YZ grids in 3D/split views; frozen sketch planes, construction references, endpoint/intersection/midpoint/edge snaps, Shift orthogonal placement and numeric line length.
+- Restrained glass UI; materials/lighting bottom drawer; Home searchable editable saved shortcuts. F5 NURBS, F7 drawings, F8 Workshop, F9 materials/lighting. HDRI ground projection controls and Alt+Left/Right HDRI cycling.
+- Progressive RTX display denoising, cached HDRI thumbnails, lazy RT build, cached expensive inspector/BOM/gizmo work. Actual GPU verification used RTX 4090.
+- Native rational untrimmed NURBS patch authoring and pole editing with derived open mesh, new-only save and native undo integration. This is not trimmed solid NURBS or exact edited STEP.
+- Workshop component/source/BOM/manufacturing/electrical records, real item catalog bridge, rail/connection/mount records and materialization, right-side powered light/display controls, physical-OD rounded orthogonal cable display. Unknown quotes/prices remain unknown. Catalog cache is generated locally, not committed.
+- 21 real MCP tools over opt-in same-user Unix socket, revision guards, manual command path, native NURBS lifecycle, Workshop transactional records and async drawing jobs. See `docs/MCP.md`; no simulated fallback.
+- Measurement inspector; blank optional export title fields/client/stamp; multipage 11x17 landscape black vector PDF/SVG plus BOM and four 5120x2880 SVG technical views (optional PNG). Authentic stamp may be supplied; none invented.
+- OBJ/OFF/GLB/3MF exports and OFF/GLB imports, in addition to existing loaders/exporters. New-only exports preserve imported sources.
+
+Verification completed before baseline commit:
+
+- Full build and 29/29 registered CTest executables passed, including 905 explicitly counted checks plus additional assertion/transport tests.
+- Python MCP 25 tests and drawing exporter 6 tests passed.
+- Complete live MCP acceptance passed after the final overlay, HDRI cache and axon fixes: `/tmp/carbon-live-mcp-ma0cods4/result.json`.
+- Actual cached HDRI panorama verified: `/tmp/carbon-thumbnail-mcp-kijqoz_y/progress/photon-20260914-010143-514-1.png`.
+- Large real assembly: 338 live bodies / 733,060 committed triangles, approximately 183,200 displayed triangles, available in 2.34 seconds; idle averages ~345 FPS shaded / ~329 FPS four-view, framebuffer 4352x3264. These are idle observations, not orbit or worst-case benchmarks. `/tmp/carbon-scene-probe-s5qo5gyo/result.json`.
+- Tiny warm launch observed ~0.74 seconds, not a general instant-launch guarantee. Early cube image variation fell ~33% in one denoiser comparison; this is not a ground-truth noise or FPS benchmark.
+- Persistent local review artifacts (gitignored): `output/carbon-review/`, including `assembly-four-views.png`, `cable-inspector.png`, `final-drawings/drawings.pdf`, `hole-drawings/`, and test reports. Latest correct axon is in final-drawings/hole-drawings, not the older drawings folder.
+- Pure black, round-joined <=1 pt PDF/SVG audit passed. Use bundled Python for `tools/audit_drawing_exports.py` because system Python lacks pypdf.
+
+## Next implementation: experimental timeline
+
+The user asked to verify baseline, commit, then branch and **attempt** Fusion-style non-destructive history. Branch exists; implementation remains unfinished. `docs/parametric-draft/` contains:
+
+- `initial-DESIGN.md.txt`: design, scope, semantic references, replay and test plan.
+- `initial-timeline.*.txt`: earlier syntax-checked pure replay sketch.
+- `unfinished-integration.patch.txt`: withdrawn App/undo/F6/MCP-schema hooks. **Do not apply blindly.** No implemented app handler or tested controller accompanies the schema changes.
+
+Agreed direction:
+
+1. Immutable mesh seed + typed operation records, stable feature IDs, suppression, rollback prefix; shared seed in global undo snapshots. Existing geometry stays mesh-backed.
+2. Semantic body references `{producer_feature_id, output_ordinal}`. Expand implicit all-body targets at capture. Retire consumed IDs immediately, since the mesh can reuse deleted numeric IDs.
+3. First slice supports profile extrusion, hole/pocket, body transforms/delete/boolean and single-input mirror/split/pattern. Refuse unstable face/edge targets and ambiguous multi-input producers until identity correspondence exists.
+4. Worker replay produces a candidate only. Main thread publishes whole mesh and native history together with exactly one global undo entry. Failure, cancellation or stale geometry/history revision publishes nothing. Cancellation can only interrupt between indivisible evaluator calls.
+5. Manual UI and MCP use the same controller. A narrow bottom timeline strip above materials drawer, selectable feature chips, explicit parameter draft Apply/Cancel, suppression and marker control; no replay per pointer movement. F6 was planned, not present in baseline.
+6. Controller snapshot/restore must preserve monotonic revision guards across undo. App `geometry_rev_` also increments for visibility and preview uploads; do not mistake those for committed geometry changes. Proposed cached mesh fingerprint only when revision differs, outside active preview; actual unrecorded mesh mutation detaches history and requires explicit rebase.
+7. Prevent concurrent model mutations during replay. `transform_active()` was proposed to include pending replay, but Escape/cancel and publication need explicit handling to avoid resetting geometry from an empty preview backup.
+8. Native new-only `.carbon-timeline` persistence needs validated seed + typed operation encoding, exact units, bounded schema and deterministic replay; no imported-source overwrite. Current operation JSON parser exists; encoder was only drafted.
+9. Live acceptance must exercise edited earlier hole/extrusion parameters, independent/dependent suppression, rollback, invalid parameters, cancellation, stale revisions, global undo/redo with UI hidden, save/reload and no body-ID retargeting.
+
+## Remaining broader user goals / limits
+
+Do not claim the full original request is complete. Baseline has substantial working foundations, but these remain further work:
+
+- Complete robust general sketch constraints, richer placement/construction and persistent operation-provenance wire colors (current colors reflect tool/selection classes).
+- General NURBS surfacing, trimming/continuity, editable exact B-rep/STEP round-trip and robust topological naming.
+- Exhaustive verified catalog coverage/prices, automated screw/panel-fastener selection with dimensional engagement/clearance validation. Never invent official CAD provenance, price or availability.
+- Automatic datasheet extraction and comprehensive pin/electrical checks; obstacle-aware route planning, realistic packing/clearance and manufacturing validation. Existing shared route is a labeled bundle envelope, not individually packed conductors.
+- Full illustrated step-by-step manufacturing/assembly manual and machine-shop-ready feature dimensions, sections, tolerances, hole/thread callouts, exploded views and manufacturing signoff. Current sheet generator handles overall dimensions/views/notes/BOM, not this complete automation.
+- Performance profiling with moving cameras and genuinely complex visible scenes; improved emissive sampling/noise. No NVIDIA ML renderer/CAD model was integrated just because it appeared in research. License/runtime/evidence gates are documented.
+- surf_board source requirements were found at `/home/alex/manifold/ARCHIVE/2026-07-29_manifold-archive/staging/board_rack/surf_board/README.md`; consult research notes and Workshop docs for provenance.
+
+## Practical environment notes
+
+- One owner for global CMake/Ninja builds; concurrent builds previously corrupted the derived Ninja dependency log. Repaired already; do not rebuild everything unnecessarily.
+- Build/check commands: `cmake --build build -j`; `ctest --test-dir build --output-on-failure -j4`; `git diff --check`.
+- Desktop GPU and Unix socket tests require sandbox escalation here; sandbox restrictions are not product failures. No native CUA available.
+- Bundled Python: `/home/alex/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3`.
+- Use isolated `CARBON_SETTINGS_PATH`, `CARBON_RECOVERY_PATH` and socket paths for live tests; don't alter Alex's settings/recovery.
+- The architectural drawing skill is mandatory for drawings. Real installed Neue Haas fonts are used without copying restricted fonts into the repo; vectors pure black <=1 pt.
+- Leave existing private catalog cache and user screenshots alone. No remote push, publication or system installation was performed.
