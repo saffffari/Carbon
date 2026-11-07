@@ -18,7 +18,6 @@ layout(push_constant) uniform PC {
     float vignette_soft;  // feather width of the vignette falloff
     int   tonemapper;     // 0 = ACES, 1 = AgX-ish, 2 = Reinhard
     float _pad;           // keep the block 16-byte aligned
-    uvec4 glass_rects[3]; // five rectangles, each two UNORM16-packed coordinate pairs
 } pc;
 
 layout(location = 0) out vec4 frag_color;
@@ -65,29 +64,7 @@ void main() {
     // 1:1 pixel fetch — HDR target and swapchain share resolution.
     ivec2 px = ivec2(gl_FragCoord.xy);
     vec2 uv = gl_FragCoord.xy / vec2(textureSize(u_hdr, 0));
-    bool glass = false;
-    for (int i = 0; i < 5; ++i) {
-        uvec4 packed = pc.glass_rects[i / 2];
-        vec4 r = vec4(unpackUnorm2x16(packed[(i % 2) * 2]),
-                      unpackUnorm2x16(packed[(i % 2) * 2 + 1]));
-        glass = glass || (r.z > r.x && r.w > r.y &&
-                 all(greaterThanEqual(uv, r.xy)) && all(lessThanEqual(uv, r.zw)));
-    }
-
-    vec3 c;
-    if (glass) {
-        // 5x5 binomial blur with spaced taps: a readable ~12 px frost. Only
-        // material pixels pay for it; the opaque viewport remains untouched.
-        const float weights[5] = float[](1.0, 4.0, 6.0, 4.0, 1.0);
-        c = vec3(0.0);
-        for (int y = -2; y <= 2; ++y)
-            for (int x = -2; x <= 2; ++x)
-                c += texelFetch(u_hdr,
-                     clamp(px + ivec2(x, y) * 3, ivec2(0), textureSize(u_hdr, 0) - 1), 0).rgb *
-                     (weights[x + 2] * weights[y + 2] / 256.0);
-    } else {
-        c = texelFetch(u_hdr, px, 0).rgb;
-    }
+    vec3 c = texelFetch(u_hdr, px, 0).rgb;
 
     // 1) exposure + white balance (linear scene-referred).
     c *= pc.exposure;
@@ -118,10 +95,6 @@ void main() {
     float vig = smoothstep(pc.vignette_radius,
                            pc.vignette_radius + max(pc.vignette_soft, 1e-3), d);
     mapped *= mix(1.0, 1.0 - clamp(pc.vignette, 0.0, 1.0), vig);
-
-    // Neutral graphite is the material invariant. Semantic color belongs to
-    // controls and state, never the primary panel fill.
-    if (glass) mapped = mapped * 0.34 + vec3(0.026);
 
     frag_color = vec4(mapped, 1.0); // linear-ish; the sRGB swapchain encodes on store
 }

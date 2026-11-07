@@ -81,6 +81,14 @@ or any other external kernel define the product interaction model.
   and commits through the exact `OffsetFace` operation for planar faces on
   closed solids, with the mesh edit as labeled fallback.
 - `src/primitives.*` generates mesh primitives.
+- `src/grid_renderer.*` + `shaders/grid.*` draw the construction grid as one
+  analytically antialiased quad (fixed real-unit decade cascade). A blank
+  document starts empty, framed as a one-metre bench; `commit_geom_op`
+  refits the camera when a commit creates the first body or triples the
+  scene radius.
+- `carbon_input` (`src/app_agent.cpp`) injects pointer/keyboard events via the
+  ImGui GLFW callbacks; `App::cursor_pos()` is the one cursor read and honors
+  the injected position.
 - STL/PLY are the current edit exports. Exact edited STEP round-trip is not
   implemented.
 - Transform previews run on the GPU; solid-op commits run synchronously on the
@@ -122,7 +130,14 @@ cmake --build build -j
 
 - Run `git diff --check` before handoff.
 - Do not claim a feature works because it compiles; exercise its final
-  user-facing command path when possible.
+  user-facing command path when possible. For anything a person clicks or
+  types, run `tools/carbon_review_session.py` (real pointer/keyboard events
+  through `carbon_input`) and look at the saved frames; add a scenario when
+  you add a workflow.
+- Visual rules are in DESIGN.md and are not preferences: solid neutral
+  panels, no tint, no translucency, no borders around controls, orange only
+  for selection and the view cube, a neutral grid, color only on the four
+  edit modes and the gumball handles.
 - Preserve unrelated user changes in a dirty worktree.
 
 ## Documentation discipline

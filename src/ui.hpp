@@ -195,7 +195,6 @@ public:
               const char* fmt = "%.0f", bool wrap = false, float reset_to = 1e9f);
     float sidebar_width() const { return sidebar_w_; } // 0 while collapsed
     float menu_height() const { return menu_h_; }
-    const std::array<glm::vec4, 5>& backdrop_rects() const { return backdrop_rects_; }
     int prim_pending_ = -1; // MODEL > ADD picked this frame
     int prim_kind_ = 0;
 
@@ -238,7 +237,9 @@ private:
     SelectionReveal selection_reveal_;
     void selection_details(const SidebarState& s);
     void apply_theme();
-    void record_backdrop(size_t slot);
+    // Segmented-control cell: solid when active, text-only when idle.
+    bool segment(const char* label, bool active, const ImVec2& size = ImVec2(0, 0),
+                 const theme::C* active_ink = nullptr);
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkDescriptorPool pool_ = VK_NULL_HANDLE;
@@ -247,8 +248,6 @@ private:
     float dpi_ = 1.0f;
     float sidebar_w_ = 0.0f; // 0 while hidden
     float menu_h_ = 0.0f;
-    // Normalized top-left rectangles: sidebar, mode strip, display strip.
-    std::array<glm::vec4, 5> backdrop_rects_{};
     bool inited_ = false;
 };
 

@@ -162,7 +162,7 @@ glm::dvec2 App::sketch_cursor() const {
                 std::max(double(scene_radius_) * 1e-6, 1e-8))
             result = sketch_frame_.to_plane(glm::dvec3(cur_snap_.point));
         double mx, my;
-        glfwGetCursorPos(window_, &mx, &my);
+        cursor_pos(&mx, &my);
         const auto snap = profile_snap(sketch_frame_, sketch_loops_, sketch_refs_, sketch_pts_,
                                        last_vp_, last_viewport_, glm::vec2(mx, my));
         if (snap.valid()) result = snap.point;
@@ -631,7 +631,7 @@ void App::draw_sketch_overlay(ImDrawList* dl) {
 
     if (is_sketch_cmd(cmd_) && snap_on_) {
         double mx, my;
-        glfwGetCursorPos(window_, &mx, &my);
+        cursor_pos(&mx, &my);
         const auto snap = profile_snap(sketch_frame_, sketch_loops_, sketch_refs_, sketch_pts_,
                                        last_vp_, last_viewport_, glm::vec2(mx, my));
         if (snap.valid()) {

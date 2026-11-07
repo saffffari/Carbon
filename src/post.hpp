@@ -2,7 +2,6 @@
 #include "vk_context.hpp"
 
 #include <glm/glm.hpp>
-#include <array>
 
 namespace photon {
 
@@ -26,15 +25,6 @@ struct GradeParams {
 };
 static_assert(sizeof(GradeParams) == 80, "GradeParams must match the std430 PC block");
 
-struct TonemapParams {
-    GradeParams grade{};
-    // Five normalized rectangles, two packed UNORM16 coordinates per uint.
-    // Packing keeps grading + glass within the guaranteed 128-byte limit.
-    std::array<glm::uvec4, 3> glass_rects{};
-};
-static_assert(sizeof(TonemapParams) == 128,
-              "TonemapParams must fit Vulkan's guaranteed push constants");
-
 // Fullscreen pass that tonemaps + color-grades the HDR target onto the swapchain.
 class TonemapPass {
 public:
@@ -43,8 +33,7 @@ public:
 
     // Point the current frame's descriptor at hdr_view, apply the grade, then
     // draw fullscreen. Must be called inside a swapchain rendering pass.
-    void draw(const FrameContext& f, VkImageView hdr_view, const GradeParams& grade,
-              const std::array<glm::vec4, 5>& glass_rects);
+    void draw(const FrameContext& f, VkImageView hdr_view, const GradeParams& grade);
 
 private:
     VkDevice device_ = VK_NULL_HANDLE;

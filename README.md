@@ -4,8 +4,8 @@
 
 Carbon (formerly 6Photon — six protons, same nucleus) is element six of the
 2photon table: an extremely fast, NVIDIA-GPU-accelerated geometry viewer and
-manufacturing editor with a direct CAD command flow and restrained tinted-glass
-controls, built on the shared Photon engine.
+manufacturing editor with a direct CAD command flow and flat near-black
+instrument controls, built on the shared Photon engine.
 
 It is built to be the default opener for existing geometry and the fastest way
 to make small, valuable changes: enlarge a hole, add clearance, deepen a
@@ -239,11 +239,15 @@ supported files open in Carbon from the file manager.
 
 ## Controls
 
-The left sidebar contains identity, command line, selection/display modes,
-snap state, object tree and status. Its chevron or `H` collapses it. Materials
-and lighting live in the disclosable bottom drawer (`F9`), while compact tool
-controls can overlay the viewport. Home is the authoritative editable shortcut
-reference; this table lists defaults.
+The left sidebar leads with the Frame (rail) tools, then the object tree, the
+modeling tool grid and the collapsed item catalog; a pinned footer shows
+display mode, snap, units, triangle count and FPS. Its chevron or `H`
+collapses it. Snap, gumball, grid and hidden-line switches live in the VIEW
+menu. Materials and lighting live in the disclosable bottom drawer (`F9`);
+the axes/plane strip, mode strip and display icons overlay the viewport. A
+blank window opens as a one-metre bench with the 10 / 100 mm grid and no
+reference body: press `W` and lay the first rail. Home is the authoritative
+editable shortcut reference; this table lists defaults.
 
 | Input | Action |
 |---|---|
@@ -272,7 +276,7 @@ reference; this table lists defaults.
 | `Alt+M` | Mirror selection across a clicked planar face |
 | `V` | Split bodies with a clicked face plane |
 | `Alt+P` / `Alt+C` | Linear / polar array |
-| `W` | Frame rail: click + drag along an axis, type exact length; on a selected rail: retype length |
+| `W` | Frame rail: click start, drag along an axis, type exact length, Enter; RAIL stays armed for the next rail, `Esc` ends the run; on a selected rail: retype length |
 | `J` | Frame bracket: seat an angle-bracket set on the next open joint |
 | `N` | Frame mount: pick hole edges on an imported part, seat it on a T-slot |
 | Digits + `Enter` | Enter exact distance, angle, or factor |
@@ -329,6 +333,28 @@ Display modes are contour-and-edge wireframe, depth-aware ghosted, shaded with
 HDRI/SSAO/SSGI and ink edges, and a progressive RTX renderer with optional
 geometry-guided spatial denoising. The filter is a display pass over accumulated
 samples; it is not a calibrated convergence or performance guarantee.
-Drop additional `.hdr` files in `assets/hdri` or
+The construction grid is one antialiased quad resolved in `shaders/grid.frag`:
+a neutral 1 / 10 / 100 / 1000 mm cascade whose levels fade as they get dense,
+with no axis colors. Drop additional `.hdr` files in `assets/hdri` or
 `~/.config/carbon/hdri`. See [DESIGN.md](DESIGN.md) for the complete visual
 and interaction language.
+
+## Scripted review
+
+The app can be driven with real pointer and keyboard events through its
+agent socket (`carbon_input` in [docs/MCP.md](docs/MCP.md)), which exercises
+the same pick, marquee, command and numeric-entry paths a person uses:
+
+```sh
+python3 tools/carbon_review_session.py --scenario rails --out /tmp/review
+python3 tools/carbon_review_session.py --scenario select --out /tmp/review
+```
+
+Each scenario launches `build/carbon` with isolated settings, plays a
+storyboard (click, drag, Tab, W, type 400, Enter, screenshot) and copies the
+screenshots to `--out` as numbered steps with a `notes.txt`. `tools/carbon_drive.py`
+is the underlying client for one-off moves, clicks and keys against a running
+app. `CARBON_WINDOW_SIZE=WxH` pins the logical window size and
+`CARBON_NO_FOCUS=1` keeps a review window from taking the keyboard; both are
+set by the harness. A passed scenario is evidence the path works, not a
+substitute for looking at the frames.

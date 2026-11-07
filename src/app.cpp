@@ -89,10 +89,17 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode,
     if (!initial_file.empty()) {
         load_file(initial_file);
     } else {
-        // A blank window opens with a 10 mm reference cube — something to
-        // grab, measure against, and start cutting immediately.
-        add_primitive(0, 10.0f, 10.0f, 10.0f);
-        sel_.clear();
+        // A blank window is a rail workspace: nothing to delete first, the
+        // 10 / 100 mm grid reads as a floor at this distance, and W lays the
+        // first rail where you click.
+        int fbw = 0, fbh = 0;
+        glfwGetFramebufferSize(window_, &fbw, &fbh);
+        const float aspect = (fbh > 0) ? (float)fbw / (float)fbh : 16.0f / 9.0f;
+        scene_radius_ = 500.0f; // one metre of bench
+        camera_.set_scene_scale(scene_radius_);
+        camera_.fit(glm::vec3(0.0f), scene_radius_, aspect);
+        camera_.snap();
+        rebuild_grid();
         hint_.clear();
         dirty_ = false; // pristine default; closing untouched must not prompt
     }
@@ -156,6 +163,12 @@ void App::init_window() {
     }
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_DECORATED, GLFW_FALSE); // seamless: no WM chrome
+    // Scripted review runs (tools/carbon_review_session.py) open beside a
+    // person who may be typing elsewhere; do not take their keyboard.
+    if (std::getenv("CARBON_NO_FOCUS")) {
+        glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+    }
     // Open windowed: 4:3, half the screen wide, centered on the work area.
     int wx = 0, wy = 0, ww = 1920, wh = 1080;
     if (GLFWmonitor* mon = glfwGetPrimaryMonitor())
@@ -163,6 +176,16 @@ void App::init_window() {
     width_ = ww / 2;
     height_ = width_ * 3 / 4;
     if (height_ > wh - 40) { height_ = wh - 40; width_ = height_ * 4 / 3; }
+    // CARBON_WINDOW_SIZE=WxH pins the logical window size (scripted review
+    // and screenshot runs want a known framebuffer).
+    if (const char* ws = std::getenv("CARBON_WINDOW_SIZE")) {
+        int w = 0, h = 0;
+        if (std::sscanf(ws, "%dx%d", &w, &h) == 2 && w >= 320 && h >= 240 &&
+            w <= 16384 && h <= 16384) {
+            width_ = w;
+            height_ = h;
+        }
+    }
     window_ = glfwCreateWindow(width_, height_, "carbon \xc2\xb7 build " __DATE__, nullptr, nullptr);
     glfwSetWindowPos(window_, wx + (ww - width_) / 2, wy + (wh - height_) / 2);
     if (!window_) {
@@ -564,33 +587,12 @@ void App::rebuild_render_data() {
 
 void App::rebuild_grid() {
     // Construction grid on world XY (z = 0), centered on the origin like every
-    // CAD plane: 1-2-5 stepped from the scene size, majors every 5 minors, the
-    // X/Y axes in their own ranges so they draw in axis colors.
-    float span = std::max(scene_radius_ * 2.4f, 1e-3f);
-    float raw = span / 12.0f;
-    float mag = std::pow(10.0f, std::floor(std::log10(raw)));
-    float step = (raw / mag <= 1.0f) ? mag : (raw / mag <= 2.0f) ? 2.0f * mag
-                 : (raw / mag <= 5.0f) ? 5.0f * mag : 10.0f * mag;
-    int n = (int)std::ceil(span / step);
-    float ext = n * step;
-    grid_step_ = step;
-
-    std::vector<glm::vec4> v;
-    for (int i = -n; i <= n; ++i) {
-        if (i == 0) continue; // the axes draw separately, in color
-        float c = i * step;
-        v.push_back(glm::vec4(-ext, c, 0.0f, 0.0f));
-        v.push_back(glm::vec4(ext, c, 0.0f, 0.0f));
-        v.push_back(glm::vec4(c, -ext, 0.0f, 0.0f));
-        v.push_back(glm::vec4(c, ext, 0.0f, 0.0f));
-    }
-    grid_axis_x_first_ = (uint32_t)v.size();
-    v.push_back(glm::vec4(-ext, 0.0f, 0.0f, 0.0f));
-    v.push_back(glm::vec4(ext, 0.0f, 0.0f, 0.0f));
-    grid_axis_y_first_ = (uint32_t)v.size();
-    v.push_back(glm::vec4(0.0f, -ext, 0.0f, 0.0f));
-    v.push_back(glm::vec4(0.0f, ext, 0.0f, 0.0f));
-    grid_.upload(ctx_, v);
+    // CAD plane. The pitch is a real unit, not a function of scene size:
+    // 10 mm (1/10 in when the document reads in inches), with decades above
+    // and below resolved in grid.frag, which fades a level out as its cells
+    // get too dense. The quad only has to be big enough to reach the rim.
+    grid_step_ = units_ == 1 ? 2.54f : 10.0f;
+    grid_ext_ = std::max(scene_radius_ * 6.0f, 3000.0f);
 }
 
 void App::refit() {
@@ -1296,7 +1298,7 @@ void App::refresh_active_vp(int ww, int wh) {
 bool App::cursor_world_point(int fb_w, int fb_h, glm::vec3* out) {
     if (mesh_.empty() || fb_w <= 0 || fb_h <= 0) return false;
     double mx = 0, my = 0;
-    glfwGetCursorPos(window_, &mx, &my);
+    cursor_pos(&mx, &my);
     int ww = 0, wh = 0;
     glfwGetWindowSize(window_, &ww, &wh);
     int px = (int)(mx * (double)fb_w / (double)std::max(ww, 1));
@@ -1481,8 +1483,18 @@ void App::main_loop() {
                 if (const auto* rail = alu_.rail(entity)) {
                     row.label = rail->name.empty() ? "RAIL " + std::to_string(rail->id) : rail->name;
                     row.group = rail->group.empty() ? "FRAME/RAILS" : rail->group;
-                    if (const auto* catalog = alu_catalog())
+                    if (const auto* catalog = alu_catalog()) {
                         row.details = alu::rail_sourcing_text(*rail, *catalog);
+                        // One readable line up top; the sourcing record stays
+                        // behind a disclosure in the details panel.
+                        const alu::AluProfileSpec* spec = catalog->profile(rail->profile);
+                        std::string profile = spec ? spec->name : rail->profile;
+                        if (profile.rfind("PROFILE ", 0) == 0 || profile.rfind("Profile ", 0) == 0)
+                            profile.erase(0, 8);
+                        char len[48];
+                        std::snprintf(len, sizeof len, " \xC2\xB7 %.1f MM", rail->length_mm);
+                        row.source = profile + len;
+                    }
                 }
                 for (const auto& p : alu_.parts) if (p.id == entity) {
                     row.label = p.name; row.group = p.group; row.source = p.source;
@@ -1823,7 +1835,7 @@ void App::main_loop() {
                 const int m = mat_drag_;
                 mat_drag_ = -1;
                 double mx = 0, my = 0;
-                glfwGetCursorPos(window_, &mx, &my);
+                cursor_pos(&mx, &my);
                 if (mx > ui_.sidebar_width() && my > ui_.menu_height() &&
                     !transform_active() && !emesh_.empty()) {
                     const int face = pick(EditMode::Face);
@@ -2087,9 +2099,9 @@ void App::main_loop() {
         for (int v = 0; v < view_count_; ++v) {
         ctx_.set_region(frame, view_fb[v].x, view_fb[v].y, view_fb[v].z, view_fb[v].w, true);
         if (show_grid_ && !pt_active && grid_.ready()) {
-            LinePush gp{};
+            rebuild_grid(); // pitch follows the document units; trivially cheap
+            GridPush gp{};
             glm::mat4 grid_plane(1.0f);
-            theme::C axis_u = RED, axis_v = GREEN;
             if (sketch_active_ && view_count_ == 1) {
                 grid_plane[0] = glm::vec4(sketch_frame_.x, 0.0f);
                 grid_plane[1] = glm::vec4(sketch_frame_.y, 0.0f);
@@ -2101,23 +2113,18 @@ void App::main_loop() {
                     grid_plane[0] = {0, 1, 0, 0};
                     grid_plane[1] = {0, 0, 1, 0};
                     grid_plane[2] = {1, 0, 0, 0};
-                    axis_u = GREEN; axis_v = BLUE;
                 } else if (back.y > back.z) { // front: XZ
                     grid_plane[1] = {0, 0, 1, 0};
                     grid_plane[2] = {0, -1, 0, 0};
-                    axis_v = BLUE;
                 }
             }
             gp.mvp = view_vps[v] * grid_plane;
-            gp.params = glm::vec4(-2e-5f, 0.0f, 0.0f, 0.0f); // sit BEHIND coplanar faces
-            gp.color = glm::vec4(ink_lin * 0.8f, 0.18f); // light, readable grid
-            grid_.draw(frame.cmd, gp, true, 0, grid_axis_x_first_);
-            gp.color = glm::vec4(srgb_to_linear(axis_u.r), srgb_to_linear(axis_u.g),
-                                 srgb_to_linear(axis_u.b), 0.50f);
-            grid_.draw(frame.cmd, gp, true, grid_axis_x_first_, 2);
-            gp.color = glm::vec4(srgb_to_linear(axis_v.r), srgb_to_linear(axis_v.g),
-                                 srgb_to_linear(axis_v.b), 0.50f);
-            grid_.draw(frame.cmd, gp, true, grid_axis_y_first_, 2);
+            gp.color = glm::vec4(ink_lin, 1.0f);
+            // Alphas are pre-tonemap: through ACES over the #0d0d0d clear
+            // they land near #1a / #20 / #2d / #3c, axes #4a on screen.
+            gp.params = glm::vec4(grid_step_, grid_ext_, 2e-5f, 0.062f); // z: sit BEHIND coplanar faces
+            gp.weights = glm::vec4(0.010f, 0.014f, 0.026f, 0.044f);
+            grid_.draw(frame.cmd, gp);
         }
         if (have_mesh) {
             LinePush lp{};
@@ -2129,10 +2136,10 @@ void App::main_loop() {
             // Persistent wire ink communicates context before hovering. Keep
             // orange selection overlays authoritative; command families tint
             // the unselected scene without changing its material metadata.
-            glm::vec3 wire_srgb{0.42f, 0.68f, 0.86f};
-            if (edit_mode_ == EditMode::Point) wire_srgb = {0.95f, 0.53f, 0.26f};
-            if (edit_mode_ == EditMode::Edge) wire_srgb = {0.20f, 0.74f, 0.53f};
-            if (edit_mode_ == EditMode::Face) wire_srgb = {0.95f, 0.53f, 0.26f};
+            // Idle wire is neutral ink in every edit mode (the mode color
+            // belongs to the mode strip, pre-highlight and gizmo, not the
+            // whole scene); an active command family tints it.
+            glm::vec3 wire_srgb{INK.r, INK.g, INK.b};
             switch (cmd_) {
                 case Cmd::Hole: case Cmd::Subtract: case Cmd::Split: case Cmd::SkTrim:
                     wire_srgb = {0.88f, 0.31f, 0.30f}; break;
@@ -2188,7 +2195,7 @@ void App::main_loop() {
         } // !pt_active
 
         ctx_.begin_swapchain_rendering(frame, black);
-        tonemap_.draw(frame, ctx_.hdr_view(), grade_, ui_.backdrop_rects());
+        tonemap_.draw(frame, ctx_.hdr_view(), grade_);
         ui_.end_frame(frame.cmd);
         ctx_.end_swapchain_rendering(frame);
 
@@ -2539,7 +2546,7 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
     if (down && app->ui_.wants_mouse()) return;
     if (down && app->view_count_ > 1) { // pressing in a tile focuses it
         double mx = 0, my = 0;
-        glfwGetCursorPos(w, &mx, &my);
+        app->cursor_pos(&mx, &my);
         app->switch_view(app->view_at((float)mx, (float)my));
     }
 
@@ -2553,7 +2560,7 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
                 app->click_shift_ = shift;
             } else {
                 double mx = 0, my = 0;
-                glfwGetCursorPos(w, &mx, &my);
+                app->cursor_pos(&mx, &my);
                 app->lmb_down_ = true;
                 // Arm a gumball probe only when one can actually exist. This
                 // keeps an empty-scene or gumball-off click from becoming a
@@ -2581,14 +2588,14 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
     if (button == GLFW_MOUSE_BUTTON_4) { // FRONT: pan
         app->panning_ = down;
         if (down) app->pan_depth_pending_ = true;
-        glfwGetCursorPos(w, &app->last_x_, &app->last_y_);
+        app->cursor_pos(&app->last_x_, &app->last_y_);
         return;
     }
     if (button == GLFW_MOUSE_BUTTON_5) { // BACK: orbit
         app->orbiting_ = down;
         app->camera_.set_orbiting(down);
         if (!down) app->panning_ = false;
-        glfwGetCursorPos(w, &app->last_x_, &app->last_y_);
+        app->cursor_pos(&app->last_x_, &app->last_y_);
         return;
     }
 
@@ -2604,7 +2611,7 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
                 // Double-RMB re-pivots onto the surface under the cursor.
                 double now = glfwGetTime();
                 double mx = 0, my = 0;
-                glfwGetCursorPos(w, &mx, &my);
+                app->cursor_pos(&mx, &my);
                 bool same_spot = std::fabs(mx - app->last_rclick_x_) < 6.0 &&
                                  std::fabs(my - app->last_rclick_y_) < 6.0;
                 if (now - app->last_rclick_time_ < 0.30 && same_spot)
@@ -2621,11 +2628,22 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
             }
         }
     }
-    glfwGetCursorPos(w, &app->last_x_, &app->last_y_);
+    app->cursor_pos(&app->last_x_, &app->last_y_);
+}
+
+void App::cursor_pos(double* x, double* y) const {
+    if (agent_cursor_) {
+        *x = agent_cursor_x_;
+        *y = agent_cursor_y_;
+        return;
+    }
+    glfwGetCursorPos(window_, x, y);
 }
 
 void App::on_cursor_pos(GLFWwindow* w, double x, double y) {
     auto* app = static_cast<App*>(glfwGetWindowUserPointer(w));
+    if (app->agent_cursor_ && (x != app->agent_cursor_x_ || y != app->agent_cursor_y_))
+        app->agent_cursor_ = false; // a physical pointer move ends the injected session
     double dx = x - app->last_x_;
     double dy = y - app->last_y_;
     app->last_x_ = x;
@@ -2644,7 +2662,7 @@ void App::on_scroll(GLFWwindow* w, double, double yoff) {
     auto* app = static_cast<App*>(glfwGetWindowUserPointer(w));
     if (app->view_count_ > 1) {
         double mx = 0, my = 0;
-        glfwGetCursorPos(w, &mx, &my);
+        app->cursor_pos(&mx, &my);
         app->switch_view(app->view_at((float)mx, (float)my));
     }
     if (app->ui_.wants_mouse()) return;

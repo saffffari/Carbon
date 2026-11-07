@@ -92,6 +92,10 @@ set(MANIFOLD_CBIND OFF CACHE BOOL "" FORCE)
 set(MANIFOLD_JSBIND OFF CACHE BOOL "" FORCE)
 set(MANIFOLD_PYBIND OFF CACHE BOOL "" FORCE)
 set(MANIFOLD_DOWNLOADS ON CACHE BOOL "" FORCE)
+# Always build the pinned Clipper2 that ships with Manifold. A system
+# libClipper2.a (static, non-PIC) otherwise gets linked into libmanifold.so
+# and every executable fails to link with unresolved Clipper2Lib symbols.
+set(MANIFOLD_USE_BUILTIN_CLIPPER2 ON CACHE BOOL "" FORCE)
 FetchContent_Declare(manifold
   GIT_REPOSITORY https://github.com/elalish/manifold
   GIT_TAG        v3.5.2

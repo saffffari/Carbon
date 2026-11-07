@@ -9,6 +9,7 @@
 #include "item_catalog.hpp"
 #include "bg_pass.hpp"
 #include "line_renderer.hpp"
+#include "grid_renderer.hpp"
 #include "mesh.hpp"
 #include "accum_pass.hpp"
 #include "mesh_renderer.hpp"
@@ -195,6 +196,12 @@ private:
     void delete_selection();
     void selection_verts(std::vector<uint32_t>* out) const;
     void cursor_ray(glm::vec3* ro, glm::vec3* rd) const;
+    // Window-space cursor. Reads GLFW unless an agent injected a position
+    // (carbon_input), which lets scripted sessions drive the real pick,
+    // marquee and command paths without a physical pointer.
+    void cursor_pos(double* x, double* y) const;
+    bool agent_cursor_ = false;
+    double agent_cursor_x_ = 0.0, agent_cursor_y_ = 0.0;
     int pick(EditMode mode) const;            // id under cursor (-1 = none)
     static void on_char(GLFWwindow*, unsigned int codepoint);
 
@@ -215,9 +222,8 @@ private:
     MeshRenderer mesh_renderer_;
     BgPass bg_;
     LineRenderer lines_;
-    LineRenderer grid_;
-    uint32_t grid_axis_x_first_ = 0; // vertex offsets of the colored axis segments
-    uint32_t grid_axis_y_first_ = 0;
+    GridRenderer grid_;
+    float grid_ext_ = 1.0f;     // half extent of the grid quad, scene units
     bool show_grid_ = true;
     void rebuild_grid();
     float sidebar_w_px_ = 0.0f; // 0 = default (1/4 window); persisted

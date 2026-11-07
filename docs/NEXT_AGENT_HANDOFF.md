@@ -1,16 +1,65 @@
 # Carbon continuation handoff
 
-**Stopped at Alex's explicit request to conserve credits. Do not resume work until asked.**
+## 2026-11-07: visual reset, rails-first sidebar, hands-on review harness
 
-## Git and runnable state
+Alex reviewed the consolidated baseline and found it unusable for what Carbon
+is for ("like Lego, but aluminum rail"): blue-tinted glass, too much on
+screen, a loud colored jagged grid, a sidebar of parts lists. This pass is
+on `codex/parametric-carbon` (pushed). What changed, all verified by driving
+the real app with scripted mouse/keyboard and reading the frames:
 
-- Verified consolidated baseline: `a92916e` on `codex/carbon-consolidated`.
-- Baseline is one commit above `origin/main` (`15ac9b8`), incorporating the working linear `main` and `aluprofile` branches plus the previously uncommitted implementation.
-- Original `main`, `aluprofile` and `delta-force` refs are preserved. Nothing was pushed.
-- Current branch: `codex/parametric-carbon`, created **after** baseline verification and commit.
-- Product source on this branch is identical to `a92916e`. Incomplete timeline integration was removed at the stop request; its draft is preserved under `docs/parametric-draft/` as noncompiled text.
-- Existing `build/carbon` is the GPU-tested baseline binary. No timeline is active in it.
-- Read README.md, GEOMETRY.md and DESIGN.md completely before changes. The user's explicit expanded scope authorizes assemblies, drawings, bounded NURBS and a separate parametric experiment despite the older narrow product invariant in AGENTS.md.
+- Theme (`src/theme.hpp`, `Ui::apply_theme`): dead-neutral near-black ramp,
+  solid panels, no glass/blur (the tonemap glass path is gone), no control
+  borders, radii 3–4 px, orange lifted to `#ff7a2e`. DESIGN.md palette and
+  material sections are the spec.
+- Grid (`src/grid_renderer.*`, `shaders/grid.*`): one antialiased quad,
+  fixed 1/10/100/1000 mm decade cascade with density fade, neutral axes, soft
+  rim. Pre-tonemap alphas are tiny on purpose (ACES); see the comment at the
+  draw site in `src/app.cpp`.
+- Sidebar: FRAME (rail/bracket/mount, profile, live BOM) first, OBJECTS
+  auto-sized, TOOLS monochrome, COMPONENTS·ITEM collapsed, toggle row removed
+  (VIEW menu owns those), footer solid. Viewport overlays are flat segment
+  strips; the details panel is one headline per object with SOURCING and
+  COMPONENT behind disclosures. View cube smaller, no midline grid.
+- Rails: blank document = empty one-metre bench (no 10 mm cube); W stays armed
+  after each rail (click next start, drag, type, Enter; Esc ends); first body
+  or a 3x scene growth refits the camera; rubber preview is ink. Fixed a sign
+  bug in `ray_segment` that snapping had masked (rail axis preview shot to
+  100 m when nothing was snappable) and a hint that appended the typed number
+  every frame.
+- Review harness: `carbon_input` agent method (`src/app_agent.cpp`),
+  `tools/carbon_drive.py`, `tools/carbon_review_session.py` (scenarios
+  `select`, `rails`). `CARBON_WINDOW_SIZE`, `CARBON_NO_FOCUS`. A review window
+  that takes focus swallows keystrokes the user is typing elsewhere — keep
+  `CARBON_NO_FOCUS`.
+- Build: `MANIFOLD_USE_BUILTIN_CLIPPER2 ON` in CMakeLists.txt. A system
+  `libClipper2.a` had started getting linked into `libmanifold.so` and broke
+  every link; clear stale `Clipper2_*` cache entries with `cmake -U` if a
+  configure still finds it.
+
+Verified: 29/29 CTest, 36 Python tests, `git diff --check`, both review
+scenarios end to end on the RTX 4090 at 1600x1000 (framebuffer 2720x1700).
+
+### What Alex wants next (product direction, not yet built)
+
+Simple rail design with a visual language: place rails and different kinds of
+connectors, rail motion (carriages/linear), power/cable as simple placeable
+things; group; drive distances; set functions — "Lego but aluminum rail" plus
+a very simple CAD editor. Not more supplier metadata. Candidates, in order:
+rail run with corner auto-bracket (J after every rail), a connector palette
+(angle set, cube connector, end cap, foot) placed by clicking a rail end or
+slot, typed distance between rails (drive the gap), mirror/array of rails,
+and a minimal "function" tag (fixed / slides along / powered) that the BOM
+and Workshop can read. Keep each as one verb and one number.
+
+### Still true from the September baseline
+
+Baseline `a92916e` on `codex/carbon-consolidated` is one commit above
+`origin/main` (`15ac9b8`); this branch adds the parametric-draft commit and the
+2026-11-07 pass above. Read README.md, GEOMETRY.md and DESIGN.md completely
+before changes. Alex's expanded scope authorizes assemblies, drawings, bounded
+NURBS and a separate parametric experiment despite the older narrow invariant
+in AGENTS.md.
 
 ## Completed baseline, with evidence
 

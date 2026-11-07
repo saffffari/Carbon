@@ -179,7 +179,7 @@ float signed_angle(glm::vec3 va, glm::vec3 vb, const glm::vec3& n) {
 
 void App::cursor_ray(glm::vec3* ro, glm::vec3* rd) const {
     double mx = 0, my = 0;
-    glfwGetCursorPos(window_, &mx, &my);
+    cursor_pos(&mx, &my);
     int ww = 0, wh = 0;
     glfwGetWindowSize(window_, &ww, &wh);
     float nx = 2.0f * (float)mx / std::max(ww, 1) - 1.0f;
@@ -196,7 +196,7 @@ void App::cursor_ray(glm::vec3* ro, glm::vec3* rd) const {
 int App::pick(EditMode mode) const {
     if (emesh_.empty()) return -1;
     double mx = 0, my = 0;
-    glfwGetCursorPos(window_, &mx, &my); // window coords == last_viewport_ space
+    cursor_pos(&mx, &my); // window coords == last_viewport_ space
     glm::vec2 cur((float)mx, (float)my);
 
     if (mode == EditMode::Object || mode == EditMode::Face) {
@@ -1031,7 +1031,7 @@ void App::update_gumball() {
         gum_try_ = false;
         if (gum_valid_ && gum_.kind == 0 && !ui_.wants_mouse()) {
             double mx = 0, my = 0;
-            glfwGetCursorPos(window_, &mx, &my);
+            cursor_pos(&mx, &my);
             int hit = gumball_hit(glm::vec2((float)mx, (float)my));
             if (hit >= 0) {
                 lmb_down_ = false; // no marquee / click-select from this press
@@ -1069,7 +1069,7 @@ void App::update_gumball() {
     // --- live drag --------------------------------------------------------------
     if (gum_.kind != 0) {
         double mx = 0, my = 0;
-        glfwGetCursorPos(window_, &mx, &my);
+        cursor_pos(&mx, &my);
         glm::vec3 d = gum_axes_[gum_.axis];
         glm::vec2 cpx;
         project_px(last_vp_, last_viewport_, gum_center_, &cpx);
@@ -1298,7 +1298,7 @@ void App::update_editor(int fb_w, int fb_h) {
         glm::vec3 ro, rd;
         cursor_ray(&ro, &rd);
         double mx = 0, my = 0;
-        glfwGetCursorPos(window_, &mx, &my);
+        cursor_pos(&mx, &my);
         glm::vec2 cur((float)mx, (float)my);
         cur_snap_ = snap_.query(emesh_, cur, last_vp_, last_viewport_, ro, rd,
                                 kPickTolPx,
@@ -1395,6 +1395,10 @@ void App::update_editor(int fb_w, int fb_h) {
             default:
                 break;
         }
+        // Numeric entry rides on the command hint. Commands that do not
+        // rewrite their hint every frame (a rail waiting for its start click)
+        // must not accumulate one copy per frame.
+        if (const size_t cut = hint_.find("  > "); cut != std::string::npos) hint_.erase(cut);
         if (!numbuf_.empty()) hint_ += "  > " + numbuf_;
     } else {
         cur_snap_ = SnapHit{};
@@ -1409,7 +1413,7 @@ void App::update_editor(int fb_w, int fb_h) {
         // Marquee tracking: a held LMB that travels arms the rectangle.
         if (lmb_down_) {
             double mx = 0, my = 0;
-            glfwGetCursorPos(window_, &mx, &my);
+            cursor_pos(&mx, &my);
             marquee_b_ = glm::vec2((float)mx, (float)my);
             if (!marquee_ && glm::length(marquee_b_ - marquee_a_) > 5.0f) marquee_ = true;
         }
@@ -1657,7 +1661,7 @@ void App::draw_editor_overlay() {
     if (cmd_ == Cmd::None) draw_gumball(dl);
     if (gum_.kind != 0) {
         double mx = 0, my = 0;
-        glfwGetCursorPos(window_, &mx, &my);
+        cursor_pos(&mx, &my);
         const char* cap = (gum_.kind == 1) ? "MOVE" : (gum_.kind == 2) ? "DEG" : "FACTOR";
         char buf[32];
         if (gum_.kind == 3) std::snprintf(buf, sizeof(buf), "%.2f", gum_value_);

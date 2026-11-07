@@ -115,38 +115,42 @@ the one-command edit loop, the fast minor-edit workflow wins.
 
 ### Material discipline
 
-Carbon keeps an opaque modeling viewport behind selective blurred, tinted
-glass controls. The sidebar and compact viewport overlays use a restrained
-neutral/cool tint with sufficient blur and ink contrast to stay readable over
-arbitrary geometry. Translucency belongs to useful controls, not the geometry
-itself; it must never obscure a selected face, dimension or operation preview.
+Carbon is an opaque near-black instrument. Panels are SOLID, dead-neutral grey
+with no tint and no translucency; structure comes from value steps and one
+hairline weight, never from a border drawn around every control. Controls are
+flat segments: a solid well when active, muted text when idle. Nothing blurs,
+nothing glows, nothing is decorated. The viewport is the subject; chrome is a
+thin margin around it.
 
-Neutral gray remains the primary background. Panel identity comes from
-semantic controls, legible ink and fine edges, with subtle corner rounding.
-Tint is restrained; glossy decoration, excessive blur and full-window chrome
-must not compete with the model. Environment and material controls sit in a
-disclosable bottom drawer because they are used less often than geometry.
-
-The interface retains compact instrument-like labels and clear semantic colors
-while adopting the requested contemporary glass material. It shares Photon's
-Vulkan core but owns its interaction and visual language.
+Environment and material controls sit in a disclosable bottom drawer because
+they are used less often than geometry. The item catalog is a reference and
+opens collapsed; the Frame (rail) tools lead the sidebar because Carbon is a
+rail builder first and a mesh editor second.
 
 ### Palette
 
 | Hex | Role | Source |
 |---|---|---|
-| `#0d0d0d` | Viewport canvas; never pure black | House neutral |
-| `#121212` | UI wells and panels | Neutral monoramp |
-| `#2c2c2c` | Grid, hairline borders, inactive strokes | Neutral monoramp |
-| `#3f3f3f` | Raised elements and hover | Neutral monoramp |
-| `#7a7a7a` | Muted and secondary text | Neutral monoramp |
-| `#f2f2f2` | Primary ink, wireframe, text, object mode | House neutral |
-| `#ff6600` | Selection, highlight, face mode | TE safety orange |
+| `#0a0a0a` | Input wells, the deepest fill | Neutral monoramp |
+| `#0d0d0d` | Viewport canvas and menu bar; never pure black | House neutral |
+| `#121212` | Solid panel fill | Neutral monoramp |
+| `#1c1c1c` | Flat buttons, inactive strokes | Neutral monoramp |
+| `#272727` | Hover and the active segment of a control | Neutral monoramp |
+| `#242424` | The one hairline weight (panel edges, separators) | Neutral monoramp |
+| `#767676` | Muted and secondary text | Neutral monoramp |
+| `#f2f2f2` | Primary ink, wireframe, text, object mode, grid lattice | House neutral |
+| `#ff7a2e` | Selection, highlight, face mode, the view cube | TE orange, lifted (2026-11-07) |
 | `#2f8fdd` | Snap indicators and point mode | Brightened OP-1 blue |
 | `#24bd7e` | Edge mode and positive status | Brightened OP-1 green |
-| `#e24b4a` | X axis and destructive warnings only | Brightened TE red |
+| `#e24b4a` | Destructive warnings and the gumball X handle only | Brightened TE red |
 
-Axes remain CAD-conventional: X red, Y green, Z blue.
+The construction grid is neutral ink at four opacities, never colored: a
+fixed real-unit cascade (1 / 10 / 100 / 1000 mm; 0.1 / 1 / 10 / 100 in when
+the document reads in inches), each decade fading out as its cells shrink
+below ~14 px, axes a step brighter than the heaviest lattice, lines resolved
+analytically in `shaders/grid.frag` so they stay antialiased at any zoom and
+a soft rim instead of a square edge. Axis colors exist only on the gumball
+handles, where they name a drag direction.
 
 ### Four-color rule
 
@@ -158,9 +162,9 @@ Axes remain CAD-conventional: X red, Y green, Z blue.
 - FACE — orange `#ff6600`
 
 The mode color appears in the mode strip, sub-object pre-highlight and gizmo
-accents. Committed selection remains orange. Persistent wire color can identify
-components/materials without hover, while active operation previews use
-distinct semantic colors. The selected state must remain unambiguous against
+accents — never on the whole scene. Idle wire ink is neutral in every mode;
+an active command family may tint it while the command runs. Committed
+selection remains orange. The selected state must remain unambiguous against
 those colors. Printed technical drawing strokes are always pure black and
 follow the separate drawing standard, regardless of viewport wire colors.
 
@@ -168,9 +172,22 @@ follow the separate drawing standard, regardless of viewport wire colors.
 
 Use Inter for compact, readable interface labels and monospace numeric readouts. Mixed-case labels
 are appropriate when they make a tool easier to understand. Controls use
-subtle rounding, restrained tinted blur and clear hit targets. Orange remains
-the primary committed-selection accent. Technical output uses the mandated
+small radii (3–4 px), solid fills, no borders and clear hit targets. Tool
+icons are monochrome wireframe diagrams; color belongs to modes and
+selection, not to tool families. Orange remains the primary
+committed-selection accent. Technical output uses the mandated
 Neue Haas typography and its own page composition rather than screenshot UI.
+
+### Starting from nothing: rails first
+
+A blank window is a one-metre bench, not a reference cube: the 10 / 100 mm
+grid reads as a floor and `W` lays the first rail where you click. RAIL stays
+armed after each commit (click the next start — end and mid snaps on the rail
+you just laid — drag an axis, type a length, Enter) and Escape ends the run,
+so a frame goes down like bricks. A committed body that dwarfs the scene, or
+the first body of a document, is framed automatically. The selected-object
+panel is one headline line per object; sourcing and component records sit
+behind a disclosure.
 
 ### Discovery and low-frequency controls
 

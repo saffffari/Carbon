@@ -76,6 +76,7 @@ bool App::commit_geom_op(const geom::GeometryOp& op, const std::string& ok_hint,
     }
 
     const bool was_empty = emesh_.empty();
+    const float old_radius = scene_radius_;
     backup_ = std::move(snapshot);
     push_undo();
     emesh_ = std::move(r.mesh);
@@ -107,6 +108,10 @@ bool App::commit_geom_op(const geom::GeometryOp& op, const std::string& ok_hint,
     camera_.set_scene_scale(scene_radius_);
     rebuild_grid();
     rebuild_render_data();
+    // The first body of a document, or one that dwarfs what was there (a
+    // 400 mm rail beside a 10 mm part), would otherwise land off screen or
+    // fill the view with one face. Frame it; the camera eases over.
+    if (was_empty || scene_radius_ > old_radius * 3.0f) refit();
     return true;
 }
 

@@ -106,20 +106,29 @@ void Ui::environment_drawer(SidebarState &s) {
         return;
     using namespace theme;
     const auto &io = ImGui::GetIO();
-    const float x = sidebar_w_ + 144.0f;
-    const float width = std::max(100.0f, io.DisplaySize.x - x - 14.0f);
-    const float height = *s.environment_open ? std::min(270.0f, io.DisplaySize.y * .40f) : 40.0f;
-    ImGui::SetNextWindowPos(ImVec2(x, io.DisplaySize.y - height - 12.0f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(GLASS_WASH));
-    ImGui::PushStyleColor(ImGuiCol_Border, lin(GLASS_EDGE));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    const float x = sidebar_w_ + 132.0f;
+    const bool open = *s.environment_open;
+    // Closed: one flat tab hugging the bottom edge. Open: a solid drawer.
+    const float width = open ? std::max(100.0f, io.DisplaySize.x - x - 12.0f) : 0.0f;
+    const float height = open ? std::min(270.0f, io.DisplaySize.y * .40f) : 0.0f;
+    if (open) {
+        ImGui::SetNextWindowPos(ImVec2(x, io.DisplaySize.y - height - 8.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
+    } else {
+        ImGui::SetNextWindowPos(ImVec2(x, io.DisplaySize.y - 8.0f), ImGuiCond_Always,
+                                ImVec2(0.0f, 1.0f));
+    }
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, open ? ImVec2(10, 6) : ImVec2(4, 3));
     ImGui::Begin("##environment_drawer", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
-    record_backdrop(3);
-    if (ImGui::Button(*s.environment_open ? "v  Materials & lighting" : "^  Materials & lighting"))
+                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                     (open ? 0 : ImGuiWindowFlags_AlwaysAutoResize));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_Text, lin(open ? INK : MUTE));
+    if (ImGui::SmallButton(open ? "v  Materials & lighting" : "^  Materials & lighting"))
         *s.environment_open = !*s.environment_open;
+    ImGui::PopStyleColor(2);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("F9 opens this drawer. Alt+Left / Right changes HDRI.");
     if (*s.environment_open) {
@@ -184,6 +193,6 @@ void Ui::environment_drawer(SidebarState &s) {
     }
     ImGui::End();
     ImGui::PopStyleVar();
-    ImGui::PopStyleColor(2);
+    ImGui::PopStyleColor();
 }
 } // namespace photon

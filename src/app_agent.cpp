@@ -3,7 +3,9 @@
 #include "geom/validate.hpp"
 #include "materials.hpp"
 #include <GLFW/glfw3.h>
+#include <imgui_impl_glfw.h>
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstdlib>
 #include <cmath>
@@ -63,6 +65,30 @@ EditMode kind(const std::string& name) {
     throw std::runtime_error("Entity kind must be body, face, edge, or point");
 }
 const char* kind_name(EditMode m) { return m==EditMode::Object?"body":m==EditMode::Face?"face":m==EditMode::Edge?"edge":"point"; }
+// GLFW key for a carbon_input key name: one printable character ("w", "5",
+// "."), or a named key. Returns -1 for anything else.
+int key_code(const std::string& name) {
+    if(name.size()==1) {
+        const unsigned char c=(unsigned char)name[0];
+        if(c>='a'&&c<='z') return GLFW_KEY_A+(c-'a');
+        if(c>='A'&&c<='Z') return GLFW_KEY_A+(c-'A');
+        if(c>='0'&&c<='9') return GLFW_KEY_0+(c-'0');
+        switch(c){case ' ':return GLFW_KEY_SPACE;case '.':return GLFW_KEY_PERIOD;case ',':return GLFW_KEY_COMMA;
+            case '-':return GLFW_KEY_MINUS;case '=':return GLFW_KEY_EQUAL;case '/':return GLFW_KEY_SLASH;
+            case ';':return GLFW_KEY_SEMICOLON;case '\'':return GLFW_KEY_APOSTROPHE;case '[':return GLFW_KEY_LEFT_BRACKET;
+            case ']':return GLFW_KEY_RIGHT_BRACKET;case '`':return GLFW_KEY_GRAVE_ACCENT;default:return -1;}
+    }
+    static const std::map<std::string,int> named={
+        {"enter",GLFW_KEY_ENTER},{"return",GLFW_KEY_ENTER},{"escape",GLFW_KEY_ESCAPE},{"esc",GLFW_KEY_ESCAPE},
+        {"tab",GLFW_KEY_TAB},{"backspace",GLFW_KEY_BACKSPACE},{"delete",GLFW_KEY_DELETE},{"del",GLFW_KEY_DELETE},
+        {"space",GLFW_KEY_SPACE},{"left",GLFW_KEY_LEFT},{"right",GLFW_KEY_RIGHT},{"up",GLFW_KEY_UP},{"down",GLFW_KEY_DOWN},
+        {"home",GLFW_KEY_HOME},{"end",GLFW_KEY_END},{"pageup",GLFW_KEY_PAGE_UP},{"pagedown",GLFW_KEY_PAGE_DOWN},
+        {"shift",GLFW_KEY_LEFT_SHIFT},{"ctrl",GLFW_KEY_LEFT_CONTROL},{"control",GLFW_KEY_LEFT_CONTROL},{"alt",GLFW_KEY_LEFT_ALT},
+        {"f1",GLFW_KEY_F1},{"f2",GLFW_KEY_F2},{"f3",GLFW_KEY_F3},{"f4",GLFW_KEY_F4},{"f5",GLFW_KEY_F5},{"f6",GLFW_KEY_F6},
+        {"f7",GLFW_KEY_F7},{"f8",GLFW_KEY_F8},{"f9",GLFW_KEY_F9},{"f10",GLFW_KEY_F10},{"f11",GLFW_KEY_F11},{"f12",GLFW_KEY_F12}};
+    std::string lower; for(char c:name) lower.push_back((char)std::tolower((unsigned char)c));
+    const auto it=named.find(lower); return it==named.end()?-1:it->second;
+}
 double unit(const J& p) {
     const auto u=p.str("units");
     if(u=="mm")return 1; if(u=="in")return 25.4; if(u=="m")return 1000;
@@ -81,6 +107,7 @@ void parameters(const std::string& method, const J& p) {
         {"carbon_command",{"name","number","enter","expected_revision"}}, {"carbon_cancel",{}},
         {"carbon_undo",{"expected_revision"}}, {"carbon_redo",{"expected_revision"}},
         {"carbon_screenshot",{}}, {"carbon_measure",{"points","units"}},
+        {"carbon_input",{"action","x","y","button","down","key","mods","text","dy"}},
         {"carbon_drawing",{"action","output_directory","title","client","studio","revision_label","stamp_path","notes","png","expected_revision"}},
         {"carbon_nurbs",{"action","path","width","height","units","index","position","weight","new_surface","offset","limit","expected_revision"}},
         {"carbon_material",{"ids","preset","expected_revision"}},
@@ -88,7 +115,7 @@ void parameters(const std::string& method, const J& p) {
     };
     const auto found=allowed.find(method);
     if(found==allowed.end())throw std::runtime_error("Unknown Carbon tool");
-    static const std::set<std::string> strings={"kind","display","frame","path","units","name","number","action","query","output_directory","title","client","studio","revision_label","stamp_path","notes"};
+    static const std::set<std::string> strings={"kind","display","frame","path","units","name","number","action","query","output_directory","title","client","studio","revision_label","stamp_path","notes","key","text"};
     for(size_t i=0;i<p.keys.size();++i){
         const auto& key=p.keys[i];const auto& value=p.array[i];
         if(!found->second.count(key))throw std::runtime_error("Unknown parameter: "+key);
@@ -326,6 +353,52 @@ alu::JValue App::agent_request(const J& request) {
             cancel_step_load();if(transform_active())cancel_command(true);else{sel_.clear();hover_=-1;++selection_epoch_;}
         } else if(method=="carbon_undo" || method=="carbon_redo") {
             check_revision();idle();if(method=="carbon_undo"){if(undo_stack_.empty())throw std::runtime_error("Nothing to undo");undo();}else{if(redo_stack_.empty())throw std::runtime_error("Nothing to redo");redo();}
+        } else if(method=="carbon_input") {
+            // Scripted pointer/keyboard input through the SAME callbacks the
+            // window system uses (ImGui's GLFW backend chains into App's
+            // handlers), so a review script exercises the real pick, marquee,
+            // command and numeric-entry paths. Coordinates are logical window
+            // pixels, origin top-left. One event per request; the UI thread
+            // services one request per frame, so sequencing is implicit.
+            const auto action=p.str("action");
+            const int mods=(int)num(p,"mods",0);
+            if(action=="move") {
+                const double x=num(p,"x"), y=num(p,"y");
+                agent_cursor_=true; agent_cursor_x_=x; agent_cursor_y_=y;
+                ImGui_ImplGlfw_CursorEnterCallback(window_,GLFW_TRUE);
+                ImGui_ImplGlfw_CursorPosCallback(window_,x,y);
+            } else if(action=="button") {
+                const int button=(int)num(p,"button",0);
+                if(button<0||button>7) throw std::runtime_error("button must be 0..7");
+                if(p.get("x")&&p.get("y")) {
+                    agent_cursor_=true; agent_cursor_x_=num(p,"x"); agent_cursor_y_=num(p,"y");
+                    ImGui_ImplGlfw_CursorEnterCallback(window_,GLFW_TRUE);
+                    ImGui_ImplGlfw_CursorPosCallback(window_,agent_cursor_x_,agent_cursor_y_);
+                }
+                ImGui_ImplGlfw_MouseButtonCallback(window_,button,boolean(p,"down",true)?GLFW_PRESS:GLFW_RELEASE,mods);
+            } else if(action=="key") {
+                const int key=key_code(p.str("key"));
+                if(key<0) throw std::runtime_error("Unknown key name");
+                ImGui_ImplGlfw_KeyCallback(window_,key,glfwGetKeyScancode(key),boolean(p,"down",true)?GLFW_PRESS:GLFW_RELEASE,mods);
+            } else if(action=="text") {
+                const auto text=p.str("text");
+                if(text.empty()||text.size()>256) throw std::runtime_error("text must be 1..256 bytes");
+                for(unsigned char c:text) {
+                    if(c<0x20||c>=0x7f) throw std::runtime_error("text must be printable ASCII");
+                    ImGui_ImplGlfw_CharCallback(window_,c);
+                }
+            } else if(action=="scroll") {
+                ImGui_ImplGlfw_ScrollCallback(window_,0.0,num(p,"dy",0));
+            } else if(action=="release") {
+                agent_cursor_=false; // hand the pointer back to the window system
+            } else throw std::runtime_error("action must be move, button, key, text, scroll or release");
+            double cx=0,cy=0; cursor_pos(&cx,&cy);
+            auto cursor=J::make_array(); cursor.push(J::of(cx)); cursor.push(J::of(cy));
+            result.set("cursor",cursor);
+            result.set("ui_wants_mouse",J::of(ui_.wants_mouse()));
+            result.set("ui_wants_keyboard",J::of(ui_.wants_keyboard()));
+            result.set("command_active",J::of(transform_active()));
+            result.set("hint",J::of(hint_));
         } else if(method=="carbon_screenshot") {
             screenshot_pending_=true;result.set("pending",J::of(true));result.set("previous_path",J::of(last_screenshot_path_));
         } else if(method=="carbon_drawing") {

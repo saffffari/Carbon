@@ -119,6 +119,16 @@ TOOLS = [
          {"expected_revision": REVISION}, ("expected_revision",)),
     tool("carbon_redo", "Redo one committed edit via the same command as the manual UI.",
          {"expected_revision": REVISION}, ("expected_revision",)),
+    tool("carbon_input", "Inject one pointer or keyboard event through the same GLFW/ImGui callbacks the window "
+         "system uses: move, button (down/up), key (down/up, by name), text (printable ASCII), scroll, or release "
+         "(hand the pointer back). Coordinates are logical window pixels from the top-left. One event per call; the "
+         "app services one call per frame. This exercises the real pick/marquee/command/numeric-entry paths.",
+         {"action": string(enum=["move", "button", "key", "text", "scroll", "release"]),
+          "x": number(), "y": number(), "button": {"type": "integer", "minimum": 0, "maximum": 7},
+          "down": BOOL, "key": string("Key name: a single printable character or enter, escape, tab, backspace, delete, space, left, right, up, down, home, end, shift, ctrl, alt, f1..f12", maxLength=16),
+          "mods": {"type": "integer", "minimum": 0, "maximum": 15, "description": "GLFW modifier bits: 1 shift, 2 ctrl, 4 alt, 8 super"},
+          "text": string("Printable ASCII to type", minLength=1, maxLength=256),
+          "dy": number()}, ("action",)),
     tool("carbon_screenshot", "Queue a real screenshot. The response is pending; query carbon_status.last_screenshot "
          "after a rendered frame to obtain the actual artifact path. No fabricated image or fixture.", readonly=True),
     tool("carbon_drawing", "Use the real technical drawing exporter: show panel, start a visible-mesh snapshot export, "

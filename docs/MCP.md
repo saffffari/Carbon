@@ -53,12 +53,15 @@ Read `carbon_status` first. It returns the current geometry and Workshop record 
 | `carbon_cancel` | Cancels active disposable command or pending import; otherwise clears selection | Escape |
 | `carbon_undo`, `carbon_redo` | `expected_revision`; one edit step | Undo/redo |
 | `carbon_screenshot` | Queues capture; returns pending. Read a new `last_screenshot` from status after a frame | Screenshot |
+| `carbon_input` | One pointer or keyboard event: `action` move/button/key/text/scroll/release with `x`, `y`, `button` 0–7, `down`, `key` name, `mods`, `text`, `dy`; returns the cursor, ImGui capture flags, command state and hint | The mouse and keyboard themselves |
 | `carbon_drawing` | `action`: show/start/status/cancel; start needs new absolute output_directory and expected_revision; optional title/client/studio/revision_label/stamp_path/notes/png | F7 drawing export panel |
 | `carbon_nurbs` | `action`: panel/status/new/open/save/set_pole/publish; native patch actions below | F5 NURBS editor |
 | `carbon_measure` | Two `points` plus `units`, or no points for selection bounds | Measure |
 | `carbon_material` | Body `ids`, numeric `preset`, `expected_revision`; IDs/names come from status | Material inspector |
 | `carbon_workshop` | `action`: show/report/document/replace_document/load/snapshot/save_copy/show_in_viewport/light/undo_record/redo_record; current `expected_revision` and `expected_record_revision` for all actions except show/report/document | Workshop controls |
 | `carbon_catalog` | `query`, `offset`, `limit`; changes the catalog filter; returns recorded definition IDs, part numbers, names and ready-asset counts | Catalog search |
+
+`carbon_input` feeds the same GLFW/ImGui callbacks the window system uses, so a scripted click lands in the real pick, marquee, gumball, command and numeric-entry code. Coordinates are logical window pixels from the top-left; `mods` are GLFW modifier bits (1 shift, 2 ctrl, 4 alt, 8 super); `key` is one printable character or a name (`enter`, `escape`, `tab`, `backspace`, `delete`, `space`, arrows, `home`, `end`, `shift`, `ctrl`, `alt`, `f1`–`f12`); `text` is printable ASCII delivered to the character callback, which is how numeric entry reaches a command. One event per call, serviced one per frame, so send a move, then a press, then a release. After `move` the injected position overrides the physical pointer for every cursor read until `release` or a real pointer motion. `tools/carbon_drive.py` wraps this; `tools/carbon_review_session.py` plays complete storyboards and saves the screenshots.
 
 Save Copy never overwrites an existing path and preserves the active source binding, dirty flag and in-memory frame records. A copy does not mark the source document saved; use the manual Save/Save As workflow before replacing a dirty document. Mesh exports do not carry all parametric, supplier, electrical and manufacturing metadata. `.aluframe` preserves supported frame records; Workshop has its separate assembly-document save-copy action. Successful file creation is not a claim of exact STEP round-trip.
 

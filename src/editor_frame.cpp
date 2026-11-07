@@ -61,7 +61,9 @@ double ray_segment(const glm::dvec3& ro, const glm::dvec3& rd, const glm::dvec3&
     if (std::fabs(denom) < 1e-12) {
         s = 0.0; // parallel: clamp to the start
     } else {
-        const double tr = (glm::dot(w, rd) * b_dot - glm::dot(w, un)) / -denom;
+        // Closest approach of ray ro+rd*t and line a+un*s with unit rd, un:
+        // s = (b*d - e) / (1 - b^2), b = rd.un, d = rd.w, e = un.w.
+        const double tr = (glm::dot(w, rd) * b_dot - glm::dot(w, un)) / denom;
         s = std::clamp(tr, 0.0, len);
     }
     const double t = std::max(0.0, glm::dot(w + un * s, rd));
@@ -633,12 +635,24 @@ void App::frame_enter() {
                 file_name_ = "UNTITLED FRAME";
             }
             const size_t open = alu_open_joints().size();
-            if (open) {
-                char h[96];
-                std::snprintf(h, sizeof h, "%s \xC2\xB7 %zu OPEN JOINT%s \xE2\x80\x94 J",
+            // Lego flow: stay in RAIL. The next rail starts wherever you click
+            // next (end/mid snaps on the rail you just laid), Escape ends the
+            // run. The committed mesh is the restore point for that Escape.
+            sel_.clear();
+            hover_ = -1;
+            cmd_ = Cmd::FrRail;
+            cmd_stage_ = 0;
+            rail_snap_host_ = 0;
+            numbuf_.clear();
+            backup_ = emesh_;
+            char h[160];
+            if (open)
+                std::snprintf(h, sizeof h,
+                              "%s \xC2\xB7 %zu OPEN JOINT%s (J) \xC2\xB7 CLICK NEXT START \xC2\xB7 ESC DONE",
                               buf, open, open == 1 ? "" : "S");
-                hint_ = h;
-            }
+            else
+                std::snprintf(h, sizeof h, "%s \xC2\xB7 CLICK NEXT START \xC2\xB7 ESC DONE", buf);
+            hint_ = h;
         }
         return;
     }
@@ -864,7 +878,9 @@ void App::draw_frame_overlay(ImDrawList* dl) {
         const float len = std::fabs(glm::dot(cur - glm::vec3(a), dir));
         cmd_value_ = len;
         const glm::dvec3 b = a + glm::dvec3(dir) * (double)len;
-        const ImU32 axis_col = u32(axis == 0 ? RED : (axis == 1 ? GREEN : BLUE));
+        // A proposed rail is ink, like everything not yet committed; the hint
+        // names the axis. Colors stay with the modes and the selection.
+        const ImU32 axis_col = u32(INK);
         seg(a, b, axis_col, 2.0f);
         // Section footprint ghost at both ends.
         const alu::AluProfileSpec* spec = alu_cat_.profile(alu_.active_profile);

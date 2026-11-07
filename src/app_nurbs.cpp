@@ -114,7 +114,7 @@ bool App::pick_nurbs_control() {
     if (!nurbs_open_ || transform_active() || nurbs_state_.solid == EditMesh::kNone ||
         nurbs_geometry_revision_ != geometry_rev_) return false;
     double mx, my;
-    glfwGetCursorPos(window_, &mx, &my);
+    cursor_pos(&mx, &my);
     return nurbs_panel_.pick_control(last_vp_, last_viewport_, glm::vec2(mx, my));
 }
 
