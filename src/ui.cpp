@@ -469,7 +469,11 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     // the sidebar: Carbon is first a rail builder, then a mesh editor.
     // Rails/brackets/mounts are parametric records; the BOM is always live.
     if (s.alu_available && ImGui::CollapsingHeader("FRAME", ImGuiTreeNodeFlags_DefaultOpen)) {
-        const float bw = (ImGui::GetContentRegionAvail().x - 3 * 4.0f) / 4.0f;
+        // Four verbs in one row when the sidebar is wide enough for the
+        // words, two rows of two when it is not; labels never truncate.
+        const float avail = ImGui::GetContentRegionAvail().x;
+        const int per_row = avail < 300.0f ? 2 : 4;
+        const float bw = (avail - (per_row - 1) * 4.0f) / per_row;
         struct FB { const char* l; const char* tip; SidebarAction a; };
         const FB fbs[4] = {
             {"RAIL", "PLACE RAILS IN A RUN / RE-LENGTH THE SELECTED RAIL (W)", SidebarAction::FrRail},
@@ -478,7 +482,7 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
             {"GAP", "SET THE CLEAR GAP BETWEEN TWO SELECTED PARALLEL RAILS (ALT+D)", SidebarAction::FrGap},
         };
         for (int i = 0; i < 4; ++i) {
-            if (i) ImGui::SameLine(0, 4.0f);
+            if (i % per_row) ImGui::SameLine(0, 4.0f);
             if (ImGui::Button(fbs[i].l, ImVec2(bw, 0))) s.action = fbs[i].a;
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
                 ImGui::SetTooltip("%s", fbs[i].tip);
@@ -497,9 +501,13 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
                 {"FOOT", "foot", "LEVELING FOOT: CLICK THE BOTTOM END OF A POST"},
             };
             const float label_w = ImGui::GetItemRectSize().x;
-            const float cw = (ImGui::GetContentRegionAvail().x - label_w - 6.0f - 3 * 2.0f) / 4.0f;
+            const bool inline_label = avail >= 300.0f;
+            const float cw = inline_label
+                                 ? (avail - label_w - 6.0f - 3 * 2.0f) / 4.0f
+                                 : (avail - 4.0f) / 2.0f;
             for (int i = 0; i < 4; ++i) {
-                ImGui::SameLine(0, i == 0 ? 6.0f : 2.0f);
+                if (inline_label) ImGui::SameLine(0, i == 0 ? 6.0f : 2.0f);
+                else if (i % 2) ImGui::SameLine(0, 4.0f);
                 ImGui::BeginDisabled(!s.connector_kinds[i]);
                 if (ImGui::Button(cks[i].l, ImVec2(cw, 0))) {
                     s.action = SidebarAction::FrConnect;
