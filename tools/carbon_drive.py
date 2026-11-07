@@ -86,6 +86,24 @@ class Carbon:
         self.frames(2)
         return r
 
+    def world_move(self, xyz):
+        """Move the pointer to where a scene point projects on screen."""
+        return self.call("carbon_input", action="move", world=[float(v) for v in xyz])
+
+    def world_click(self, xyz, button=0, mods=0, hold=0.03, settle=0.45):
+        # The camera eases after a refit; project, let it settle, project again
+        # so the press lands where the point is NOW, as a person's eye would.
+        self.world_move(xyz)
+        self.frames(1, settle)
+        r = self.world_move(xyz)
+        x, y = r["cursor"]
+        self.frames(2)
+        self.button(button, True, x, y, mods)
+        self.frames(1, hold)
+        r = self.button(button, False, x, y, mods)
+        self.frames(2)
+        return r
+
     def drag(self, x0, y0, x1, y1, button=0, steps=12, mods=0):
         self.move(x0, y0)
         self.frames(2)

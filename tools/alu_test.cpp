@@ -11,6 +11,7 @@
 #include "alu/part_mesh.hpp"
 #include "primitives.hpp"
 #include <fstream>
+#include <iterator>
 #include <glm/gtc/matrix_transform.hpp>
 #include "geom/ops.hpp"
 #include "geom/validate.hpp"
@@ -464,6 +465,158 @@ int main() {
         CHECK(std::strstr(head, "article_no;qty;description") != nullptr, "csv header");
         std::remove(csv);
         std::remove(md);
+    }
+
+    // --- end connectors: cap / cube / foot -----------------------------------
+    {
+        AluRail r;
+        r.id = 1;
+        r.profile = "item-8-4040";
+        r.length_mm = 300.0;
+        r.place.origin = {10.0, 20.0, 30.0};
+        r.place.axis = {0.0, 1.0, 0.0};
+        const AluProfileSpec* spec = cat.profile(r.profile);
+        CHECK(spec != nullptr, "profile for end connectors");
+        CHECK(is_end_connector_kind("cap") && is_end_connector_kind("cube") &&
+                  is_end_connector_kind("foot") && !is_end_connector_kind("angle-set"),
+              "end connector kinds");
+        const char* kinds[3] = {"item-cap-8-4040", "item-cube-8-4040", "item-foot-8-40"};
+        const double depth[3] = {4.0, 40.0, 12.0};
+        for (int k = 0; k < 3 && spec; ++k) {
+            for (int end = 0; end < 2; ++end) {
+                AluConnector c;
+                c.id = 2 + k * 2 + end;
+                c.part = kinds[k];
+                c.joint_rail_a = r.id;
+                c.joint_end_a = end;
+                CHECK(end_connector_placement(r, end, *spec, &c.place), "end placement builds");
+                const glm::dvec3 expect_origin = r.place.origin + r.place.axis * (end ? 300.0 : 0.0);
+                CHECK(glm::length(c.place.origin - expect_origin) < 1e-9, "placement sits on the end face");
+                CHECK(glm::dot(c.place.axis, r.place.axis) * (end ? 1.0 : -1.0) > 0.999,
+                      "placement points outward");
+                const geom::PlaneFrame pf = c.place.plane();
+                const geom::PlaneFrame rf = r.place.plane();
+                CHECK(std::abs(glm::dot(pf.x, rf.x)) > 0.999, "connector x follows the section x");
+                geom::ExtrudeProfile op;
+                CHECK(make_connector_op(c, cat, &op), "end connector op builds");
+                CHECK(near(op.distance, depth[k], 1e-9), "end connector depth from the catalog");
+                EditMesh empty;
+                geom::OperationResult res = geom::evaluate(empty, op);
+                CHECK(res.ok(), "end connector evaluates");
+                CHECK(res.ok() && geom::validate_solids(res.mesh).ok, "end connector is a valid solid");
+                if (res.ok()) {
+                    // The solid lies entirely outside the rail, beyond the end face.
+                    const double along_lo = glm::dot(glm::dvec3(res.mesh.bmin) - expect_origin, c.place.axis);
+                    const double along_hi = glm::dot(glm::dvec3(res.mesh.bmax) - expect_origin, c.place.axis);
+                    CHECK(std::min(along_lo, along_hi) > -1e-6 &&
+                              near(std::max(along_lo, along_hi), depth[k], 1e-6),
+                          "end connector occupies [0, t] outward");
+                }
+            }
+        }
+        AluConnector bad;
+        bad.part = "item-tnut-8-st-m8";
+        geom::ExtrudeProfile op;
+        CHECK(!make_connector_op(bad, cat, &op), "a T-nut has no connector solid");
+    }
+
+    // --- gap between parallel rails ------------------------------------------
+    {
+        AluRail a, b;
+        a.id = 1; b.id = 2;
+        a.profile = b.profile = "item-8-4040";
+        a.length_mm = b.length_mm = 400.0;
+        a.place.axis = b.place.axis = {1.0, 0.0, 0.0};
+        a.place.origin = {0.0, 0.0, 0.0};
+        b.place.origin = {0.0, 100.0, 0.0}; // centers 100 apart, 40 wide: 60 clear
+        double gap = 0.0;
+        glm::dvec3 dir(0.0);
+        CHECK(rail_gap(a, b, cat, &gap, &dir), "gap measures");
+        CHECK(near(gap, 60.0, 1e-9), "clear gap = center distance minus half extents");
+        CHECK(near(dir.y, 1.0, 1e-9), "gap direction points from a to b");
+        glm::dvec3 delta(0.0);
+        CHECK(rail_gap_translation(a, b, cat, 100.0, &delta), "gap translation builds");
+        CHECK(near(delta.y, 40.0, 1e-9) && near(delta.x, 0.0, 1e-9) && near(delta.z, 0.0, 1e-9),
+              "translation closes the difference along the gap direction");
+        b.place.origin += delta;
+        CHECK(rail_gap(a, b, cat, &gap, &dir) && near(gap, 100.0, 1e-9), "gap after move is the target");
+        // Negative gap = overlap, still measurable.
+        b.place.origin = {0.0, 30.0, 0.0};
+        CHECK(rail_gap(a, b, cat, &gap, &dir) && near(gap, -10.0, 1e-9), "overlap is a negative gap");
+        // Not parallel, or on the same line: refused.
+        b.place.axis = {0.0, 1.0, 0.0};
+        CHECK(!rail_gap(a, b, cat, &gap, &dir), "perpendicular rails have no gap");
+        b.place.axis = {1.0, 0.0, 0.0};
+        b.place.origin = {250.0, 0.0, 0.0};
+        CHECK(!rail_gap(a, b, cat, &gap, &dir), "collinear rails have no side to measure");
+        // Antiparallel rails are still parallel.
+        b.place.axis = {-1.0, 0.0, 0.0};
+        b.place.origin = {400.0, 0.0, 70.0};
+        CHECK(rail_gap(a, b, cat, &gap, &dir) && near(gap, 30.0, 1e-9), "antiparallel rails measure");
+    }
+
+    // --- function tags: document round-trip and BOM lines ---------------------
+    {
+        AluDoc doc;
+        AluRail r1, r2, r3;
+        r1.id = doc.take_id(); r2.id = doc.take_id(); r3.id = doc.take_id();
+        r1.profile = r2.profile = r3.profile = "item-8-4040";
+        r1.length_mm = r2.length_mm = r3.length_mm = 480.0;
+        r2.function = "slides";
+        r3.function = "slides";
+        doc.rails = {r1, r2, r3};
+        AluConnector c;
+        c.id = doc.take_id();
+        c.part = "item-cap-8-4040";
+        c.joint_rail_a = r1.id;
+        c.joint_end_a = 1;
+        c.function = "powered";
+        doc.connectors.push_back(c);
+        CHECK(valid_function("") && valid_function("fixed") && !valid_function("flying"),
+              "function vocabulary");
+
+        Bom bom = make_bom(doc, cat);
+        int fixed_rails = 0, sliding_rails = 0;
+        const BomLine* cap_line = nullptr;
+        for (const BomLine& l : bom.lines) {
+            if (l.cut_mm > 0.0 && l.function.empty()) fixed_rails += l.qty;
+            if (l.cut_mm > 0.0 && l.function == "slides") sliding_rails += l.qty;
+            if (l.desc.find("CAP 8 40X40") != std::string::npos) cap_line = &l;
+        }
+        CHECK(fixed_rails == 1 && sliding_rails == 2, "tagged rails are their own BOM line");
+        CHECK(cap_line && cap_line->function == "powered" && cap_line->qty == 1,
+              "connector tag reaches its BOM line");
+        const char* md = "/tmp/alu_test_fn_bom.md";
+        std::string err;
+        CHECK(write_bom_md(md, bom, cat, "tags", &err), "tagged md writes");
+        {
+            std::ifstream f(md);
+            std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            CHECK(all.find("SLIDES") != std::string::npos && all.find("POWERED") != std::string::npos,
+                  "markdown shows the tags");
+        }
+        std::remove(md);
+
+        const char* path = "/tmp/alu_test_fn.aluframe";
+        CHECK(doc.save(path, &err), "tagged document saves");
+        AluDoc back;
+        CHECK(AluDoc::load(path, &back, &err), "tagged document loads");
+        CHECK(back.rails.size() == 3 && back.rails[1].function == "slides" &&
+                  back.rails[0].function.empty(),
+              "rail tags round-trip");
+        CHECK(back.connectors.size() == 1 && back.connectors[0].function == "powered",
+              "connector tag round-trips");
+        // A foreign tag is rejected, not silently kept.
+        {
+            std::ifstream f(path);
+            std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            const size_t at = text.find("\"slides\"");
+            CHECK(at != std::string::npos, "tag written");
+            if (at != std::string::npos) text.replace(at, 8, "\"flying\"");
+            std::ofstream o(path, std::ios::trunc); o << text;
+        }
+        CHECK(!AluDoc::load(path, &back, &err), "unknown tag refused on load");
+        std::remove(path);
     }
 
     std::printf("alu_test: %d checks, %d failures\n", checks, fails);

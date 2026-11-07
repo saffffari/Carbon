@@ -276,8 +276,10 @@ editable shortcut reference; this table lists defaults.
 | `Alt+M` | Mirror selection across a clicked planar face |
 | `V` | Split bodies with a clicked face plane |
 | `Alt+P` / `Alt+C` | Linear / polar array |
-| `W` | Frame rail: click start, drag along an axis, type exact length, Enter; RAIL stays armed for the next rail, `Esc` ends the run; on a selected rail: retype length |
+| `W` | Frame rail run: click start, drag along an axis, type exact length, Enter; RAIL stays armed for the next rail, a bare Enter seats a bracket on the newest open joint, `Esc` ends the run; on a selected rail: retype length |
 | `J` | Frame bracket: seat an angle-bracket set on the next open joint |
+| CONNECT row (sidebar) | ANGLE / CUBE / CAP / FOOT: click a joint marker or a rail end to place a connector from the catalog |
+| `Alt+D` | Gap: with two parallel rails selected, type the clear gap between them, Enter moves the second rail |
 | `N` | Frame mount: pick hole edges on an imported part, seat it on a T-slot |
 | Digits + `Enter` | Enter exact distance, angle, or factor |
 | Shift during drag | Apply command-specific detents |
@@ -348,7 +350,17 @@ the same pick, marquee, command and numeric-entry paths a person uses:
 ```sh
 python3 tools/carbon_review_session.py --scenario rails --out /tmp/review
 python3 tools/carbon_review_session.py --scenario select --out /tmp/review
+python3 tools/carbon_review_session.py --scenario gap --out /tmp/review
+python3 tools/carbon_review_session.py --scenario cockpit --out /tmp/review
 ```
+
+The `cockpit` scenario lays a complete deployed sim-rig base (two 40×80 side
+rails set 520 mm apart with GAP, three cross members with brackets, braced
+40×80 wheel-deck uprights, a two-rail pedal deck tagged SLIDES, caps) and
+saves `cockpit.aluframe` plus its BOM; `data/cockpit-base.aluframe` is that
+output. Scenarios can target scene points: `carbon_input` accepts
+`world: [x, y, z]`, projected through the live camera, so a click lands on a
+rail end wherever the camera framed it.
 
 Each scenario launches `build/carbon` with isolated settings, plays a
 storyboard (click, drag, Tab, W, type 400, Enter, screenshot) and copies the

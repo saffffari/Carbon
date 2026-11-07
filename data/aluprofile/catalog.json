@@ -185,6 +185,46 @@
       "a_mm": 10, "b_mm": 6, "t_mm": 5
     },
     {
+      "key": "item-cube-8-4040",
+      "name": "CUBE CONNECTOR 8 40X40",
+      "article_no": "",
+      "verified": false,
+      "kind": "cube",
+      "line": 8,
+      "a_mm": 40, "b_mm": 40, "t_mm": 40,
+      "includes": "cube body; fastening sets ordered separately \u2014 VERIFY item article and price"
+    },
+    {
+      "key": "item-cube-6-3030",
+      "name": "CUBE CONNECTOR 6 30X30",
+      "article_no": "",
+      "verified": false,
+      "kind": "cube",
+      "line": 6,
+      "a_mm": 30, "b_mm": 30, "t_mm": 30,
+      "includes": "cube body; fastening sets ordered separately \u2014 VERIFY item article and price"
+    },
+    {
+      "key": "item-foot-8-40",
+      "name": "LEVELING FOOT D40 (PROFILE 8 40X40)",
+      "article_no": "",
+      "verified": false,
+      "kind": "foot",
+      "line": 8,
+      "a_mm": 40, "b_mm": 0, "t_mm": 12,
+      "includes": "foot plate only; threaded stem and nut not modeled \u2014 VERIFY item article and price"
+    },
+    {
+      "key": "item-foot-6-30",
+      "name": "LEVELING FOOT D30 (PROFILE 6 30X30)",
+      "article_no": "",
+      "verified": false,
+      "kind": "foot",
+      "line": 6,
+      "a_mm": 30, "b_mm": 0, "t_mm": 10,
+      "includes": "foot plate only; threaded stem and nut not modeled \u2014 VERIFY item article and price"
+    },
+    {
       "key": "item-cap-8-4040",
       "name": "CAP 8 40X40",
       "article_no": "",

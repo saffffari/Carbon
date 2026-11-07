@@ -71,7 +71,7 @@ Initial roster (Line 8 first, the workhorse; Line 6 for light frames):
 | Kind | Entries |
 |---|---|
 | Profiles | 8 40×40 natural (+ light), 8 40×80, 8 80×80, 6 30×30 |
-| Connectors | Angle bracket set 8 40×40 and 80×80; standard fastening set 8 |
+| Connectors | Angle bracket set 8 40×40 and 80×80; standard fastening set 8; cube connector 8 40×40 / 6 30×30, end cap 8 40×40 / 6 30×30, leveling foot D40 / D30 (cube, cap and foot carry no article number yet: `verified: false`, price unknown) |
 | Hardware | T-slot nuts 8 St M4/M6/M8; button/socket screws; caps 8 40×40 |
 
 Each profile entry includes `key`, `name`, `article_no`, `verified` (false
@@ -138,9 +138,13 @@ candidates, priority between MID and CEN).
 
 | Input | Action |
 |---|---|
-| `W` | Rail: click start → drag along snapped axis, live `RAIL 480 MM` readout, type exact, Enter |
+| `W` | Rail run: click start → drag along an axis (the axis follows the drag; a snap only sets the length when it lies on that axis), live `RAIL 480 MM` readout, type exact, Enter. RAIL stays armed: click the next start (end/mid snaps on the rail you just laid), `Esc` ends the run |
+| `Enter` in a rail run | Seats an angle-bracket set on the newest open joint and keeps RAIL armed: lay, Enter, lay, Enter |
 | `W` on a selected rail | Re-enter length (regenerates — parametric, not PushPull) |
 | `J` | Bracket: seats an angle-bracket set on the next open butt joint (orange markers), one undo step each |
+| CONNECT `ANGLE` `CUBE` `CAP` `FOOT` (sidebar) | Connector palette for the active profile line. ANGLE: click an orange joint marker (or Enter for the newest). CUBE / CAP / FOOT: click a rail end (candidate ends show as small squares); the part seats on the end face and extrudes outward. Stays armed; `Esc` ends |
+| `Alt+D` / GAP | With two parallel rails selected (shift-click the second): reads the clear gap between their facing surfaces, type the new gap, Enter moves the second rail. One undo step; mounts riding the moved rail are released |
+| FUNCTION `FIXED` `SLIDES` `POWERED` (details panel) | One-word tag on a rail or connector. Recorded in the document, shown in the headline and as its own BOM line; it never changes geometry |
 | `N` | Mount: click circular hole edge(s) on an imported part → `BOLT M6 Ø6.4` per point (type to override) → Enter → click a T-slot → part seats, drag slides along slot, Enter commits |
 | Drag mounted part | Constrained slide along its slot (t-parameter), collision nudge |
 | `Del` | Delete rail/connector/mount record + its solids (one undo step) |
@@ -160,6 +164,23 @@ Live in the sidebar; exported on demand:
 - `frame.bom.md` — human cut list with per-line prices and totals where the
   catalog knows them, and a `VERIFY` mark on any unverified article number.
 - Every mount bolt point contributes its T-nut + screw automatically.
+
+## Function tags
+
+`function` on a rail or connector is one of `fixed`, `slides`, `powered` (or
+absent). It is a label for intent — a pedal deck that slides for guests, a
+rail that carries power — that the BOM groups by (a sliding rail is its own
+line even at the same cut length) and the Workshop can read. It is not a
+constraint and moves nothing. Unknown tags are refused on load.
+
+## End connectors
+
+Cap, cube and foot records reuse `AluConnector` with `rail_b = 0`: they seat
+on `rail_a`'s `end_a` face, placed by `end_connector_placement` (origin on the
+end face, axis outward, rolled so the part's a×b footprint follows the rail
+section's w×h). The solid is the part's rectangle (foot: Ø a disc) extruded by
+`t_mm` outward. A foot is therefore a post-end part; casters and feet under a
+horizontal rail are mounts on the bottom slot, not end connectors.
 
 ## Non-goals (this branch)
 

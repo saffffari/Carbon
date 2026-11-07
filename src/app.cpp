@@ -1495,6 +1495,25 @@ void App::main_loop() {
                         std::snprintf(len, sizeof len, " \xC2\xB7 %.1f MM", rail->length_mm);
                         row.source = profile + len;
                     }
+                    row.function = rail->function;
+                    row.taggable = true;
+                    if (!rail->function.empty()) {
+                        std::string tag = rail->function;
+                        for (char& ch : tag) ch = (char)std::toupper((unsigned char)ch);
+                        row.source += " \xC2\xB7 " + tag;
+                    }
+                }
+                for (const auto& c : alu_.connectors) if (c.id == entity) {
+                    const alu::AluPartSpec* part = alu_cat_state_ == 1 ? alu_cat_.part(c.part) : nullptr;
+                    row.label = part ? part->name : "CONNECTOR " + std::to_string(c.id);
+                    row.group = "FRAME/CONNECTORS";
+                    row.source = c.joint_rail_b ? "JOINT OF RAIL " + std::to_string(c.joint_rail_a) +
+                                                      " AND RAIL " + std::to_string(c.joint_rail_b)
+                                                : std::string(c.joint_end_a ? "END" : "START") +
+                                                      " OF RAIL " + std::to_string(c.joint_rail_a);
+                    row.function = c.function;
+                    row.taggable = true;
+                    break;
                 }
                 for (const auto& p : alu_.parts) if (p.id == entity) {
                     row.label = p.name; row.group = p.group; row.source = p.source;
@@ -1598,6 +1617,10 @@ void App::main_loop() {
             // FRAME section: live record counts + one-line BOM totals.
             if (const alu::AluCatalog* cat = alu_catalog()) {
                 sb.alu_available = true;
+                {
+                    const char* kinds[4] = {"angle-set", "cube", "cap", "foot"};
+                    for (int i = 0; i < 4; ++i) sb.connector_kinds[i] = connector_part(kinds[i]) != nullptr;
+                }
                 const alu::AluProfileSpec* ap = cat->profile(alu_.active_profile);
                 sb.alu_profile = ap ? ap->name : alu_.active_profile;
                 sb.alu_rails = (int)alu_.rails.size();
@@ -1641,6 +1664,9 @@ void App::main_loop() {
             ui_.viewport_overlays(sb);
             ui_.environment_drawer(sb);
             if (sb.sketch_plane >= 0) sketch_set_plane(sb.sketch_plane);
+            if (sb.set_function >= 0)
+                set_frame_function(sb.set_function_solid,
+                                   sb.set_function == 0 ? "" : alu::kFunctions[sb.set_function - 1]);
             ui_.shortcuts_page(shortcuts_);
             workshop_.draw(&alu_, alu_catalog());
             drawing_export_.draw(emesh_, &solid_hidden_, current_path_, ui_bom_detail_);
@@ -1736,6 +1762,11 @@ void App::main_loop() {
                 case SidebarAction::FrRail: start_command(Cmd::FrRail); break;
                 case SidebarAction::FrBracket: start_command(Cmd::FrBracket); break;
                 case SidebarAction::FrMount: start_command(Cmd::FrMount); break;
+                case SidebarAction::FrConnect: start_connector(sb.connector_kind); break;
+                case SidebarAction::FrGap:
+                    if (is_frame_cmd(cmd_) && cmd_stage_ == 0) cancel_command(false);
+                    start_command(Cmd::FrGap);
+                    break;
                 case SidebarAction::FrExportBom: alu_export_bom(); break;
                 case SidebarAction::FrCycleProfile:
                     if (alu_cat_state_ == 1 && !alu_cat_.profiles.empty()) {
@@ -2144,7 +2175,7 @@ void App::main_loop() {
                 case Cmd::Hole: case Cmd::Subtract: case Cmd::Split: case Cmd::SkTrim:
                     wire_srgb = {0.88f, 0.31f, 0.30f}; break;
                 case Cmd::Union: case Cmd::Extrude: case Cmd::FrRail:
-                case Cmd::FrBracket: case Cmd::FrMount:
+                case Cmd::FrBracket: case Cmd::FrMount: case Cmd::FrConnect: case Cmd::FrGap:
                     wire_srgb = {0.20f, 0.74f, 0.53f}; break;
                 case Cmd::Mirror: case Cmd::LinPattern: case Cmd::CircPattern:
                     wire_srgb = {0.66f, 0.48f, 0.89f}; break;
@@ -2437,7 +2468,8 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             if (!ctrl) app->start_command(Cmd::Chamfer);
             break;
         case GLFW_KEY_D:
-            if (!ctrl) app->start_command(Cmd::Hole);
+            if (alt) app->start_command(Cmd::FrGap);
+            else if (!ctrl) app->start_command(Cmd::Hole);
             break;
         case GLFW_KEY_Q:
             if (ctrl) glfwSetWindowShouldClose(w, GLFW_TRUE);

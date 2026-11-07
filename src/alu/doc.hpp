@@ -39,7 +39,17 @@ struct AluRail {
     std::string name, group;
     bool visible = true, locked = false;
     RailSourcing sourcing; // immutable supplier snapshot, independent of length
+    std::string function;  // "", "fixed", "slides", "powered" — a tag, not a solver
 };
+
+// The function vocabulary. A tag is one word the BOM and Workshop can read;
+// it never changes geometry.
+inline constexpr const char* kFunctions[] = {"fixed", "slides", "powered"};
+inline bool valid_function(const std::string& f) {
+    if (f.empty()) return true;
+    for (const char* k : kFunctions) if (f == k) return true;
+    return false;
+}
 
 // Capture once at creation. Older files retain explicit catalog fallback until
 // first save captures it; known snapshots are never silently refreshed.
@@ -55,8 +65,9 @@ struct AluConnector {
     std::string part;         // catalog part key
     uint32_t joint_rail_a = 0;
     int joint_end_a = 0;      // 0 = start face, 1 = end face of rail_a
-    uint32_t joint_rail_b = 0;
+    uint32_t joint_rail_b = 0;    // 0 for end connectors (cap, cube, foot)
     AluPlacement place;
+    std::string function;         // see kFunctions
 };
 
 struct AluBolt {

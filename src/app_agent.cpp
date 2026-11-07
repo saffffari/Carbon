@@ -107,7 +107,7 @@ void parameters(const std::string& method, const J& p) {
         {"carbon_command",{"name","number","enter","expected_revision"}}, {"carbon_cancel",{}},
         {"carbon_undo",{"expected_revision"}}, {"carbon_redo",{"expected_revision"}},
         {"carbon_screenshot",{}}, {"carbon_measure",{"points","units"}},
-        {"carbon_input",{"action","x","y","button","down","key","mods","text","dy"}},
+        {"carbon_input",{"action","x","y","button","down","key","mods","text","dy","world"}},
         {"carbon_drawing",{"action","output_directory","title","client","studio","revision_label","stamp_path","notes","png","expected_revision"}},
         {"carbon_nurbs",{"action","path","width","height","units","index","position","weight","new_surface","offset","limit","expected_revision"}},
         {"carbon_material",{"ids","preset","expected_revision"}},
@@ -172,6 +172,25 @@ alu::JValue App::agent_request(const J& request) {
             result.set("display",J::of(display_mode_name(display_))); result.set("rt_available",J::of(rt_ok_));
             result.set("undo_depth",J::of(double(undo_stack_.size()))); result.set("redo_depth",J::of(double(redo_stack_.size())));
             result.set("last_screenshot",J::of(last_screenshot_path_));
+            {
+                auto frame=J::make_object();
+                frame.set("active_profile",J::of(alu_.active_profile));
+                frame.set("rails",J::of(double(alu_.rails.size())));
+                frame.set("connectors",J::of(double(alu_.connectors.size())));
+                frame.set("mounts",J::of(double(alu_.mounts.size())));
+                frame.set("open_joints",J::of(double(alu_open_joints().size())));
+                auto rails=J::make_array();
+                for(const auto& r:alu_.rails){
+                    auto o=J::make_object(); o.set("id",J::of(double(r.id))); o.set("profile",J::of(r.profile));
+                    o.set("length_mm",J::of(r.length_mm)); o.set("origin",vec(r.place.origin)); o.set("axis",vec(r.place.axis));
+                    o.set("function",J::of(r.function));
+                    uint32_t solid=0xffffffffu; for(const auto& [aid,sid]:alu_solids_) if(aid==r.id){solid=sid;break;}
+                    o.set("body",J::of(double(solid)));
+                    rails.push(o);
+                }
+                frame.set("rail_records",rails);
+                result.set("frame",frame);
+            }
             auto capabilities=J::make_object();
             capabilities.set("transport",J::of("same-user Unix socket; four-byte big-endian length + UTF-8 JSON"));
             capabilities.set("maximum_frame_bytes",J::of(double(AgentBridge::max_frame_bytes)));
@@ -331,9 +350,13 @@ alu::JValue App::agent_request(const J& request) {
             const std::vector<std::pair<std::string,Cmd>> commands={
                 {"move",Cmd::Move},{"copy",Cmd::Copy},{"rotate",Cmd::Rotate},{"rotate3d",Cmd::Rotate3D},{"scale",Cmd::Scale},{"scale1d",Cmd::Scale1D},
                 {"pushpull",Cmd::PushPull},{"hole",Cmd::Hole},{"pocket",Cmd::Inset},{"chamfer",Cmd::Chamfer},{"union",Cmd::Union},{"subtract",Cmd::Subtract},{"intersect",Cmd::Intersect},{"split",Cmd::Split},{"mirror",Cmd::Mirror},{"linear_pattern",Cmd::LinPattern},{"circular_pattern",Cmd::CircPattern},
-                {"line",Cmd::SkLine},{"rectangle",Cmd::SkRect},{"circle",Cmd::SkCircle},{"slot",Cmd::SkSlot},{"arc",Cmd::SkArc},{"offset",Cmd::SkOffset},{"trim",Cmd::SkTrim},{"extrude",Cmd::Extrude},{"rail",Cmd::FrRail},{"bracket",Cmd::FrBracket},{"mount",Cmd::FrMount}};
+                {"line",Cmd::SkLine},{"rectangle",Cmd::SkRect},{"circle",Cmd::SkCircle},{"slot",Cmd::SkSlot},{"arc",Cmd::SkArc},{"offset",Cmd::SkOffset},{"trim",Cmd::SkTrim},{"extrude",Cmd::Extrude},{"rail",Cmd::FrRail},{"bracket",Cmd::FrBracket},{"mount",Cmd::FrMount},{"gap",Cmd::FrGap}};
+            // Connector palette entries and the profile cycle are named too, so
+            // a script can do what the sidebar buttons do.
+            static const std::map<std::string,std::string> connectors={{"angle",std::string("angle-set")},{"cube",std::string("cube")},{"cap",std::string("cap")},{"foot",std::string("foot")}};
+            const auto connector=connectors.find(name);
             auto command=std::find_if(commands.begin(),commands.end(),[&](const auto& x){return x.first==name;});
-            if(!name.empty()&&command==commands.end())throw std::runtime_error("Unknown manual command");
+            if(!name.empty()&&command==commands.end()&&connector==connectors.end()&&name!="profile")throw std::runtime_error("Unknown manual command");
             const auto* value=p.get("number");
             if(value){
                 if(value->string.empty()||value->string.size()>128)throw std::runtime_error("number must be a short numeric-entry string");
@@ -343,7 +366,16 @@ alu::JValue App::agent_request(const J& request) {
                     throw std::runtime_error("number must contain one finite scalar with absolute value <=10000000");
             }
             const bool enter=boolean(p,"enter");
-            if(!name.empty()){idle();start_command(command->second);}
+            if(name=="profile"){
+                idle();
+                if(alu_cat_state_==1&&!alu_cat_.profiles.empty()){
+                    size_t at=0;for(size_t i=0;i<alu_cat_.profiles.size();++i)if(alu_cat_.profiles[i].key==alu_.active_profile)at=i;
+                    alu_.active_profile=alu_cat_.profiles[(at+1)%alu_cat_.profiles.size()].key;
+                }
+            } else if(connector!=connectors.end()){
+                if(!(is_frame_cmd(cmd_)&&cmd_stage_==0))idle();
+                start_connector(connector->second);
+            } else if(!name.empty()){idle();start_command(command->second);}
             if(value)numbuf_=value->string;
             if(enter){
                 if(is_sketch_cmd(cmd_))sketch_enter();else if(is_geom_cmd(cmd_))geom_enter();else if(is_frame_cmd(cmd_))frame_enter();else if(cmd_!=Cmd::None){if(!numbuf_.empty())apply_numeric();else if(preview_active_)advance_command();}
@@ -362,16 +394,31 @@ alu::JValue App::agent_request(const J& request) {
             // services one request per frame, so sequencing is implicit.
             const auto action=p.str("action");
             const int mods=(int)num(p,"mods",0);
+            // `world` [x,y,z] in scene units projects through the live camera
+            // to the window pixel a person would have to point at.
+            auto resolve=[&](double* x,double* y){
+                if(const auto* w=p.get("world")){
+                    const glm::dvec3 wp=vector(*w);
+                    const glm::vec4 c=last_vp_*glm::vec4(glm::vec3(wp),1.0f);
+                    if(c.w<=1e-6f)throw std::runtime_error("world point is behind the camera");
+                    const glm::vec3 ndc=glm::vec3(c)/c.w;
+                    *x=(ndc.x*0.5f+0.5f)*last_viewport_.x; *y=(0.5f-ndc.y*0.5f)*last_viewport_.y;
+                    return true;
+                }
+                return false;
+            };
             if(action=="move") {
-                const double x=num(p,"x"), y=num(p,"y");
+                double x=num(p,"x"), y=num(p,"y");
+                resolve(&x,&y);
                 agent_cursor_=true; agent_cursor_x_=x; agent_cursor_y_=y;
                 ImGui_ImplGlfw_CursorEnterCallback(window_,GLFW_TRUE);
                 ImGui_ImplGlfw_CursorPosCallback(window_,x,y);
             } else if(action=="button") {
                 const int button=(int)num(p,"button",0);
                 if(button<0||button>7) throw std::runtime_error("button must be 0..7");
-                if(p.get("x")&&p.get("y")) {
-                    agent_cursor_=true; agent_cursor_x_=num(p,"x"); agent_cursor_y_=num(p,"y");
+                double bx=num(p,"x"), by=num(p,"y");
+                if(resolve(&bx,&by)||(p.get("x")&&p.get("y"))) {
+                    agent_cursor_=true; agent_cursor_x_=bx; agent_cursor_y_=by;
                     ImGui_ImplGlfw_CursorEnterCallback(window_,GLFW_TRUE);
                     ImGui_ImplGlfw_CursorPosCallback(window_,agent_cursor_x_,agent_cursor_y_);
                 }

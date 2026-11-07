@@ -469,18 +469,47 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     // the sidebar: Carbon is first a rail builder, then a mesh editor.
     // Rails/brackets/mounts are parametric records; the BOM is always live.
     if (s.alu_available && ImGui::CollapsingHeader("FRAME", ImGuiTreeNodeFlags_DefaultOpen)) {
-        const float bw = (ImGui::GetContentRegionAvail().x - 2 * 4.0f) / 3.0f;
+        const float bw = (ImGui::GetContentRegionAvail().x - 3 * 4.0f) / 4.0f;
         struct FB { const char* l; const char* tip; SidebarAction a; };
-        const FB fbs[3] = {
-            {"RAIL", "PLACE A RAIL / RE-LENGTH THE SELECTED RAIL (W)", SidebarAction::FrRail},
+        const FB fbs[4] = {
+            {"RAIL", "PLACE RAILS IN A RUN / RE-LENGTH THE SELECTED RAIL (W)", SidebarAction::FrRail},
             {"BRACKET", "ANGLE BRACKETS ON OPEN JOINTS (J)", SidebarAction::FrBracket},
             {"MOUNT", "MOUNT A PART'S HOLE ON A T-SLOT (N)", SidebarAction::FrMount},
+            {"GAP", "SET THE CLEAR GAP BETWEEN TWO SELECTED PARALLEL RAILS (ALT+D)", SidebarAction::FrGap},
         };
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 4; ++i) {
             if (i) ImGui::SameLine(0, 4.0f);
             if (ImGui::Button(fbs[i].l, ImVec2(bw, 0))) s.action = fbs[i].a;
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
                 ImGui::SetTooltip("%s", fbs[i].tip);
+        }
+        // Connector palette: one word per kind, placed by clicking a rail end
+        // (or an open joint for the angle set). Kinds the catalog lacks for
+        // the active line are disabled, never hidden.
+        {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("CONNECT");
+            struct CK { const char* l; const char* kind; const char* tip; };
+            const CK cks[4] = {
+                {"ANGLE", "angle-set", "ANGLE BRACKET SET: CLICK AN OPEN JOINT, OR ENTER FOR THE NEWEST"},
+                {"CUBE", "cube", "CUBE CONNECTOR: CLICK A RAIL END"},
+                {"CAP", "cap", "END CAP: CLICK A RAIL END"},
+                {"FOOT", "foot", "LEVELING FOOT: CLICK THE BOTTOM END OF A POST"},
+            };
+            const float label_w = ImGui::GetItemRectSize().x;
+            const float cw = (ImGui::GetContentRegionAvail().x - label_w - 6.0f - 3 * 2.0f) / 4.0f;
+            for (int i = 0; i < 4; ++i) {
+                ImGui::SameLine(0, i == 0 ? 6.0f : 2.0f);
+                ImGui::BeginDisabled(!s.connector_kinds[i]);
+                if (ImGui::Button(cks[i].l, ImVec2(cw, 0))) {
+                    s.action = SidebarAction::FrConnect;
+                    s.connector_kind = cks[i].kind;
+                }
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("%s", s.connector_kinds[i] ? cks[i].tip
+                                                                 : "NOT IN THE CATALOG FOR THIS PROFILE LINE");
+            }
         }
         // Active profile: one cycle button, no dropdown ceremony.
         ImGui::AlignTextToFramePadding();
@@ -1314,7 +1343,7 @@ bool Ui::tool_icon(const char* label, const char* tip, int kind, float w,
 // Viewport overlays, square buttons throughout: the four-color MODE strip
 // down the viewport's left edge and the DISPLAY platonic icons at the top
 // right. Both sit on translucent canvas chips so they read over any model.
-void Ui::selection_details(const SidebarState& s) {
+void Ui::selection_details(SidebarState& s) {
     const auto primary = s.selected_solids && !s.selected_solids->empty() ? s.selected_solids->back() : UINT32_MAX;
     const SolidRow* row = nullptr;
     for (const auto& candidate : s.solids) if (candidate.id == primary) { row = &candidate; break; }
@@ -1348,6 +1377,21 @@ void Ui::selection_details(const SidebarState& s) {
         if (!row->group.empty()) ImGui::TextDisabled("IN %s", row->group.c_str());
         const std::string& src = row->source.empty() ? s.file_name : row->source;
         if (!src.empty()) ImGui::TextDisabled("%s", src.c_str());
+        if (row->taggable) {
+            // Function tag: one word the BOM reads. Segments, not a form.
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("FUNCTION");
+            const char* labels[3] = {"FIXED", "SLIDES", "POWERED"};
+            const char* keys[3] = {"fixed", "slides", "powered"};
+            for (int i = 0; i < 3; ++i) {
+                ImGui::SameLine(0, i == 0 ? 6.0f : 2.0f);
+                const bool active = row->function == keys[i];
+                if (segment(labels[i], active)) {
+                    s.set_function = active ? 0 : i + 1; // click the active one to clear
+                    s.set_function_solid = row->id;
+                }
+            }
+        }
         if (!row->details.empty()) {
             // Sourcing / provenance is a record, not the headline.
             ImGui::Separator();

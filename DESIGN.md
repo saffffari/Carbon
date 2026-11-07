@@ -184,10 +184,15 @@ A blank window is a one-metre bench, not a reference cube: the 10 / 100 mm
 grid reads as a floor and `W` lays the first rail where you click. RAIL stays
 armed after each commit (click the next start — end and mid snaps on the rail
 you just laid — drag an axis, type a length, Enter) and Escape ends the run,
-so a frame goes down like bricks. A committed body that dwarfs the scene, or
-the first body of a document, is framed automatically. The selected-object
-panel is one headline line per object; sourcing and component records sit
-behind a disclosure.
+so a frame goes down like bricks; a bare Enter in the run seats the bracket
+on the newest joint. Connectors are a palette of four words (angle, cube,
+cap, foot) placed with one click on a joint marker or a rail end. The
+distance between two parallel rails is driven by typing it (`Alt+D`), and a
+rail's role is one word (fixed, slides, powered) chosen in its details and
+carried into the BOM. A committed body that dwarfs the scene, or the first
+body of a document, is framed automatically. The selected-object panel is one
+headline line per object; sourcing and component records sit behind a
+disclosure.
 
 ### Discovery and low-frequency controls
 

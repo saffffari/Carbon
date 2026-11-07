@@ -87,8 +87,14 @@ or any other external kernel define the product interaction model.
   refits the camera when a commit creates the first body or triples the
   scene radius.
 - `carbon_input` (`src/app_agent.cpp`) injects pointer/keyboard events via the
-  ImGui GLFW callbacks; `App::cursor_pos()` is the one cursor read and honors
-  the injected position.
+  ImGui GLFW callbacks (`world` projects a scene point to the pixel);
+  `App::cursor_pos()` is the one cursor read and honors the injected position.
+- Frame commands live in `src/editor_frame.cpp`: `FrRail` runs (Enter seats a
+  bracket, `rearm_rail_run`), `FrConnect` (palette kinds via
+  `connector_part`, end connectors via `alu::end_connector_placement`),
+  `FrGap` (`alu::rail_gap_translation` + `TransformBodies`), function tags via
+  `set_frame_function` (record-only undo step). Pure math and record rules are
+  in `src/alu/rail.*` and `src/alu/doc.*` and are tested in `tools/alu_test.cpp`.
 - STL/PLY are the current edit exports. Exact edited STEP round-trip is not
   implemented.
 - Transform previews run on the GPU; solid-op commits run synchronously on the

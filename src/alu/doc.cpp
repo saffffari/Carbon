@@ -179,6 +179,7 @@ bool AluDoc::save(const std::string& path, std::string* err) const {
         o.set("visible", JValue::of(r.visible));
         o.set("locked", JValue::of(r.locked));
         o.set("length_mm", JValue::of(r.length_mm));
+        if (!r.function.empty()) o.set("function", JValue::of(r.function));
         o.set("sourcing", write_sourcing(rail_sourcing(r, fallback)));
         write_placement(&o, r.place);
         jr.push(std::move(o));
@@ -191,6 +192,7 @@ bool AluDoc::save(const std::string& path, std::string* err) const {
         o.set("rail_a", JValue::of((double)c.joint_rail_a));
         o.set("end_a", JValue::of((double)c.joint_end_a));
         o.set("rail_b", JValue::of((double)c.joint_rail_b));
+        if (!c.function.empty()) o.set("function", JValue::of(c.function));
         write_placement(&o, c.place);
         jc.push(std::move(o));
     }
@@ -258,6 +260,11 @@ bool AluDoc::load(const std::string& path, AluDoc* out, std::string* err) {
             r.group = j.str("group");
             r.visible = j.flag("visible", true); r.locked = j.flag("locked");
             r.length_mm = j.num("length_mm");
+            r.function = j.str("function");
+            if (!valid_function(r.function)) {
+                if (err) *err = "UNKNOWN RAIL FUNCTION '" + r.function + "'";
+                return false;
+            }
             if (const JValue* source = j.get("sourcing")) {
                 if (!read_sourcing(*source, &r.sourcing) || r.sourcing.profile_key != r.profile) {
                     if (err) *err = "INVALID RAIL SOURCING SNAPSHOT";
@@ -277,6 +284,11 @@ bool AluDoc::load(const std::string& path, AluDoc* out, std::string* err) {
             c.joint_rail_a = (uint32_t)j.num("rail_a");
             c.joint_end_a = (int)j.num("end_a");
             c.joint_rail_b = (uint32_t)j.num("rail_b");
+            c.function = j.str("function");
+            if (!valid_function(c.function)) {
+                if (err) *err = "UNKNOWN CONNECTOR FUNCTION '" + c.function + "'";
+                return false;
+            }
             read_placement(j, &c.place);
             out->connectors.push_back(std::move(c));
         }

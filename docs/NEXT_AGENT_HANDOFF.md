@@ -40,6 +40,70 @@ the real app with scripted mouse/keyboard and reading the frames:
 Verified: 29/29 CTest, 36 Python tests, `git diff --check`, both review
 scenarios end to end on the RTX 4090 at 1600x1000 (framebuffer 2720x1700).
 
+## 2026-11-07, later: rail design language, first slice
+
+Built in this session on the same branch, every piece proven with a scripted
+session (`tools/carbon_review_session.py --scenario rails|gap|cockpit`):
+
+- Rail runs: a bare Enter while RAIL waits for the next start seats an angle
+  set on the newest open joint and keeps RAIL armed. The drag picks the axis
+  first (closest world-axis line to the cursor ray); a snap only sets the
+  length when it lies on that axis, so dragging "up" in a 3/4 view makes a
+  post even when a far rail sits behind the cursor.
+- Connector palette in the FRAME sidebar: ANGLE (click a joint marker or
+  Enter), CUBE / CAP / FOOT (click a rail end; candidate ends draw as small
+  squares). New catalog parts `item-cube-*`, `item-foot-*` have no article
+  numbers (`verified: false`); caps already existed. End connectors are
+  `AluConnector` with `rail_b = 0`; `alu::end_connector_placement` +
+  `make_connector_op` build them; `alu_open` regenerates them.
+- GAP (`Alt+D`, sidebar button, MCP `gap`): two parallel rails selected, type
+  the clear gap, the second rail moves (`alu::rail_gap`,
+  `rail_gap_translation`, one `TransformBodies` undo step, record updated via
+  `alu_on_matrix`).
+- Function tags `fixed` / `slides` / `powered` on rails and connectors:
+  FUNCTION segments in the details panel, headline suffix, persisted in
+  `.aluframe`, own BOM lines with the tag in the Markdown description. Unknown
+  tags are refused on load.
+- MCP: `carbon_command` names `gap`, `angle`, `cube`, `cap`, `foot`,
+  `profile`; `carbon_input` `world: [x,y,z]`; `carbon_status.frame` with rail
+  records and body ids. `tools/carbon_drive.py` has `world_click` (re-projects
+  after the camera eases).
+- Sample document: `data/cockpit-base.aluframe` (+ `.bom.md/.csv`), the
+  deployed base for Alex's sim rig, produced by the `cockpit` scenario.
+
+### Alex's sim-rig brief (2026-11-07)
+
+Fanatec CSL Elite Pedals V2 (load-cell brake), ClubSport DD (12 Nm, exact
+model to confirm), CSL P1 V2 wheel; Apple Studio Display stays on the desk.
+He wants a stowable, rolling, tool-free cockpit: one connected unit, compact
+rectangular folded block, wheelbase on the rig, rigid for DD + load cell,
+fixed deployed height with a temporary desk riser, guest seat-to-pedal
+adjustment, a two-board plywood seat with orange/red ratchet-strap stripe,
+silver extrusion with exposed hardware, casters plus stationary pads
+(McMaster 4304N203 leveling casters are a candidate), optional seat
+compliance. He wants it designed in Carbon, sourcing real item/McMaster
+parts, importing supplier CAD and Fanatec drawings for mounting interfaces.
+
+What Carbon can do today: the deployed static frame (done, see the sample).
+What it cannot yet: hinges, slides/telescoping, casters, diagonal braces,
+rail roll (40×80 lands with 80 horizontal), supplier CAD mounting without the
+STEP files on disk.
+
+### What to build next, in order
+
+1. Rail roll: let a rail be laid with its 80 vertical (one keystroke during the
+   drag, e.g. `R` flips w/h), and show it in the rubber footprint.
+2. Connector kinds for the stow mechanism: `hinge` (pivot between two rails,
+   with a locked/open angle), `slide` (an in-line telescoping pair with lock
+   positions), `caster` and `pad` as bottom-slot mounts. Records first, solid
+   second; the BOM must list them even before geometry exists.
+3. Diagonal brace rail (two snapped points, arbitrary direction) with
+   mitre-free end plates in the catalog, for the 12 Nm upright.
+4. Mount flow for downloaded McMaster/Fanatec STEP (`N`): Alex downloads the
+   files; Carbon mounts by hole edges onto slots. Nothing to invent here.
+5. A "stowed" view: a second placement per record that the user toggles, so
+   the folded block's envelope can be read off. Static, no animation.
+
 ### What Alex wants next (product direction, not yet built)
 
 Simple rail design with a visual language: place rails and different kinds of

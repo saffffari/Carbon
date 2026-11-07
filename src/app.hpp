@@ -56,7 +56,7 @@ enum class Cmd {
     Chamfer, Hole, Inset, Union, Subtract, Intersect, Mirror, Split,
     LinPattern, CircPattern,
     SkLine, SkRect, SkCircle, SkSlot, SkArc, SkOffset, SkTrim, Extrude,
-    FrRail, FrBracket, FrMount
+    FrRail, FrBracket, FrMount, FrConnect, FrGap
 };
 
 // The Carbon application: one window, the Vulkan context, a mesh renderer, an
@@ -346,6 +346,7 @@ private:
     glm::dmat4 mount_xf_{1.0};         // live seating transform (preview)
     bool mount_hits_ = false;          // AABB overlap warning this frame
     uint32_t rail_snap_host_ = 0;       // rail owning a new-rail start snap
+    std::string connect_kind_;          // FrConnect: catalog part kind being placed
     // Solid -> source file of the import that brought it in (mount records
     // persist the path so .aluframe reloads can re-import the part).
     std::vector<std::pair<uint32_t, std::string>> import_src_;
@@ -368,6 +369,17 @@ private:
     bool alu_save(const std::string& path);
     void alu_export_bom();
     std::vector<alu::JointHit> alu_open_joints() const; // joints without brackets
+    // Seat one angle-bracket set on `hit` (one undo step); `left` feeds the hint.
+    bool alu_seat_bracket(const alu::JointHit& hit, size_t left);
+    // Catalog part of `kind` for the active profile's line (dims matched when possible).
+    const alu::AluPartSpec* connector_part(const std::string& kind) const;
+    bool alu_place_end_connector(uint32_t rail_id, int end, const alu::AluPartSpec& part);
+    // Rail end under the cursor (within a pick tolerance); false when none.
+    bool pick_rail_end(uint32_t* rail, int* end, glm::vec3* world) const;
+    void start_connector(const std::string& kind); // palette: angle-set, cube, cap, foot
+    void rearm_rail_run(const std::string& lead);  // RAIL stays armed after a commit
+    void rearm_connect(const std::string& lead);   // CONNECT stays armed after a placement
+    bool set_frame_function(uint32_t solid, const std::string& function); // tag, one undo step
     bool alu_mount_seat(const alu::AluMount& m, glm::dmat4* out) const;
     void solid_verts(uint32_t solid, std::vector<uint32_t>* out) const;
 

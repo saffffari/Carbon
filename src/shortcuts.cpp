@@ -59,6 +59,7 @@ void Shortcuts::reset() {
     add("rail", "Rail / edit length", "Workshop", GLFW_KEY_W);
     add("bracket", "Connect rails", "Workshop", GLFW_KEY_J);
     add("mount", "Mount to rail", "Workshop", GLFW_KEY_N);
+    add("gap", "Gap between two rails", "Workshop", GLFW_KEY_D, A);
     add("workshop", "Components, pins and BOM", "Workshop", GLFW_KEY_F8);
     add("frame", "Frame selection", "View", GLFW_KEY_F);
     add("frame_all", "Frame all", "View", GLFW_KEY_Z);

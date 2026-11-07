@@ -110,7 +110,7 @@ TOOLS = [
           "preview": BOOL, "expected_revision": REVISION}, ("operation", "expected_revision")),
     tool("carbon_command", "Begin a manual command by name; later calls can supply a numeric-entry string and enter=true. "
          "This uses the same sketch/frame command path as the UI; inspect returned hint and active state for the next input.",
-         {"name": string(enum=["move", "copy", "rotate", "rotate3d", "scale", "scale1d", "pushpull", "hole", "pocket", "chamfer", "union", "subtract", "intersect", "split", "mirror", "linear_pattern", "circular_pattern", "line", "rectangle", "circle", "slot", "arc", "offset", "trim", "extrude", "rail", "bracket", "mount"]),
+         {"name": string(enum=["move", "copy", "rotate", "rotate3d", "scale", "scale1d", "pushpull", "hole", "pocket", "chamfer", "union", "subtract", "intersect", "split", "mirror", "linear_pattern", "circular_pattern", "line", "rectangle", "circle", "slot", "arc", "offset", "trim", "extrude", "rail", "bracket", "mount", "gap", "angle", "cube", "cap", "foot", "profile"]),
           "number": string("Same numeric-entry text as the manual command, not program code", maxLength=128),
           "enter": BOOL, "expected_revision": REVISION}, ("expected_revision",)),
     tool("carbon_cancel", "Cancel the app's active disposable preview/manual command; manual equivalent: Escape. "
@@ -124,7 +124,9 @@ TOOLS = [
          "(hand the pointer back). Coordinates are logical window pixels from the top-left. One event per call; the "
          "app services one call per frame. This exercises the real pick/marquee/command/numeric-entry paths.",
          {"action": string(enum=["move", "button", "key", "text", "scroll", "release"]),
-          "x": number(), "y": number(), "button": {"type": "integer", "minimum": 0, "maximum": 7},
+          "x": number(), "y": number(),
+          "world": {"type": "array", "items": number(), "minItems": 3, "maxItems": 3,
+                    "description": "Scene-unit point projected through the live camera; overrides x/y"}, "button": {"type": "integer", "minimum": 0, "maximum": 7},
           "down": BOOL, "key": string("Key name: a single printable character or enter, escape, tab, backspace, delete, space, left, right, up, down, home, end, shift, ctrl, alt, f1..f12", maxLength=16),
           "mods": {"type": "integer", "minimum": 0, "maximum": 15, "description": "GLFW modifier bits: 1 shift, 2 ctrl, 4 alt, 8 super"},
           "text": string("Printable ASCII to type", minLength=1, maxLength=256),

@@ -1,5 +1,6 @@
 #include "bom.hpp"
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -16,7 +17,7 @@ void add_part_line(Bom* bom, const AluCatalog& cat, const std::string& kind, int
                    const std::string& thread, int qty, std::map<std::string, int>* tally) {
     const AluPartSpec* p = cat.find(kind, line, thread);
     if (p) {
-        (*tally)[p->key] += qty;
+        (*tally)[p->key + "|"] += qty; // mount hardware carries no function tag
         return;
     }
     // No catalog entry: emit a sourcing line so the BOM never silently drops
@@ -43,9 +44,11 @@ Bom make_bom(const AluDoc& doc, const AluCatalog& cat) {
 
     // Preserve quoted sourcing across catalog edits. Identical cuts with
     // different supplier/price evidence remain distinct order lines.
+    // The function tag is part of the key: a sliding rail is its own line
+    // even when it is cut to the same length as a fixed one.
     using CutKey = std::tuple<std::string, long, std::string, std::string,
                               std::string, std::string, std::string, std::string,
-                              std::string, double, double, bool>;
+                              std::string, double, double, bool, std::string>;
     std::map<CutKey, std::pair<RailSourcing, int>> cuts;
     for (const AluRail& r : doc.rails) {
         if (r.profile.empty() || !std::isfinite(r.length_mm) || r.length_mm <= 0) continue;
@@ -53,7 +56,8 @@ Bom make_bom(const AluDoc& doc, const AluCatalog& cat) {
         const CutKey key{r.profile, length_key(r.length_mm), source.supplier, source.article_no,
                          source.name, source.product_url, source.catalog_revision,
                          source.price_captured_at_utc, source.price_region,
-                         source.price_eur_m, source.weight_kg_m, source.verified};
+                         source.price_eur_m, source.weight_kg_m, source.verified,
+                         r.function};
         auto& entry = cuts[key];
         entry.first = source;
         ++entry.second;
@@ -64,6 +68,7 @@ Bom make_bom(const AluDoc& doc, const AluCatalog& cat) {
         BomLine l;
         l.qty = qty;
         l.cut_mm = len;
+        l.function = std::get<12>(key);
         if (!source.name.empty()) {
             l.article_no = source.article_no;
             l.verified = source.verified;
@@ -82,9 +87,9 @@ Bom make_bom(const AluDoc& doc, const AluCatalog& cat) {
     }
 
     // --- connectors and mount hardware --------------------------------------
-    std::map<std::string, int> parts; // catalog key → qty
+    std::map<std::string, int> parts; // "catalog key|function" → qty
     for (const AluConnector& c : doc.connectors)
-        if (!c.part.empty()) parts[c.part]++;
+        if (!c.part.empty()) parts[c.part + "|" + c.function]++;
     for (const AluMount& m : doc.mounts) {
         const AluRail* r = doc.rail(m.rail);
         const AluProfileSpec* p = r ? cat.profile(r->profile) : nullptr;
@@ -96,10 +101,13 @@ Bom make_bom(const AluDoc& doc, const AluCatalog& cat) {
             add_part_line(&bom, cat, "screw", line, thread, 1, &parts);
         }
     }
-    for (const auto& [key, qty] : parts) {
+    for (const auto& [tagged, qty] : parts) {
+        const size_t bar = tagged.find('|');
+        const std::string key = tagged.substr(0, bar);
         const AluPartSpec* p = cat.part(key);
         BomLine l;
         l.qty = qty;
+        if (bar != std::string::npos) l.function = tagged.substr(bar + 1);
         if (p) {
             l.article_no = p->article_no;
             l.verified = p->verified;
@@ -162,8 +170,14 @@ bool write_bom_md(const std::string& path, const Bom& bom, const AluCatalog& cat
         if (l.cut_mm > 0.0) std::snprintf(cut, sizeof cut, "%.1f", l.cut_mm);
         char price[24] = "";
         if (l.price_eur > 0.0) std::snprintf(price, sizeof price, "%.2f", l.price_eur);
+        std::string desc = l.desc;
+        if (!l.function.empty()) {
+            std::string tag = l.function;
+            for (char& ch : tag) ch = (char)std::toupper((unsigned char)ch);
+            desc += " \xC2\xB7 " + tag;
+        }
         std::fprintf(f, "| %s | %d | %s | %s | %s |\n", art.c_str(), l.qty,
-                     l.desc.c_str(), cut, price);
+                     desc.c_str(), cut, price);
     }
     std::fprintf(f, "\n");
     if (bom.total_eur > 0.0)

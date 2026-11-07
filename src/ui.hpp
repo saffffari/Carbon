@@ -47,7 +47,7 @@ enum class SidebarAction {
     // Embedded item24 component catalog.
     ItemRefresh, ItemPrevious, ItemNext, ItemInsert, ItemDrop,
     // FRAME (aluframe) actions
-    FrRail, FrBracket, FrMount, FrExportBom, FrCycleProfile, Workshop, Shortcuts, DrawingExport,
+    FrRail, FrBracket, FrMount, FrExportBom, FrCycleProfile, FrConnect, FrGap, Workshop, Shortcuts, DrawingExport,
     ExportObj, ExportOff, ExportGlb, Export3mf, Nurbs
 };
 
@@ -62,6 +62,8 @@ struct SolidRow {
     uint32_t tris = 0;
     bool visible = true;
     bool locked = false;
+    std::string function; // frame record tag ("", fixed, slides, powered)
+    bool taggable = false; // rails and connectors carry a function tag
 };
 
 // One bounded result row from the embedded item24 SQLite catalog.
@@ -153,6 +155,14 @@ struct SidebarState {
     int alu_parts = 0;
     std::string alu_profile;  // active profile display name
     std::string alu_bom_line; // one-line totals summary ("" = no frame yet)
+    // Connector palette: which kinds the catalog has for the active line
+    // (angle-set, cube, cap, foot). Out: the kind the user clicked.
+    bool connector_kinds[4] = {false, false, false, false};
+    std::string connector_kind;
+    // Out: function tag chosen in the details panel for a frame record
+    // (0 clears, 1 fixed, 2 slides, 3 powered; -1 untouched).
+    int set_function = -1;
+    uint32_t set_function_solid = 0;
 
     // Material swatch being dragged toward the viewport this frame (-1 =
     // none). The app applies it to whatever is under the cursor on release.
@@ -235,7 +245,7 @@ private:
     int shortcut_capture_ = -1;
     std::string shortcut_status_;
     SelectionReveal selection_reveal_;
-    void selection_details(const SidebarState& s);
+    void selection_details(SidebarState& s);
     void apply_theme();
     // Segmented-control cell: solid when active, text-only when idle.
     bool segment(const char* label, bool active, const ImVec2& size = ImVec2(0, 0),

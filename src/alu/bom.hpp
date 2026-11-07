@@ -20,6 +20,7 @@ struct BomLine {
     double price_eur = 0.0; // line total; 0 = unknown
     double weight_kg = 0.0; // line total; 0 = unknown
     bool verified = false;
+    std::string function;   // record tag shared by the line's pieces ("" = untagged)
 };
 
 struct Bom {

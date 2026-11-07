@@ -21,6 +21,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -123,7 +124,8 @@ void world_slots(const alu::AluDoc& doc, const alu::AluCatalog& cat,
 } // namespace
 
 bool App::is_frame_cmd(Cmd c) {
-    return c == Cmd::FrRail || c == Cmd::FrBracket || c == Cmd::FrMount;
+    return c == Cmd::FrRail || c == Cmd::FrBracket || c == Cmd::FrMount ||
+           c == Cmd::FrConnect || c == Cmd::FrGap;
 }
 
 const alu::AluCatalog* App::alu_catalog() {
@@ -327,6 +329,47 @@ void App::start_frame_command(Cmd c) {
             hint_ = "MOUNT: CLICK A HOLE EDGE ON THE PART (EDG MODE PICKS)";
             return;
         }
+        case Cmd::FrConnect: {
+            const alu::AluPartSpec* part = connector_part(connect_kind_);
+            if (!part) {
+                hint_ = "CONNECT: NO " + connect_kind_ + " IN THE CATALOG FOR THIS PROFILE LINE";
+                return;
+            }
+            if (alu_.rails.empty()) {
+                hint_ = "CONNECT: BUILD A RAIL FIRST (W)";
+                return;
+            }
+            cmd_ = c;
+            cmd_stage_ = 0;
+            if (part->kind == "angle-set")
+                hint_ = "ANGLE: CLICK AN OPEN JOINT \xC2\xB7 ENTER TAKES THE NEWEST \xC2\xB7 ESC DONE";
+            else
+                hint_ = std::string(part->kind == "cube" ? "CUBE" : part->kind == "foot" ? "FOOT" : "CAP") +
+                        ": CLICK A RAIL END \xC2\xB7 ESC DONE";
+            return;
+        }
+        case Cmd::FrGap: {
+            const alu::AluRail* ra = sel_kind_ == EditMode::Object && sel_.size() == 2
+                                         ? alu_.rail(alu_of_solid(sel_[0])) : nullptr;
+            const alu::AluRail* rb = ra ? alu_.rail(alu_of_solid(sel_[1])) : nullptr;
+            double gap = 0.0;
+            if (!ra || !rb) {
+                hint_ = "GAP: SELECT TWO PARALLEL RAILS (SHIFT-CLICK THE SECOND)";
+                return;
+            }
+            if (!alu::rail_gap(*ra, *rb, *cat, &gap, nullptr)) {
+                hint_ = "GAP: THE TWO RAILS MUST BE PARALLEL AND SIDE BY SIDE";
+                return;
+            }
+            cmd_ = c;
+            cmd_stage_ = 0;
+            char buf[128];
+            std::snprintf(buf, sizeof buf,
+                          "GAP %.1f %s BETWEEN RAILS \xC2\xB7 TYPE NEW GAP + ENTER (MOVES THE SECOND)",
+                          gap / unit_scale(), unit_label());
+            hint_ = buf;
+            return;
+        }
         default:
             return;
     }
@@ -481,6 +524,53 @@ void App::frame_click() {
         return;
     }
 
+    if (cmd_ == Cmd::FrConnect) {
+        const alu::AluPartSpec* part = connector_part(connect_kind_);
+        if (!part) return;
+        if (part->kind == "angle-set") {
+            // The open joint whose corner marker is under the cursor.
+            double mx = 0, my = 0;
+            cursor_pos(&mx, &my);
+            const glm::vec2 cur((float)mx, (float)my);
+            const alu::JointHit* best = nullptr;
+            float best_d = 28.0f;
+            const auto open = alu_open_joints();
+            for (const alu::JointHit& h : open) {
+                const alu::AluRail* ra = alu_.rail(h.rail_a);
+                if (!ra) continue;
+                const glm::dvec3 cap = glm::dvec3(ra->place.origin) +
+                                       glm::dvec3(ra->place.axis) * (h.end_a ? ra->length_mm : 0.0);
+                glm::vec2 p;
+                if (!project_px(last_vp_, last_viewport_, glm::vec3(cap), &p)) continue;
+                const float d = glm::length(p - cur);
+                if (d < best_d) { best_d = d; best = &h; }
+            }
+            if (!best) {
+                hint_ = open.empty() ? "ANGLE: NO OPEN JOINTS \xC2\xB7 ESC DONE"
+                                     : "ANGLE: CLICK AN ORANGE JOINT MARKER";
+                return;
+            }
+            const alu::JointHit hit = *best;
+            if (alu_seat_bracket(hit, open.size() - 1))
+                rearm_connect(std::string(part->name) + " SEATED");
+            return;
+        }
+        uint32_t rail = 0;
+        int end = -1;
+        if (!pick_rail_end(&rail, &end, nullptr)) {
+            hint_ = "CONNECT: NO RAIL END UNDER CURSOR";
+            return;
+        }
+        for (const alu::AluConnector& c : alu_.connectors)
+            if (c.joint_rail_a == rail && c.joint_end_a == end && c.part == part->key) {
+                hint_ = "THAT END ALREADY HAS ONE";
+                return;
+            }
+        if (alu_place_end_connector(rail, end, *part))
+            rearm_connect(std::string(part->name) + " PLACED");
+        return;
+    }
+
     if (cmd_ == Cmd::FrMount) {
         if (cmd_stage_ == 0) {
             const int edge = pick(EditMode::Edge);
@@ -597,6 +687,22 @@ void App::frame_enter() {
             }
             return;
         }
+        if (cmd_stage_ == 0) {
+            // In a run, a bare Enter seats the bracket on the newest open
+            // joint and keeps RAIL armed: lay, Enter, lay, Enter.
+            if (have_number) {
+                hint_ = "RAIL: CLICK THE START POINT, THEN TYPE THE LENGTH";
+                return;
+            }
+            const auto open = alu_open_joints();
+            if (open.empty()) {
+                hint_ = "RAIL: CLICK START POINT \xC2\xB7 ESC DONE";
+                return;
+            }
+            const alu::JointHit hit = open.back();
+            if (alu_seat_bracket(hit, open.size() - 1)) rearm_rail_run("BRACKET SEATED");
+            return;
+        }
         if (cmd_stage_ != 1) return;
         const double len = have_number ? v : (double)cmd_value_;
         if (!std::isfinite(len) || len < 10.0) {
@@ -634,25 +740,7 @@ void App::frame_enter() {
                 current_path_ = "untitled.aluframe";
                 file_name_ = "UNTITLED FRAME";
             }
-            const size_t open = alu_open_joints().size();
-            // Lego flow: stay in RAIL. The next rail starts wherever you click
-            // next (end/mid snaps on the rail you just laid), Escape ends the
-            // run. The committed mesh is the restore point for that Escape.
-            sel_.clear();
-            hover_ = -1;
-            cmd_ = Cmd::FrRail;
-            cmd_stage_ = 0;
-            rail_snap_host_ = 0;
-            numbuf_.clear();
-            backup_ = emesh_;
-            char h[160];
-            if (open)
-                std::snprintf(h, sizeof h,
-                              "%s \xC2\xB7 %zu OPEN JOINT%s (J) \xC2\xB7 CLICK NEXT START \xC2\xB7 ESC DONE",
-                              buf, open, open == 1 ? "" : "S");
-            else
-                std::snprintf(h, sizeof h, "%s \xC2\xB7 CLICK NEXT START \xC2\xB7 ESC DONE", buf);
-            hint_ = h;
+            rearm_rail_run(buf); // Lego flow: keep laying rails until Escape
         }
         return;
     }
@@ -666,67 +754,49 @@ void App::frame_enter() {
             return;
         }
         const alu::JointHit hit = open.front();
-        const alu::AluRail* ra = alu_.rail(hit.rail_a);
-        const alu::AluRail* rb = alu_.rail(hit.rail_b);
-        const alu::AluProfileSpec* pa = ra ? cat->profile(ra->profile) : nullptr;
-        const alu::AluPartSpec* part = pa ? cat->find("angle-set", pa->line) : nullptr;
-        if (!ra || !rb || !part) {
-            hint_ = "BRACKET: NO MATCHING ANGLE SET IN THE CATALOG";
+        if (alu_seat_bracket(hit, open.size() - 1) && open.size() > 1)
+            start_frame_command(Cmd::FrBracket); // keep going
+        return;
+    }
+
+    if (cmd_ == Cmd::FrConnect) {
+        // Enter: an angle set takes the newest open joint; end connectors
+        // need a click on an end.
+        const alu::AluPartSpec* part = connector_part(connect_kind_);
+        if (!part) return;
+        if (part->kind != "angle-set") {
+            hint_ = "CONNECT: CLICK A RAIL END \xC2\xB7 ESC DONE";
             return;
         }
-        // Corner frame: legs run up A (away from the joint) and along B.
-        const glm::dvec3 up = glm::normalize(glm::dvec3(ra->place.axis) *
-                                             (hit.end_a ? -1.0 : 1.0));
-        glm::dvec3 along = glm::normalize(glm::dvec3(rb->place.axis));
-        const glm::dvec3 cap = glm::dvec3(ra->place.origin) +
-                               glm::dvec3(ra->place.axis) *
-                                   (hit.end_a ? ra->length_mm : 0.0);
-        // Take the side of A with room on B for the bracket leg (a cap near
-        // B's end must not hang the bracket off it).
-        {
-            const double t = glm::dot(cap - glm::dvec3(rb->place.origin), along);
-            if (rb->length_mm - t < t) along = -along;
-        }
-        // Bracket sits against A's side face, on B's surface: inner corner =
-        // cap shifted off A by its true extent along the leg (support of A's
-        // section rect in that direction — exact for any roll/rectangle).
-        const geom::PlaneFrame fa = ra->place.plane();
-        const double half_a = std::fabs(glm::dot(fa.x, along)) * pa->w_mm * 0.5 +
-                              std::fabs(glm::dot(fa.y, along)) * pa->h_mm * 0.5;
-        const glm::dvec3 corner_pos = cap + along * half_a;
-        alu::AluConnector conn;
-        conn.id = alu_.next_id;
-        conn.part = part->key;
-        conn.joint_rail_a = hit.rail_a;
-        conn.joint_end_a = hit.end_a;
-        conn.joint_rail_b = hit.rail_b;
-        conn.place.origin = corner_pos;
-        // Plane: x = along B, y = up A, z = x cross y (extrusion, centered by
-        // shifting half the bracket width against z).
-        const glm::dvec3 z = glm::normalize(glm::cross(along, up));
-        conn.place.axis = z;
-        // Encode the in-plane axes via roll: from_normal gives a deterministic
-        // x; roll carries it onto `along`.
-        {
-            const geom::PlaneFrame f0 = geom::PlaneFrame::from_normal(corner_pos, z);
-            const double cx = glm::dot(along, f0.x), cy = glm::dot(along, f0.y);
-            conn.place.roll_deg = std::atan2(cy, cx) * 180.0 / 3.14159265358979323846;
-        }
-        conn.place.origin = corner_pos - z * (part->b_mm * 0.5);
-        geom::ExtrudeProfile op;
-        if (!alu::make_connector_op(conn, *cat, &op)) {
-            hint_ = "BRACKET: SOLID GENERATION FAILED";
+        const auto open = alu_open_joints();
+        if (open.empty()) {
+            hint_ = "ANGLE: NO OPEN JOINTS \xC2\xB7 ESC DONE";
             return;
         }
-        char buf[96];
-        std::snprintf(buf, sizeof buf, "%s \xC2\xB7 %zu LEFT", part->name.c_str(),
-                      open.size() - 1);
-        if (commit_geom_op(op, buf)) {
-            conn.id = alu_.take_id();
-            alu_.connectors.push_back(conn);
-            alu_bind(conn.id);
-            if (open.size() > 1) start_frame_command(Cmd::FrBracket); // keep going
+        const alu::JointHit hit = open.back();
+        if (alu_seat_bracket(hit, open.size() - 1))
+            rearm_connect(std::string(part->name) + " SEATED");
+        return;
+    }
+
+    if (cmd_ == Cmd::FrGap) {
+        if (!have_number) {
+            hint_ = "GAP: TYPE THE NEW CLEAR GAP + ENTER";
+            return;
         }
+        const uint32_t solid_b = sel_.size() == 2 ? sel_[1] : kNone32;
+        const alu::AluRail* ra = sel_.size() == 2 ? alu_.rail(alu_of_solid(sel_[0])) : nullptr;
+        const alu::AluRail* rb = sel_.size() == 2 ? alu_.rail(alu_of_solid(sel_[1])) : nullptr;
+        glm::dvec3 delta(0.0);
+        if (!ra || !rb || !alu::rail_gap_translation(*ra, *rb, *cat, v, &delta)) {
+            hint_ = "GAP: THE TWO RAILS MUST BE PARALLEL AND SIDE BY SIDE";
+            return;
+        }
+        const glm::dmat4 T = glm::translate(glm::dmat4(1.0), delta);
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "GAP %.1f %s", v / unit_scale(), unit_label());
+        if (commit_geom_op(geom::TransformBodies{{solid_b}, T}, buf))
+            alu_on_matrix({solid_b}, glm::mat4(T)); // the record follows the body
         return;
     }
 
@@ -838,15 +908,38 @@ void App::draw_frame_overlay(ImDrawList* dl) {
         }
     }
 
+    // Rail ends while CONNECT waits for a click: every end is a candidate,
+    // the one under the cursor fills in.
+    if (cmd_ == Cmd::FrConnect) {
+        uint32_t hot_rail = 0;
+        int hot_end = -1;
+        pick_rail_end(&hot_rail, &hot_end, nullptr);
+        for (const alu::AluRail& r : alu_.rails)
+            for (int end = 0; end < 2; ++end) {
+                const glm::dvec3 cap = glm::dvec3(r.place.origin) +
+                                       glm::dvec3(r.place.axis) * (end ? r.length_mm : 0.0);
+                glm::vec2 p;
+                if (!project_px(last_vp_, last_viewport_, glm::vec3(cap), &p)) continue;
+                if (r.id == hot_rail && end == hot_end)
+                    dl->AddRectFilled(ImVec2(p.x - 5.0f, p.y - 5.0f),
+                                      ImVec2(p.x + 5.0f, p.y + 5.0f), u32(INK));
+                else
+                    dl->AddRect(ImVec2(p.x - 4.0f, p.y - 4.0f), ImVec2(p.x + 4.0f, p.y + 4.0f),
+                                u32(MUTE), 0.0f, 0, 1.0f);
+            }
+    }
+
     // Rail rubber preview: axis lock + live length readout.
     if (cmd_ == Cmd::FrRail && cmd_stage_ == 1) {
         glm::vec3 ro, rd;
         cursor_ray(&ro, &rd);
+        // Rails are axis-aligned by design, so the drag picks the axis first:
+        // the world axis line through the base that the cursor ray passes
+        // closest to. A snap only refines the length when the snapped point
+        // lies on that chosen line; a snap on some other body behind the
+        // cursor must not swing the rail toward it.
         glm::vec3 cur = cmd_base_;
-        if (cur_snap_.valid()) {
-            cur = cur_snap_.point;
-        } else {
-            // Closest point on each axis line through base; pick the dominant.
+        {
             const glm::dvec3 base(cmd_base_);
             double best = 1e300;
             for (int k = 0; k < 3; ++k) {
@@ -860,6 +953,18 @@ void App::draw_frame_overlay(ImDrawList* dl) {
                 if (d2 < best) {
                     best = d2;
                     cur = glm::vec3(base + u * (s - 1e5));
+                }
+            }
+            if (cur_snap_.valid()) {
+                const glm::dvec3 sp(cur_snap_.point);
+                const glm::dvec3 off = sp - base;
+                // On the chosen axis line (within a millimetre): take the
+                // snapped point for an exact length.
+                const glm::dvec3 d = glm::dvec3(cur) - base;
+                if (glm::length(d) > 1e-9) {
+                    const glm::dvec3 un = glm::normalize(d);
+                    const glm::dvec3 perp = off - un * glm::dot(off, un);
+                    if (glm::length(perp) < 1.0 && glm::dot(off, un) > 0.0) cur = glm::vec3(sp);
                 }
             }
         }
@@ -1242,6 +1347,200 @@ void App::alu_export_bom() {
         std::snprintf(buf, sizeof buf, "BOM \xE2\x86\x92 %s (+.md)%s", csv.c_str(),
                       bom.unverified ? " \xC2\xB7 VERIFY MARKS INSIDE" : "");
     hint_ = buf;
+}
+
+bool App::alu_seat_bracket(const alu::JointHit& hit, size_t left) {
+    const alu::AluCatalog* cat = alu_catalog();
+    if (!cat) return false;
+    const alu::AluRail* ra = alu_.rail(hit.rail_a);
+    const alu::AluRail* rb = alu_.rail(hit.rail_b);
+    const alu::AluProfileSpec* pa = ra ? cat->profile(ra->profile) : nullptr;
+    const alu::AluPartSpec* part = pa ? cat->find("angle-set", pa->line) : nullptr;
+    if (!ra || !rb || !part) {
+        hint_ = "BRACKET: NO MATCHING ANGLE SET IN THE CATALOG";
+        return false;
+    }
+    // Corner frame: legs run up A (away from the joint) and along B.
+    const glm::dvec3 up = glm::normalize(glm::dvec3(ra->place.axis) *
+                                         (hit.end_a ? -1.0 : 1.0));
+    glm::dvec3 along = glm::normalize(glm::dvec3(rb->place.axis));
+    const glm::dvec3 cap = glm::dvec3(ra->place.origin) +
+                           glm::dvec3(ra->place.axis) *
+                               (hit.end_a ? ra->length_mm : 0.0);
+    // Take the side of A with room on B for the bracket leg (a cap near
+    // B's end must not hang the bracket off it).
+    {
+        const double t = glm::dot(cap - glm::dvec3(rb->place.origin), along);
+        if (rb->length_mm - t < t) along = -along;
+    }
+    // Bracket sits against A's side face, on B's surface: inner corner =
+    // cap shifted off A by its true extent along the leg (support of A's
+    // section rect in that direction — exact for any roll/rectangle).
+    const geom::PlaneFrame fa = ra->place.plane();
+    const double half_a = std::fabs(glm::dot(fa.x, along)) * pa->w_mm * 0.5 +
+                          std::fabs(glm::dot(fa.y, along)) * pa->h_mm * 0.5;
+    const glm::dvec3 corner_pos = cap + along * half_a;
+    alu::AluConnector conn;
+    conn.id = alu_.next_id;
+    conn.part = part->key;
+    conn.joint_rail_a = hit.rail_a;
+    conn.joint_end_a = hit.end_a;
+    conn.joint_rail_b = hit.rail_b;
+    conn.place.origin = corner_pos;
+    // Plane: x = along B, y = up A, z = x cross y (extrusion, centered by
+    // shifting half the bracket width against z).
+    const glm::dvec3 z = glm::normalize(glm::cross(along, up));
+    conn.place.axis = z;
+    // Encode the in-plane axes via roll: from_normal gives a deterministic
+    // x; roll carries it onto `along`.
+    {
+        const geom::PlaneFrame f0 = geom::PlaneFrame::from_normal(corner_pos, z);
+        const double cx = glm::dot(along, f0.x), cy = glm::dot(along, f0.y);
+        conn.place.roll_deg = std::atan2(cy, cx) * 180.0 / 3.14159265358979323846;
+    }
+    conn.place.origin = corner_pos - z * (part->b_mm * 0.5);
+    geom::ExtrudeProfile op;
+    if (!alu::make_connector_op(conn, *cat, &op)) {
+        hint_ = "BRACKET: SOLID GENERATION FAILED";
+        return false;
+    }
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "%s \xC2\xB7 %zu LEFT", part->name.c_str(), left);
+    if (!commit_geom_op(op, buf)) return false;
+    conn.id = alu_.take_id();
+    alu_.connectors.push_back(conn);
+    alu_bind(conn.id);
+    return true;
+}
+
+const alu::AluPartSpec* App::connector_part(const std::string& kind) const {
+    if (alu_cat_state_ != 1) return nullptr;
+    const alu::AluProfileSpec* prof = alu_cat_.profile(alu_.active_profile);
+    const int line = prof ? prof->line : 8;
+    // Prefer the part whose footprint matches the active section; fall back
+    // to any part of that kind on the same slot line.
+    const alu::AluPartSpec* any = nullptr;
+    for (const alu::AluPartSpec& p : alu_cat_.parts) {
+        if (p.kind != kind || p.line != line) continue;
+        if (!any) any = &p;
+        if (prof && std::abs(p.a_mm - prof->w_mm) < 1e-6 &&
+            (p.b_mm <= 0.0 || std::abs(p.b_mm - prof->h_mm) < 1e-6))
+            return &p;
+    }
+    return any;
+}
+
+bool App::pick_rail_end(uint32_t* rail, int* end, glm::vec3* world) const {
+    double mx = 0, my = 0;
+    cursor_pos(&mx, &my);
+    const glm::vec2 cur((float)mx, (float)my);
+    float best = 28.0f; // pick tolerance, window px
+    bool found = false;
+    for (const alu::AluRail& r : alu_.rails)
+        for (int e = 0; e < 2; ++e) {
+            const glm::dvec3 cap = glm::dvec3(r.place.origin) +
+                                   glm::dvec3(r.place.axis) * (e ? r.length_mm : 0.0);
+            glm::vec2 p;
+            if (!project_px(last_vp_, last_viewport_, glm::vec3(cap), &p)) continue;
+            const float d = glm::length(p - cur);
+            if (d >= best) continue;
+            best = d;
+            found = true;
+            if (rail) *rail = r.id;
+            if (end) *end = e;
+            if (world) *world = glm::vec3(cap);
+        }
+    return found;
+}
+
+bool App::alu_place_end_connector(uint32_t rail_id, int end, const alu::AluPartSpec& part) {
+    const alu::AluCatalog* cat = alu_catalog();
+    const alu::AluRail* r = alu_.rail(rail_id);
+    const alu::AluProfileSpec* spec = (cat && r) ? cat->profile(r->profile) : nullptr;
+    if (!cat || !r || !spec) {
+        hint_ = "CONNECT: RAIL OR PROFILE MISSING";
+        return false;
+    }
+    alu::AluConnector conn;
+    conn.id = alu_.next_id; // taken for real only on success
+    conn.part = part.key;
+    conn.joint_rail_a = rail_id;
+    conn.joint_end_a = end;
+    conn.joint_rail_b = 0;
+    geom::ExtrudeProfile op;
+    if (!alu::end_connector_placement(*r, end, *spec, &conn.place) ||
+        !alu::make_connector_op(conn, *cat, &op)) {
+        hint_ = "CONNECT: SOLID GENERATION FAILED";
+        return false;
+    }
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "%s ON RAIL %u", part.name.c_str(), rail_id);
+    if (!commit_geom_op(op, buf)) return false;
+    conn.id = alu_.take_id();
+    alu_.connectors.push_back(conn);
+    alu_bind(conn.id);
+    return true;
+}
+
+void App::start_connector(const std::string& kind) {
+    // A palette click during an idle frame run (RAIL/CONNECT waiting for a
+    // click) switches tools instead of being swallowed.
+    if (is_frame_cmd(cmd_) && cmd_stage_ == 0) cancel_command(false);
+    connect_kind_ = kind;
+    start_command(Cmd::FrConnect);
+}
+
+void App::rearm_rail_run(const std::string& lead) {
+    // The committed mesh is the restore point for the Escape that ends the run.
+    sel_.clear();
+    hover_ = -1;
+    cmd_ = Cmd::FrRail;
+    cmd_stage_ = 0;
+    rail_snap_host_ = 0;
+    numbuf_.clear();
+    backup_ = emesh_;
+    const size_t open = alu_open_joints().size();
+    std::string h = lead;
+    if (open) {
+        char j[48];
+        std::snprintf(j, sizeof j, " \xC2\xB7 ENTER SEATS BRACKET (%zu OPEN)", open);
+        h += j;
+    }
+    h += " \xC2\xB7 CLICK NEXT START \xC2\xB7 ESC DONE";
+    hint_ = h;
+}
+
+void App::rearm_connect(const std::string& lead) {
+    sel_.clear();
+    hover_ = -1;
+    cmd_ = Cmd::FrConnect;
+    cmd_stage_ = 0;
+    numbuf_.clear();
+    backup_ = emesh_;
+    const alu::AluPartSpec* part = connector_part(connect_kind_);
+    const bool angle = part && part->kind == "angle-set";
+    hint_ = lead + (angle ? " \xC2\xB7 CLICK ANOTHER JOINT OR ENTER \xC2\xB7 ESC DONE"
+                          : " \xC2\xB7 CLICK ANOTHER RAIL END \xC2\xB7 ESC DONE");
+}
+
+bool App::set_frame_function(uint32_t solid, const std::string& function) {
+    if (!alu::valid_function(function) || transform_active()) return false;
+    const uint32_t aid = alu_of_solid(solid);
+    alu::AluRail* r = aid ? alu_.rail(aid) : nullptr;
+    alu::AluConnector* c = nullptr;
+    if (!r) for (alu::AluConnector& k : alu_.connectors) if (k.id == aid) { c = &k; break; }
+    if (!r && !c) return false;
+    std::string& slot = r ? r->function : c->function;
+    if (slot == function) return true;
+    // A tag is a record edit: one undo step, no geometry change.
+    backup_ = emesh_;
+    push_undo();
+    slot = function;
+    std::string tag = function.empty() ? "UNTAGGED" : function;
+    for (char& ch : tag) ch = (char)std::toupper((unsigned char)ch);
+    hint_ = (r ? (r->name.empty() ? "RAIL " + std::to_string(r->id) : r->name)
+               : "CONNECTOR " + std::to_string(c->id)) + " \xC2\xB7 " + tag;
+    return true;
 }
 
 } // namespace photon
