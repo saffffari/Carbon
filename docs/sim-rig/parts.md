@@ -1,4 +1,8 @@
-# Sim rig, deployed frame: parts for the item configurator
+# Sim rig, deployed frame: geometry and connections in item vocabulary
+
+> Buying list with real sources is `components.md`; this file is the
+> geometry reference and uses item's part names because the configurator
+> was the first plan.
 
 Concept 2026-11-07 for Alex's rig: Fanatec ClubSport DD (12 Nm), CSL Elite
 Pedals V2 (load cell), CSL P1 V2 wheel. No monitor on the rig. The three
@@ -90,6 +94,20 @@ finish and feel, not on rating.
   and the straps are one accent. Orange reads as a second color next to them.
 - Wheelbase plate: local waterjet or laser service from a DXF, 10 mm 5083 or
   6061, with the Fanatec bottom pattern.
+
+## Option B additions: detachable chair (sheet 5)
+
+| Qty | Part | Note |
+|---:|---|---|
+| 2 | Profile 8 40×40 natural, 520 | chair runners under the seat rails; three Ø10.5 holes at 50 mm in the dock zone |
+| 4 | Profile 8 40×40 natural, 2 × 300 and 2 × 340 | chair legs (front taller: the seat tilt), glides underneath |
+| 2 | Profile 8 40×40 natural, 400 | rear brace legs for the back stays |
+| 2 | Guide blocks, UHMW or POM, 40 × 40 × 60 | on the rig rails' inner faces, so the runners slide without aluminium on aluminium |
+| 2 | Pins Ø10 steel with ring or T-handle, 100 long | through the rig rail and runner; they carry the brake push |
+| 4 | Angle bracket sets 8 40×40 | legs to seat rails |
+
+The rig itself shrinks to 1000 mm side rails and loses the seat cross rails;
+everything else in the tables above stays.
 
 ## What this frame still lacks
 

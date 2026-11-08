@@ -324,5 +324,82 @@ fs.caption(ax, "Seat module, deployed and folded",
            "hinge on the rear rail; orange ratchet straps hold foam and board to the rails, the stripe of the rig.")
 fs.save(fig, "sheet4_seat", outdir=OUT, suffix_mode=False)
 
+
+# ------------------------------------------------------------ sheet 5: detachable chair
+# Option B: the seat is a chair that lives in the room; only the rig stows.
+# Two 40x40 runners under the chair ride ON the rig's side rails like a
+# drawer, between guide blocks; a horizontal pin through each guide block and
+# runner locks them in one of three holes. The pin takes the brake push and
+# the three holes are the guest seat-to-pedal adjustment. Standalone, the
+# chair stands on four short legs at exactly the rail height, so the seat is
+# at the same height docked or not. The rig is a 1000 mm cart, nothing folds.
+RIG_X0 = 450                     # rig side rails start here (old frame coordinates)
+DOCK = 300                       # engagement of the runners over the rig rails
+RUN_X = (150, RIG_X0 + DOCK)     # chair runners, 600 long
+LEG_X = (190, 710)               # chair legs under the runner ends
+PIN_X = (RIG_X0 + 60, RIG_X0 + 110, RIG_X0 + 160)
+
+fig, ax = fs.figure("double", ratio=0.6); fs.blank(ax)
+d.line(ax, (-150, FLOOR), (1600, FLOOR), weight="hairline", style="dashed")
+# rig cart
+d.rect(ax, (RIG_X0, 0), RAIL_L - RIG_X0, RAIL_H, weight="heavy", fill="paper")
+for cx in (RIG_X0 + 60, PAD_X):
+    d.circle(ax, (cx, FLOOR + CASTER_R), CASTER_R, weight="medium", fill="paper")
+    d.rect(ax, (cx + 30, FLOOR), 24, 12, weight="medium", fill="ink")
+for x in PED_X:
+    d.rect(ax, (x - 20, RAIL_H), 40, 40, weight="heavy", fill="paper")
+d.rect(ax, (PED_RAIL[0], RAIL_H + 40), PED_RAIL[1] - PED_RAIL[0], 80, weight="heavy", fill="paper")
+member(ax, up0, up1, RAIL_H, cut0=((0, RAIL_H), H), cut1=((0, DECK_Z), H), weight="heavy", fill="paper")
+member(ax, st0, st1, 40, cut0=((0, RAIL_H), H), cut1=rear_face, weight="heavy", fill="paper")
+d.rect(ax, (DECK_X[0], DECK_Z), DECK_X[1] - DECK_X[0], RAIL_H, weight="heavy", fill="paper")
+d.rect(ax, (PLATE[0], DECK_Z + RAIL_H), PLATE[1] - PLATE[0], PLATE[2], weight="medium", fill="paper")
+bz = DECK_Z + RAIL_H + PLATE[2]
+ghost(ax, [(BASE[0], bz), (BASE[1], bz), (BASE[1], bz + BASE[3]), (BASE[0], bz + BASE[3])])
+hub = bz + BASE[3] / 2
+ghost(ax, [(WHEEL_X, hub - WHEEL_D / 2), (WHEEL_X + 25, hub - WHEEL_D / 2),
+           (WHEEL_X + 25, hub + WHEEL_D / 2), (WHEEL_X, hub + WHEEL_D / 2)])
+# guide block on the rig rail's inner face, dock zone
+d.rect(ax, (RIG_X0, RAIL_H), DOCK, 40, weight="hairline", style="dotted", fill=None)
+# chair: legs (outboard plane, lighter), runners on the rail tops, seat rails, boards, back
+for lx in LEG_X:
+    d.rect(ax, (lx - 20, FLOOR), 40, RAIL_H - FLOOR, weight="medium", fill="shade")
+    d.circle(ax, (lx, FLOOR + 6), 6, weight="hairline", fill="paper")
+d.rect(ax, (RUN_X[0], RAIL_H), RUN_X[1] - RUN_X[0], 40, weight="heavy", fill="paper")     # runner 40x40
+for i, px in enumerate(PIN_X):
+    d.circle(ax, (px, RAIL_H + 20), 5, weight="hairline", fill="paper")
+d.circle(ax, (PIN_X[1], RAIL_H + 20), 6, weight="medium", fill="red")                     # the pin, subject
+SR_Z = RAIL_H + 40                                                                          # seat rails sit on the runners
+d.rect(ax, (SEAT_REAR_X - 20, SR_Z), 40, 40, weight="heavy", fill="paper")                 # rear 40x40
+d.rect(ax, (SEAT_FRONT_X - 20, SR_Z), 40, 80, weight="heavy", fill="paper")                # front 40x80
+b0 = np.array([SEAT_REAR_X - 20, SR_Z + 40.0]); b1 = np.array([SEAT_FRONT_X + 70, SR_Z + 80.0])
+bu = (b1 - b0) / np.linalg.norm(b1 - b0); bn = np.array([-bu[1], bu[0]])
+def layer5(p0, p1, below, t, fill):
+    q0 = p0 + bn * (below + t / 2); q1 = p1 + bn * (below + t / 2)
+    return member(ax, q0, q1, t, weight="medium", fill=fill)
+layer5(b0, b1, 0, BOARD_T, "shade"); layer5(b0 + bu * 10, b1 - bu * 10, BOARD_T, CHIP_T, "grey")
+layer5(b0 + bu * 10, b1 - bu * 10, BOARD_T + CHIP_T, SOFT_T, "paper")
+hh = np.array([SEAT_REAR_X, SR_Z + 40.0])
+member(ax, hh, hh + pu * BACK_LEN, 40, weight="heavy", fill="paper")                      # fixed back post
+bb0 = hh + pu * 60 + fx * 20; bb1 = hh + pu * (BACK_LEN - 10) + fx * 20
+member(ax, bb0 + fx * BOARD_T / 2, bb1 + fx * BOARD_T / 2, BOARD_T, weight="medium", fill="shade")
+member(ax, bb0 + fx * (BOARD_T + BACK_CHIP_T / 2) + pu * 10, bb1 + fx * (BOARD_T + BACK_CHIP_T / 2) - pu * 10, BACK_CHIP_T, weight="medium", fill="grey")
+member(ax, bb0 + fx * (BOARD_T + BACK_CHIP_T + BACK_SOFT_T / 2) + pu * 10, bb1 + fx * (BOARD_T + BACK_CHIP_T + BACK_SOFT_T / 2) - pu * 10, BACK_SOFT_T, weight="medium", fill="paper")
+# fixed stay from the runner's rear end up to the post: the chair is one rigid piece
+stay0 = np.array([RUN_X[0] + 20, RAIL_H + 40.0]); stay1 = hh + pu * 300 - fx * 20
+member(ax, stay0, stay1, 40, cut0=((0, RAIL_H + 40), H), weight="heavy", fill="paper")
+# dims and labels
+d.dim(ax, (RIG_X0, 0), (RAIL_L, 0), "rig cart %d" % (RAIL_L - RIG_X0), offset=-140, tick=14)
+d.dim(ax, (RIG_X0, RAIL_H + 40), (RIG_X0 + DOCK, RAIL_H + 40), "dock %d" % DOCK, offset=160, tick=14)
+d.dim(ax, (RUN_X[0], RAIL_H), (RUN_X[1], RAIL_H), "runners %d" % (RUN_X[1] - RUN_X[0]), offset=-60, tick=14)
+d.dim(ax, (RUN_X[0] - 60, FLOOR), (RUN_X[0] - 60, SR_Z + 80 + BOARD_T), "%.0f" % (SR_Z + 80 + BOARD_T - FLOOR), offset=80, tick=14)
+d.leader(ax, (PIN_X[1], RAIL_H + 26), (RIG_X0 - 20, 520), "pin through guide block and runner, one of three\nholes: takes the brake push and sets the seat-to-pedal\ndistance in 50 mm steps", ha="right")
+d.label(ax, 1480, 40, "rig: 1000 mm cart on four leveling\ncasters, nothing folds; roll it away", ha="left", va="bottom")
+d.label(ax, 40, 760, "chair: one rigid piece on 155 mm legs,\nsame seat height docked or alone;\nslides onto the rig like a drawer", ha="right", va="bottom")
+d.fit(ax, pad=40)
+fs.caption(ax, "Option B: detachable chair, stowable rig",
+           "The seat becomes a rigid chair on short legs. Two 40×40 runners under it ride on the rig's side rails "
+           "between guide blocks and pin in one of three positions. Only the 1000 mm rig cart stows.")
+fs.save(fig, "sheet5_detachable", outdir=OUT, suffix_mode=False)
+
 print("upright axis %.1f mm (cut %.0f), run %.1f; strut axis %.1f mm (cut %.0f) to (%.0f, %.0f); cantilever %.0f mm"
       % (UP_LEN, UP_CUT, UP_RUN, STRUT_LEN, ST_CUT, STRUT_TOP_X, STRUT_TOP_Z, CANTILEVER))
