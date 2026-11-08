@@ -94,8 +94,9 @@ d.line(ax, (-150, FLOOR), (1500, FLOOR), weight="hairline", style="dashed")
 # side rail (seen edge on)
 d.rect(ax, (0, 0), RAIL_L, RAIL_H, weight="heavy", fill="paper")
 # casters (rear) and pads (front) under the rail
-d.circle(ax, (CASTER_X, FLOOR + CASTER_R), CASTER_R, weight="medium", fill="paper")
-d.rect(ax, (PAD_X - 30, FLOOR), 60, -FLOOR, weight="medium", fill="paper")
+for cx in (CASTER_X, PAD_X):  # leveling casters at all four corners: wheel plus a screw-down foot
+    d.circle(ax, (cx, FLOOR + CASTER_R), CASTER_R, weight="medium", fill="paper")
+    d.rect(ax, (cx + 30, FLOOR), 24, 12, weight="medium", fill="ink")
 # seat cross rails on top (40 x 80)
 for x in SEAT_X:
     d.rect(ax, (x - 20, RAIL_H), 40, 80, weight="heavy", fill="paper")
@@ -150,8 +151,7 @@ d.label(ax, 1110, 900, "ClubSport DD on a 10 mm plate, shaft toward you,\nnothin
 d.label(ax, 1480, 40, "uprights stand forward of the pedals\nand lean back; the strut triangulates\nthe lower third from the front", ha="left", va="bottom")
 d.label(ax, 640, 430, "CSL Elite V2 on two 40\u00d780 deck rails\nacross two cross members, under the wheel", ha="right", va="bottom")
 d.label(ax, -70, 620, "two plywood boards,\ncushions strapped on", ha="right", va="bottom")
-d.label(ax, CASTER_X + 60, FLOOR + 20, "leveling casters, rear", ha="left")
-d.label(ax, PAD_X + 50, FLOOR + 20, "pads, front", ha="left")
+d.label(ax, CASTER_X + 70, FLOOR + 14, "leveling casters at all four corners: roll it, then screw the feet down", ha="left", va="bottom")
 d.fit(ax, pad=40)
 fs.caption(ax, "Side elevation, deployed",
            "40\u00d780 uprights stand forward of the pedals and lean back at 60\u00b0 toward the driver; the 400 mm deck cantilevers %.0f mm back over the knees and a 45\u00b0 knee strut from the front braces only the lower third. The pedal deck spans two cross members." % CANTILEVER)
@@ -185,7 +185,7 @@ d.rect(ax, (PLATE[0], -120), PLATE[1] - PLATE[0], 240, weight="medium", fill=Non
 ghost(ax, [(BASE[0], -BASE[2]), (BASE[1], -BASE[2]), (BASE[1], BASE[2]), (BASE[0], BASE[2])])
 for s in (1, -1):
     d.circle(ax, (CASTER_X, s * HALF_W), CASTER_R, weight="medium", fill="paper")
-    d.rect(ax, (PAD_X - 30, s * HALF_W - 30), 60, 60, weight="medium", fill="paper")
+    d.circle(ax, (PAD_X, s * HALF_W), CASTER_R, weight="medium", fill="paper")
 d.dim(ax, (0, -yo), (0, yo), "600", offset=-110, tick=14)
 d.dim(ax, (PED_X[0], -yi), (PED_X[0], yi), "520 clear", offset=-30, tick=14)
 d.dim(ax, (PED_RAIL[1], -PED_Y), (PED_RAIL[1], PED_Y), "300", offset=60, tick=14)
@@ -208,7 +208,7 @@ for s in (1, -1):
     d.rect(ax, (y0, 0), RAIL_W, RAIL_H, weight="heavy", fill="paper")              # side rails
     d.rect(ax, (y0, RAIL_H), RAIL_W, DECK_Z - RAIL_H, weight="heavy", fill="paper") # uprights, vertical in this view
     d.rect(ax, (y0, DECK_Z), RAIL_W, RAIL_H, weight="heavy", fill="paper")         # deck rails
-    d.rect(ax, (s * HALF_W - 25, FLOOR), 50, -FLOOR, weight="medium", fill="paper") # pads
+    d.circle(ax, (s * HALF_W, FLOOR + CASTER_R), CASTER_R, weight="medium", fill="paper")  # leveling casters
     d.rect(ax, (s * PED_Y - 20, RAIL_H + 40), 40, 80, weight="heavy", fill="paper") # pedal deck rails
 d.rect(ax, (-yi, RAIL_H), 2 * yi, 40, weight="heavy", fill="paper")               # front pedal cross member
 d.rect(ax, (-yi, DECK_Z), 2 * yi, 40, weight="heavy", fill="paper")               # deck cross tie
@@ -248,6 +248,7 @@ d.rect(ax, (0, 0), 800, RAIL_H, weight="heavy", fill="paper")              # sid
 d.line(ax, (800, -10), (830, RAIL_H + 10), weight="hairline")               # break mark
 d.line(ax, (820, -10), (850, RAIL_H + 10), weight="hairline")
 d.circle(ax, (CASTER_X, FLOOR + CASTER_R), CASTER_R, weight="medium", fill="paper")
+d.rect(ax, (CASTER_X + 30, FLOOR), 24, 12, weight="medium", fill="ink")
 d.rect(ax, (SEAT_REAR_X - 20, RAIL_H), 40, 40, weight="heavy", fill="paper")   # rear seat rail 40x40
 d.rect(ax, (SEAT_FRONT_X - 20, RAIL_H), 40, 80, weight="heavy", fill="paper")  # front seat rail 40x80
 # seat board rests on both rail tops: rear top z=120, front top z=160

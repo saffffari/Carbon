@@ -33,7 +33,13 @@ cd /home/alex/2photon-design && MPLBACKEND=Agg .venv/bin/python /home/alex/eleme
 - The load-cell brake is the heaviest load on the rig. Its deck is two 40×80
   rails spanning two cross members and bolted at every crossing, so braking
   force runs along the rails into both side rails.
-- Casters at the rear corners, leveling pads at the front.
+- Leveling casters at all four corners instead of casters plus pads: roll
+  the rig, then screw each foot down to lift its wheel. The item Jacking
+  Castor D62 (red knob, RAL 9006) is the reference; Footmaster GD-60S/F and
+  the VEVOR GD-80S set are the same mechanism cheaper. Stem type, because the
+  40 mm face on the floor has one slot. See `parts.md`.
+- One accent color. If the casters are item's, the straps go red to match
+  the knobs; otherwise orange.
 - Seat (sheet 4, from Alex's references: the strapped foam bench, the layered
   foam block under one buckle, the aluminium Chandigarh chair, the orange
   cushions on the folded-steel lounger): a plywood seat on a 40×40 rear rail

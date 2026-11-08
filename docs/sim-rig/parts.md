@@ -49,12 +49,47 @@ Total profile ≈ 10.3 m: 6.55 m of 40×80 and 3.8 m of 40×40.
 |---:|---|---|
 | 1 | Wheelbase plate, 10 mm aluminium, 240×180 | drill to the ClubSport DD bottom pattern from the Fanatec quick guide; 4 slots for M8 T-nuts into the deck rails |
 | 1 | Pedal mounting | CSL Elite V2 base to the two deck rails with T-nuts; add the Fanatec pedal plate if you want the incline |
-| 2 | Leveling casters, McMaster 4304N203 (candidate) | rear corners, under the side rails, on T-nut mounting plates |
-| 2 | Leveling pads M8 | front, under the side rails near x = 1130 |
+| 4 | Leveling casters, M12 stem type (options below) | one per corner under the side rails; roll the rig, then screw each foot down to lift its wheel |
+| 4 | M12 threaded base for a 40-wide profile face: item Base Plate with M12 thread, or a 4040 "caster foot connector" block | takes the caster stem; T-nuts into the single bottom slot of the 40×80 |
 | 2 | Plywood boards 18 mm birch, 450×450 seat and 450×580 back | no screws: the straps hold them to the rails |
 | 2 | Rebond (chip) foam 50 mm, 450×450 and 40 mm 450×580 | the grey speckled block; firm, heavy, stays put |
 | 2 | Soft PU foam 30 mm, 450×450 and 20 mm 450×580 | top layer |
 | 4 | Ratchet straps 25 mm, orange, loop about 1.3 m seat / 1.6 m back | cushion retention and the stripe |
+
+## Leveling casters: the item part and what else does the same job
+
+The caster in Alex's photo is item's Jacking Castor D62, article 0.0.674.53:
+62 mm polyamide wheel, 340 kg rating, knuckle foot with 12 mm compensation,
+die-cast housing powder-coated RAL 9006 with the red knob, 1.2 kg, mounts
+with an M12 (or M16 via the included adapter) into a base plate. item does
+not publish the price without a shop login; a dealer lists the larger D80 ESD
+variant at about 163 EUR each, so expect the D62 to be well above the clones.
+
+| Option | Rating per caster | Wheel | Mount | Price seen | Note |
+|---|---:|---:|---|---|---|
+| item Jacking Castor D62, 0.0.674.53 | 340 kg | 62 mm | M12 / M16 stem into a base plate | not public | the red knob and RAL 9006 silver you like; same system as the profiles |
+| Footmaster GD-60F | 250 kg | 50 mm | 73 mm plate, 58 mm hole pattern | 43 to 78 USD each | the original design the clones copy; ivory or black; GD-60S is the stem version |
+| Footmaster GD-80F | 500 kg | 63 to 75 mm | plate | 61 to 140 USD each | heavier than the rig needs |
+| VEVOR GD-80S set of 4 | 500 kg claimed | 63 mm | M12 stem, 35 mm bolt | 50 USD per set | the cheap route: 103 mm tall, 15 mm lift, aluminium body, nylon wheel |
+| McMaster 4304N203 | unverified | | | not read | the earlier candidate; McMaster's page needs a browser, check it there |
+
+Why stem type: the side rails stand with the 80 vertical, so the face on the
+floor is 40 wide with one slot. A 73 mm plate with a 58 mm hole pattern cannot
+bolt to that face; an M12 stem into a threaded base plate can. The rig plus
+driver is about 150 kg, so 250 kg per caster is already plenty; buy on
+finish and feel, not on rating.
+
+## Ordering strategy
+
+- Profiles, connectors, caps, T-nuts, base plates: item's configurator, cut
+  to length, with end machining (core-bore tapping) wherever a standard
+  fastening set is used. That is the cheap part of the order.
+- Casters: one of the rows above. The item D62 matches the system visually;
+  the VEVOR set is one fifth of the Footmaster price and uses the same stem.
+- Straps: pick red rather than orange if the casters are item's, so the knobs
+  and the straps are one accent. Orange reads as a second color next to them.
+- Wheelbase plate: local waterjet or laser service from a DXF, 10 mm 5083 or
+  6061, with the Fanatec bottom pattern.
 
 ## What this frame still lacks
 
