@@ -5,8 +5,8 @@ European-standard 40-series extrusion with 8 mm T-slots is the same system
 as item Line 8 dimensionally (40 mm pitch, 8 mm slot, M8 hardware) at a
 fraction of the price. item stays the design reference. Prices are what was
 visible on 2026-11-07 for the US market, before tax and shipping; treat them
-as ranges, not quotes. Geometry and cut lengths are in `parts.md` and the
-sheets; option B (detachable chair, sheet 5) adds the last table.
+as ranges, not quotes. Geometry is in the four sheets; `parts.md` is the
+earlier item-vocabulary cut list, kept for reference.
 
 ## One rule before buying
 
@@ -15,20 +15,21 @@ target. Do not mix in V-slot or V-groove profile (OpenBuilds, ZYLtech's 4040
 and 4080C are V-groove), and do not mix in 8020 Inc's imperial 10 or 15
 series. Check that T-nuts are the sliding or drop-in type for an 8 mm slot.
 
-## Extrusion: the stock order (v3, all 40×40)
+## Extrusion: the stock order (v4, all 40×40)
 
-Two cube frames, every piece a stock 1000, 500 or 250 of 40×40, square ends.
+Two objects, every piece a stock 1000, 500 or 250 of 40×40, square ends.
 No 40×80 anywhere: the plywood webs carry the stiffness a deeper profile
-would have, and the angled parts (back posts, stays) sit on pivot joints.
+would have, and the angled parts (chair legs, back posts, stays) sit on
+pivot joints or the apex pin.
 
 | Length | Qty | Cart | Chair |
 |---:|---:|---|---|
 | 1000 | 4 | 2 lower side rails, 2 upper side rails | |
-| 500 | 24 | 2 lower cross, 2 pedal cross, 2 pedal rails, 2 upper cross, 2 deck rails, 1 deck tie | 2 lower side, 2 lower cross, 1 shock cross, 2 rocker side, 2 rocker cross, 2 back posts, 1 back top, 1 lumbar rail, 2 arm rails |
-| 250 | 18 | 4 legs, 2 uprights, 2 splice rails | 4 legs, 2 stays, 2 arm posts, 2 lock plates |
+| 500 | 25 | 2 lower cross, 2 pedal cross, 2 pedal rails, 2 upper cross, 2 deck rails, 1 deck tie | 2 base side, 2 base cross, 1 apex tie, 2 lever arms, 1 arm cross, 2 back posts, 1 back top, 1 lumbar rail, 2 armrest rails |
+| 250 | 16 | 4 legs, 2 uprights, 2 splice rails | 4 legs, 2 stays, 2 armrest posts |
 
-Buy 4040 × 1000 as one 4-pack, 4040 × 500 as six 4-packs, 4040 × 250 as five
-4-packs (two spare). Generic 4040 × 1000 4-packs were 72 to 114 USD on eBay;
+Buy 4040 × 1000 as one 4-pack, 4040 × 500 as seven 4-packs, 4040 × 250 as
+five 4-packs (three and four spare). Generic 4040 × 1000 4-packs were 72 to 114 USD on eBay;
 shorter packs scale roughly by length. Budget about 350 USD with spares.
 
 ## Plywood (18 mm birch, one 4 × 8 sheet covers it)
@@ -38,7 +39,7 @@ shorter packs scale roughly by length. Budget about 350 USD with spares.
 | 1 | 920 × 500 | cart base on the lower frame, around the pedal rails: the shear diaphragm |
 | 2 | 300 × 230, glued into one 36 mm plate | wheelbase plate on the deck rails, drilled to the ClubSport DD pattern |
 | 2 | 250 × 250 triangles | gusset wings on each upright, bolted to upright and upper rail: the knee brace |
-| 1 | 520 × 500 | chair seat, waterfall front edge, on the rocker |
+| 1 | 520 × 500 | chair seat, waterfall front edge, glued and bolted on the lever arms: their web |
 | 1 | 450 × 440 | chair back board on the posts |
 | 2 | 360 × 60 | armrest pads |
 
@@ -50,12 +51,13 @@ through M8 T-nuts at about 150 mm pitch so it works as a web, not a lid.
 | Qty | Part | Source and price seen | Note |
 |---:|---|---|---|
 | 2 kits | 20 cast corner brackets 4040 with 40 M8 T-nuts and screws | Amazon or eBay kit, 20 to 30 USD each | two cube frames need about 32 corners plus the deck and pedal rails |
-| 8 | Pivot joint 4040, 8 mm slot, zinc, 0 to 180° | eBay 4-packs about 24 USD, so about 6 USD each | back posts to rocker (two per post), stays (two ends each) |
-| 2 | Rocker hinge: 12 mm steel pin through two aluminium pillow blocks per side, or a pair of 4040 pivot joints doubled | McMaster pillow blocks and shaft, 30 to 50 USD the pair | the one bearing joint; your whole weight rocks on it, do not trust a single zinc pivot |
-| 1 | Mountain-bike coil shock, 190 × 50 eye to eye, with a 300 to 400 lb/in spring | used MTB market or budget new, 60 to 150 USD | with a lockout lever if you find one; the pins lock it otherwise |
-| 2 | Shock eye hardware: 8 mm bolts, reducers to the eye width, two 4040 angle tabs | from the shock's hardware kit plus brackets | lower eye on the 500 cross member, upper eye under the rocker's rear cross |
-| 2 | Rubber bump stops, 20 mm | hardware store | on the rear leg tops, under the rocker |
-| 4 | Quick-release pins, 3/8 in or 10 mm, 60 mm grip | McMaster, roughly 10 to 20 USD each | two in the lock plates, two in the splice rails |
+| 12 | Pivot joint 4040, 8 mm slot, zinc, 0 to 180° | eBay 4-packs about 24 USD, so about 6 USD each | chair legs to the base rails (four), back posts to the arms (two per post), stays (two ends each) |
+| 1 | Apex pin: 12 mm ground steel shaft, 620 long, two shaft collars, two bronze flanged bushes 12 × 14 × 10 | McMaster or Misumi, 30 to 50 USD | runs through both leg tops and the apex tie's centre bore drilled to 12; the whole chair hangs on it, so not a zinc pivot |
+| 2 | Lever plates, 6 mm aluminium, about 160 × 110, three M8 holes into the arm's lower slot and a 14 mm bore for the bush | SendCutSend 20 to 40 USD the pair, or hand-cut | bolted to each arm's outer face, they carry the arm 30 down to the pin |
+| 1 | Mountain-bike coil shock, 250 × 75 eye to eye, with a 300 to 400 lb/in spring (350 gives 11 mm sag at 80 kg) | used MTB market or budget new, 60 to 150 USD | a lockout lever is a bonus; pinned to the cart it is locked anyway |
+| 2 | Shock eye hardware: 8 mm bolts, reducers to the eye width, two 4040 angle tabs | from the shock's hardware kit plus brackets | lower eye on a 36 mm tab over the front base cross member, upper eye on a tab under the arms' rear cross member |
+| 2 | Rubber bump stops, 20 mm | hardware store | on the rear base cross member, under the arms' cross member |
+| 4 | Quick-release pins, 3/8 in or 10 mm, 60 mm grip | McMaster, roughly 10 to 20 USD each | two each side through the splice rails into the arms |
 | 100 | M8 sliding T-nuts for 8 mm slot, steel | Amazon 50-packs | plywood panels eat most of these |
 | 100 | M8 × 16 and M8 × 20 button-head socket screws | assortment | |
 | 12 | End caps 40×40 | Amazon 10-packs | cosmetic |
@@ -79,10 +81,10 @@ through M8 T-nuts at about 150 mm pitch so it works as a web, not a lid.
 
 ## Rough total
 
-Extrusion 350 with spares, plywood 80, connectors and hardware 250, shock and
-rocker hinge 150, casters 100, seat 100: about 1050 USD for the whole rig in generic parts, before tax
+Extrusion 370 with spares, plywood 80, connectors and hardware 250, shock,
+pin and plates 200, casters 100, seat 100: about 1100 USD for the whole rig in generic parts, before tax
 and shipping, with no Fanatec gear. The same frame in item parts would be
-several times that. The places not to save: the rocker hinge, the pins, and the T-nuts (steel, not zinc).
+several times that. The places not to save: the apex pin and bushes, the quick-release pins, and the T-nuts (steel, not zinc).
 
 ## Sources read on 2026-11-07
 
