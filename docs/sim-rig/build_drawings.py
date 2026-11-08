@@ -1,14 +1,16 @@
-"""Sim rig v2: a 1 m cart on leveling casters plus a detachable chair, every
-extrusion a stock 1000, 500 or 250 mm piece, all angled joints on pivot
-joints so nothing is mitred. Four sheets in the 2Photon paper register.
+"""Sim rig v3: two 40x40 cube frames that speak the same language. A desk
+chair built for Alex's back that also races, and a 1 m rig cart with
+vertical uprights, plywood webs and a plywood wheelbase plate. They join
+end to end with pinned 250 splice rails. Every extrusion is a stock 1000,
+500 or 250 of 40x40, square ends. Four sheets in the 2Photon paper register.
 
     cd /home/alex/2photon-design && .venv/bin/python \
         /home/alex/elements/carbon/docs/sim-rig/build_drawings.py
 
-Coordinates: X forward toward the wheel, Y left, Z up, millimetres. The cart
-side rails' bottom face is z = 0 and x = 0 is the cart's rear end; the chair
-stands behind it at negative x. Leveling casters (VEVOR GD-80S, 103 mm) put
-the floor at z = -103.
+Coordinates: X forward toward the wheel, Y left, Z up, millimetres. z = 0 is
+the caster top (bottom of both lower frames); the floor is z = -103 (VEVOR
+GD-80S leveling casters). x = 0 is the joint: the cart runs 0..1000, the
+chair -500..0.
 """
 import sys
 sys.path.insert(0, "/home/alex/2photon-design")
@@ -19,65 +21,42 @@ import draw2d as d
 OUT = "/home/alex/elements/carbon/docs/sim-rig"
 C = fs.use("2photon", "journal")
 
-# ------------------------------------------------------------ stock pieces (mm)
-# 40x80: 2 x 1000, 7 x 500.   40x40: 9 x 500, 8 x 250.   Nothing else.
-FLOOR = -103                   # VEVOR GD-80S leveling caster, wheel down
-CASTER_R = 31.5                # 63 mm wheel
-RAIL_L = 1000                  # cart side rails 40x80, 80 vertical
-RAIL_Y = 270                   # side rail centres: 500 clear, 580 outside
-RAIL_H, RAIL_W = 80, 40
-PED_X = (200, 600)             # pedal cross members 40x40 x 500, between the rails
-PED_RAIL = (150, 650)          # pedal deck rails 40x80 x 500 along X, on the cross members
+FLOOR = -103
+CASTER_R = 31.5
+P = 40                          # the profile
+Y = 270                         # side rail centres: 500 clear, 580 outside
+LEG = 250                       # all legs and uprights
+LOW = (0, P)                    # lower frame z range
+UP = (P + LEG, 2 * P + LEG)     # upper frame z range: 290..330
+PLY = 18
+# cart
+CART = (0, 1000)
+PED_X = (200, 700)              # low cross members carrying the pedal rails (500 apart, 500 rails)
 PED_Y = 150
-UP_FOOT = 950                  # upright pivot on the rail top
-RAKE = 55                      # degrees from horizontal, leaning back toward the chair
-UP_LEN = 500                   # upright 40x80 x 500, square ends, pivot joints both ends
-JOINT = 20                     # pivot joint stand-off at each end
-DECK_X = (330, 830)            # wheel-deck rails 40x80 x 500 along X
-TIE_X = 700                    # deck cross tie 40x40 x 500
-COL_X = 760                    # column brace 40x40 x 250, vertical, rail top to upright
-PLATE = (360, 590, 10)         # wheelbase plate x0, x1, thickness
-BASE = (380, 620, 95, 180)     # ClubSport DD body x0, x1, half width, height; shaft toward the chair
-WHEEL_X, WHEEL_D = 310, 300
+UPRIGHT_X = 400                 # vertical uprights on the upper side rails
+DECK_X = (150, 650)             # deck rails 500 on the uprights, cantilevered both ways
+DECK_Z = UP[1] + LEG            # deck rails' underside: 580
+PLATE = (240, 470)              # doubled plywood wheelbase plate
+BASE = (250, 490, 95, 180)      # ClubSport DD body x0, x1, half width, height; shaft toward the chair
+WHEEL_X, WHEEL_D = 180, 300
 # chair
-LEG_X = (-400, 100)            # legs 40x40 x 250 at both runner ends; the front pair straddles the cart
-LEG_Y = 320                    # legs outboard of the cart rails: 10 mm clearance each side
-RUN = (-420, 80)               # runners 40x40 x 500 at y = +-270, on the legs
-SEAT_REAR_X, SEAT_FRONT_X = -360, 0   # seat rails 40x40 x 500 and 40x80 x 500 between the runners
-BACK_DEG, BACK_LEN = 25, 500   # back posts 40x40 x 500
-BOARD_T, CHIP_T, SOFT_T = 18, 50, 30
-BACK_CHIP_T, BACK_SOFT_T = 40, 20
-PIN_X = (100, 150, 200)        # pin holes in the cart rail: seat-to-pedal in 50 mm steps
-
-LEG_TOP = FLOOR + 250          # 147: runners sit here, 67 above the cart rail top
-RUN_Z = LEG_TOP
-SR_Z = RUN_Z + 40              # seat rails on the runners
-rake = np.radians(RAKE)
-up0 = np.array([UP_FOOT, RAIL_H + JOINT])
-up1 = up0 + np.array([-np.cos(rake), np.sin(rake)]) * UP_LEN
-DECK_Z = up1[1] + JOINT        # deck rails' underside
-up_u = (up1 - up0) / np.linalg.norm(up1 - up0); up_n = np.array([-up_u[1], up_u[0]])
-# column meets the upright axis
-COL_TOP = RAIL_H + JOINT + 250 - JOINT
-col_x = up0[0] - (COL_TOP - up0[1]) / np.tan(rake)
-CANTILEVER = (up1[0] - RAIL_H / 2 / np.sin(rake)) - DECK_X[0]
-pu = np.array([-np.sin(np.radians(BACK_DEG)), np.cos(np.radians(BACK_DEG))])
-fx = np.array([np.cos(np.radians(BACK_DEG)), np.sin(np.radians(BACK_DEG))])
-hh = np.array([SEAT_REAR_X, SR_Z + 40.0])
-# stay 250 from the runner's rear end up to the post axis
-_a = np.array([RUN[0] + 20, RUN_Z + 40.0])
-_t = np.roots([1.0, 2 * np.dot(hh - _a, pu), np.dot(hh - _a, hh - _a) - 250.0 ** 2]).max()
-STAY1 = hh + pu * _t
-
-
-def isect(p, u, q, v):
-    p, u, q, v = map(lambda a: np.asarray(a, float), (p, u, q, v))
-    s, _ = np.linalg.solve(np.array([u, -v]).T, q - p)
-    return p + s * u
+CHAIR = (-500, 0)
+BACK_X = -480                   # back posts pivot on the upper side rails' rear ends
+BACK_DESK, BACK_SIM = 10, 20    # degrees back from vertical
+STAY_X = -300                   # stay foot on the upper side rail
+ARM_X = -250                    # armrest posts
+LUMBAR = 200                    # lumbar rail above the seat board
+SEAT_CHIP, SEAT_SOFT = 40, 20
+SPLICE = (-125, 125)            # 250 splice rails on the outer faces of the upper side rails
+# suspension: the chair's upper frame is a rocker, hinged at the front legs,
+# carried at the rear by a mountain-bike coil shock; pins lock it for racing
+SHOCK_LOW = (-430, 100)         # lower eye on a 500 cross member between the rear legs (z 60..100)
+SHOCK_UP = (-400, UP[0])        # upper eye under the rocker's rear rail
+SHOCK_EYE = 190                 # eye to eye, a common MTB coil length (190 x 50)
+SAG = 0                         # drawn at ride height; the shock gives about 40 mm at the rear in use
 
 
 def member(ax, p0, p1, width, **kw):
-    """Square-ended bar of `width` from p0 to p1 in the drawing plane."""
     p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
     u = p1 - p0; u /= np.linalg.norm(u); n = np.array([-u[1], u[0]])
     pts = [p0 + n * width / 2, p0 - n * width / 2, p1 - n * width / 2, p1 + n * width / 2]
@@ -95,34 +74,40 @@ def pivot(ax, p, r=7):
 
 
 def caster(ax, cx):
-    """Leveling caster: body under the rail, wheel, screw-down foot beside it."""
-    d.rect(ax, (cx - 28, FLOOR + 2 * CASTER_R - 8), 56, -(FLOOR + 2 * CASTER_R - 8), weight="medium", fill="paper")
+    d.rect(ax, (cx - 28, FLOOR + 55), 56, -FLOOR - 55, weight="medium", fill="paper")
     d.circle(ax, (cx + 4, FLOOR + CASTER_R), CASTER_R, weight="medium", fill="paper")
     d.rect(ax, (cx - 40, FLOOR), 20, 10, weight="medium", fill="ink")
 
 
-def cart(ax, with_pedals=True):
-    d.rect(ax, (0, 0), RAIL_L, RAIL_H, weight="heavy", fill="paper")
-    for cx in (70, 930):
+def frame_side(ax, x0, x1, legs_x):
+    """Side view of a cube frame: lower rail, legs, upper rail; the cross
+    members show as squares behind the rails (same z) and are not drawn."""
+    d.rect(ax, (x0, LOW[0]), x1 - x0, P, weight="heavy", fill="paper")
+    d.rect(ax, (x0, UP[0]), x1 - x0, P, weight="heavy", fill="paper")
+    for lx in legs_x:
+        d.rect(ax, (lx - P / 2, P), P, LEG, weight="heavy", fill="paper")
+
+
+def cart_side(ax):
+    frame_side(ax, CART[0], CART[1], (CART[0] + P / 2, CART[1] - P / 2))
+    for cx in (CART[0] + 70, CART[1] - 70):
         caster(ax, cx)
-    for px in PIN_X:
-        d.circle(ax, (px, RAIL_H / 2), 5, weight="hairline", fill="paper")
     for x in PED_X:
-        d.rect(ax, (x - 20, 0), 40, 40, weight="heavy", fill="paper")      # flush with the rail bottom
-    d.rect(ax, (PED_RAIL[0], 40), PED_RAIL[1] - PED_RAIL[0], 80, weight="heavy", fill="paper")
-    if with_pedals:
-        pz = 120
-        ghost(ax, [(230, pz), (560, pz), (560, pz + 28), (230, pz + 28)])
-        for px in (290, 390, 490):
-            ghost(ax, [(px, pz + 28), (px - 40, pz + 268), (px - 10, pz + 278), (px + 30, pz + 28)])
-    member(ax, up0, up1, RAIL_H, weight="heavy", fill="paper")
-    member(ax, (col_x, RAIL_H + JOINT), (col_x, COL_TOP), 40, weight="heavy", fill="paper")
-    for p in (up0, up1, (col_x, RAIL_H + JOINT), (col_x, COL_TOP)):
-        pivot(ax, p)
-    d.rect(ax, (DECK_X[0], DECK_Z), DECK_X[1] - DECK_X[0], RAIL_H, weight="heavy", fill="paper")
-    ghost(ax, [(TIE_X - 20, DECK_Z), (TIE_X + 20, DECK_Z), (TIE_X + 20, DECK_Z + 40), (TIE_X - 20, DECK_Z + 40)])
-    d.rect(ax, (PLATE[0], DECK_Z + RAIL_H), PLATE[1] - PLATE[0], PLATE[2], weight="medium", fill="red")
-    bz = DECK_Z + RAIL_H + PLATE[2]
+        d.rect(ax, (x - P / 2, LOW[0]), P, P, weight="heavy", fill="paper")           # low cross members, end on
+    d.rect(ax, (PED_X[0], P), PED_X[1] - PED_X[0], P, weight="heavy", fill="paper")  # pedal rails on them
+    d.rect(ax, (CART[0] + P, P), CART[1] - CART[0] - 2 * P, PLY, weight="medium", fill="shade")  # plywood base
+    pz = 2 * P
+    ghost(ax, [(230, pz), (560, pz), (560, pz + 28), (230, pz + 28)])
+    for px in (290, 390, 490):
+        ghost(ax, [(px, pz + 28), (px - 40, pz + 268), (px - 10, pz + 278), (px + 30, pz + 28)])
+    d.rect(ax, (UPRIGHT_X - P / 2, UP[1]), P, LEG, weight="heavy", fill="paper")      # vertical upright
+    # plywood gusset wings both ways, the knee brace in birch
+    for sgn in (1, -1):
+        d.poly(ax, [(UPRIGHT_X + sgn * P / 2, UP[1]), (UPRIGHT_X + sgn * (P / 2 + 220), UP[1]),
+                    (UPRIGHT_X + sgn * P / 2, UP[1] + 220)], weight="medium", fill="shade")
+    d.rect(ax, (DECK_X[0], DECK_Z), DECK_X[1] - DECK_X[0], P, weight="heavy", fill="paper")
+    d.rect(ax, (PLATE[0], DECK_Z + P), PLATE[1] - PLATE[0], 2 * PLY, weight="medium", fill="red")
+    bz = DECK_Z + P + 2 * PLY
     ghost(ax, [(BASE[0], bz), (BASE[1], bz), (BASE[1], bz + BASE[3]), (BASE[0], bz + BASE[3])])
     hub = bz + BASE[3] / 2
     ghost(ax, [(WHEEL_X + 25, hub - 30), (BASE[0], hub - 30), (BASE[0], hub + 30), (WHEEL_X + 25, hub + 30)])
@@ -131,152 +116,198 @@ def cart(ax, with_pedals=True):
     return hub
 
 
-def chair(ax, docked=True, legs_fill="shade"):
-    for lx in LEG_X:
-        d.rect(ax, (lx - 20, FLOOR), 40, 250, weight="medium", fill=legs_fill)
-        d.circle(ax, (lx, FLOOR + 6), 6, weight="hairline", fill="paper")
-    d.rect(ax, (RUN[0], RUN_Z), RUN[1] - RUN[0], 40, weight="heavy", fill="paper")
-    d.rect(ax, (SEAT_REAR_X - 20, SR_Z), 40, 40, weight="heavy", fill="paper")
-    d.rect(ax, (SEAT_FRONT_X - 20, SR_Z), 40, 80, weight="heavy", fill="paper")
-    b0 = np.array([SEAT_REAR_X - 20, SR_Z + 40.0]); b1 = np.array([SEAT_FRONT_X + 70, SR_Z + 80.0])
-    bu = (b1 - b0) / np.linalg.norm(b1 - b0); bn = np.array([-bu[1], bu[0]])
-    def layer(p0, p1, below, t, fill):
-        member(ax, p0 + bn * (below + t / 2), p1 + bn * (below + t / 2), t, weight="medium", fill=fill)
-    layer(b0, b1, 0, BOARD_T, "shade")
-    layer(b0 + bu * 10, b1 - bu * 10, BOARD_T, CHIP_T, "grey")
-    layer(b0 + bu * 10, b1 - bu * 10, BOARD_T + CHIP_T, SOFT_T, "paper")
-    top = BOARD_T + CHIP_T + SOFT_T
-    d.line(ax, b0 + bn * top, b1 + bn * top, weight="medium", color=C["red"])          # strap over the cushion
-    d.poly(ax, [b1 - bu * 8 + bn * top, b1 + bn * top, b1, b1 - bu * 8], weight="medium", fill="red")
-    d.poly(ax, [b0 + bn * top, b0 + bu * 8 + bn * top, b0 + bu * 8, b0], weight="medium", fill="red")
-    d.line(ax, (SEAT_REAR_X - 20, SR_Z), (SEAT_FRONT_X - 20, SR_Z), weight="medium", color=C["red"])  # under the rails
-    member(ax, hh, hh + pu * BACK_LEN, 40, weight="heavy", fill="paper")
-    bb0 = hh + pu * 60 + fx * 20; bb1 = hh + pu * (BACK_LEN - 10) + fx * 20
-    member(ax, bb0 + fx * BOARD_T / 2, bb1 + fx * BOARD_T / 2, BOARD_T, weight="medium", fill="shade")
-    member(ax, bb0 + fx * (BOARD_T + BACK_CHIP_T / 2) + pu * 10, bb1 + fx * (BOARD_T + BACK_CHIP_T / 2) - pu * 10, BACK_CHIP_T, weight="medium", fill="grey")
-    member(ax, bb0 + fx * (BOARD_T + BACK_CHIP_T + BACK_SOFT_T / 2) + pu * 10, bb1 + fx * (BOARD_T + BACK_CHIP_T + BACK_SOFT_T / 2) - pu * 10, BACK_SOFT_T, weight="medium", fill="paper")
-    btop = BOARD_T + BACK_CHIP_T + BACK_SOFT_T + 20
-    d.line(ax, hh + pu * 60 + fx * btop, hh + pu * (BACK_LEN - 10) + fx * btop, weight="medium", color=C["red"])
-    d.line(ax, hh + pu * 60 - fx * 20, hh + pu * (BACK_LEN - 10) - fx * 20, weight="medium", color=C["red"])
-    member(ax, _a, STAY1, 40, weight="heavy", fill="paper")                              # stay 250 on pivots
-    for p in (_a, STAY1):
-        pivot(ax, p)
-    if docked:
-        d.circle(ax, (PIN_X[0], RAIL_H / 2), 6, weight="medium", fill="red")           # the pin through the leg
-    return b1
+def shock(ax, p0, p1):
+    """Coil-over: body from the upper eye, coil over the body, eyes at both ends."""
+    p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
+    u = (p1 - p0) / np.linalg.norm(p1 - p0); n = np.array([-u[1], u[0]])
+    L = np.linalg.norm(p1 - p0)
+    member(ax, p0 + u * 15, p0 + u * (L - 15), 14, weight="medium", fill="ink")           # shaft and body
+    member(ax, p1 - u * 110, p1 - u * 15, 36, weight="medium", fill="paper")              # damper body
+    pts = []
+    for i in range(0, 25):
+        t = 20 + (L - 60) * i / 24
+        pts.append(p0 + u * t + n * (30 if i % 2 else -30))
+    d.polyline(ax, pts, weight="heavy", color=C["red"])                                   # the coil
+    for p in (p0, p1):
+        d.circle(ax, p, 9, weight="medium", fill="paper"); d.circle(ax, p, 3, weight="hairline", fill="ink")
 
 
-# ------------------------------------------------------------ sheet 1: side, docked
-fig, ax = fs.figure("double", ratio=0.58); fs.blank(ax)
-d.line(ax, (-700, FLOOR), (1250, FLOOR), weight="hairline", style="dashed")
-hub = cart(ax)
-chair(ax, docked=True)
-d.dim(ax, (0, 0), (RAIL_L, 0), "cart 1000", offset=-170, tick=14)
-d.dim(ax, (RUN[0], RUN_Z), (RUN[1], RUN_Z), "runners 500", offset=-70, tick=14)
-d.dim(ax, (DECK_X[0], DECK_Z + RAIL_H), (DECK_X[1], DECK_Z + RAIL_H), "deck 500", offset=320, tick=14)
-d.dim(ax, (DECK_X[0], DECK_Z), (up1[0] - RAIL_H / 2 / np.sin(rake), DECK_Z), "%.0f floating" % CANTILEVER, offset=-60, tick=14)
-d.dim(ax, up0, up1, "upright 500 at %d°" % RAKE, offset=-120, tick=14)
-d.dim(ax, (RUN[0] - 80, FLOOR), (RUN[0] - 80, hub), "%.0f wheel axis" % (hub - FLOOR), offset=220, tick=14)
-d.dim(ax, (RUN[0] - 80, FLOOR), (RUN[0] - 80, SR_Z + 80 + BOARD_T), "%.0f seat" % (SR_Z + 80 + BOARD_T - FLOOR), offset=100, tick=14)
-d.dim(ax, (PED_RAIL[1] + 40, FLOOR), (PED_RAIL[1] + 40, 120), "%.0f pedal deck" % (120 - FLOOR), offset=-60, tick=14)
-d.label(ax, 1060, 380, "column brace 250, vertical,\non pivot joints: the triangle\nunder the upright", ha="left", va="bottom")
-d.label(ax, 1060, 190, "upright 500 at %d° on pivot joints,\nsquare ends; tune the rake on the bench" % RAKE, ha="left", va="bottom")
-d.leader(ax, (PIN_X[0], RAIL_H / 2 - 6), (-60, -200), "pins through the chair's front legs into the cart rail,\nthree holes at 50 mm (drill six for guests): they take\nthe brake push and set the seat-to-pedal distance", ha="right")
-d.label(ax, -620, 640, "chair on 250 legs; the cart\nrolls in between the front legs", ha="right", va="bottom")
+def chair_side(ax, back_deg, arms=True, joined=False):
+    # fixed base: lower frame and four legs; the upper frame is the rocker
+    d.rect(ax, (CHAIR[0], LOW[0]), CHAIR[1] - CHAIR[0], P, weight="heavy", fill="paper")
+    for lx in (CHAIR[0] + P / 2, CHAIR[1] - P / 2):
+        d.rect(ax, (lx - P / 2, P), P, LEG, weight="heavy", fill="paper")
+    d.rect(ax, (SHOCK_LOW[0] - P / 2, 60), P, P, weight="heavy", fill="paper")             # shock cross member, end on
+    d.rect(ax, (CHAIR[0] + P / 2 - P / 2, UP[0] - 8), P, 8, weight="medium", fill="ink")    # bump stop on the rear leg
+    # rocker: hinged on the front legs, sagged at the rear
+    piv = np.array([CHAIR[1] - P / 2, UP[0] + 0.0])
+    sag_a = np.arctan2(SAG, CHAIR[1] - CHAIR[0] - P)
+    ru = np.array([-np.cos(sag_a), -np.sin(sag_a)])                                       # toward the rear, dropping
+    rn = np.array([-ru[1], ru[0]])
+    rock0 = piv + ru * 0; rock1 = piv + ru * (CHAIR[1] - CHAIR[0] - P / 2)
+    member(ax, rock0 + rn * P / 2 + ru * (-P / 2), rock1 + rn * P / 2, P, weight="heavy", fill="paper")
+    pivot(ax, piv)
+    shock(ax, SHOCK_LOW, (SHOCK_UP[0], UP[0] - SAG * (CHAIR[1] - SHOCK_UP[0]) / (CHAIR[1] - CHAIR[0])))
+    # lock plates: 250 on the outer face of each rear leg, pin into the rocker rail
+    d.rect(ax, (CHAIR[0] - 10, 100), P - 10, 250, weight="medium", fill="shade")
+    d.circle(ax, (CHAIR[0] + 5, UP[0] + P / 2 - SAG), 6, weight="medium", fill="paper" if not joined else "red")
+    for cx in (CHAIR[0] + 70, CHAIR[1] - 70):
+        caster(ax, cx)
+    # seat: plywood on the upper frame, waterfall front edge, foam, straps
+    sb0, sb1 = CHAIR[0] + 10, CHAIR[1] + 30
+    d.rect(ax, (sb0, UP[1]), sb1 - sb0, PLY, weight="medium", fill="shade")
+    d.rect(ax, (sb0 + 10, UP[1] + PLY), sb1 - sb0 - 30, SEAT_CHIP, weight="medium", fill="grey")
+    d.rect(ax, (sb0 + 10, UP[1] + PLY + SEAT_CHIP), sb1 - sb0 - 30, SEAT_SOFT, weight="medium", fill="paper")
+    top = UP[1] + PLY + SEAT_CHIP + SEAT_SOFT
+    d.line(ax, (sb0, top), (sb1, top), weight="medium", color=C["red"])
+    d.line(ax, (sb0, UP[0]), (sb1 - 30, UP[0]), weight="medium", color=C["red"])
+    d.poly(ax, [(sb1 - 8, top), (sb1, top), (sb1, UP[0]), (sb1 - 8, UP[0])], weight="medium", fill="red")
+    d.poly(ax, [(sb0, top), (sb0 + 8, top), (sb0 + 8, UP[0]), (sb0, UP[0])], weight="medium", fill="red")
+    # back posts on pivots at the rear of the upper side rails
+    a = np.radians(back_deg)
+    pu = np.array([-np.sin(a), np.cos(a)]); fx = np.array([np.cos(a), np.sin(a)])
+    h = np.array([BACK_X, UP[1] + 0.0])
+    member(ax, h, h + pu * 500, P, weight="heavy", fill="paper")
+    pivot(ax, h)
+    # back board on the posts' front face from 60 up, lumbar rail (slides in the slots) with its block
+    bb0 = h + pu * 60 + fx * P / 2; bb1 = h + pu * 490 + fx * P / 2
+    member(ax, bb0 + fx * PLY / 2, bb1 + fx * PLY / 2, PLY, weight="medium", fill="shade")
+    member(ax, bb0 + fx * (PLY + 15) + pu * 10, bb1 + fx * (PLY + 15) - pu * 10, 30, weight="medium", fill="paper")
+    lz = h + pu * (LUMBAR + 20) - fx * 0
+    member(ax, lz - fx * P / 2 - pu * P / 2 + pu * P / 2, lz + fx * P / 2 - pu * P / 2 + pu * P / 2, P,
+           weight="heavy", fill="paper") if False else None
+    lum = h + pu * LUMBAR
+    d.poly(ax, [lum - fx * P / 2 - pu * P / 2, lum + fx * P / 2 - pu * P / 2, lum + fx * P / 2 + pu * P / 2, lum - fx * P / 2 + pu * P / 2],
+           weight="heavy", fill="paper")                                                  # lumbar rail, end on
+    member(ax, lum + fx * (P / 2 + PLY + 15 + 25) - pu * 60, lum + fx * (P / 2 + PLY + 15 + 25) + pu * 60, 50,
+           weight="medium", fill="grey")                                                  # lumbar block
+    d.line(ax, h + pu * 60 + fx * (P / 2 + PLY + 15 + 4), h + pu * 490 + fx * (P / 2 + PLY + 15 + 4), weight="medium", color=C["red"])
+    d.line(ax, h + pu * 60 - fx * P / 2, h + pu * 490 - fx * P / 2, weight="medium", color=C["red"])
+    # stay 250 from the upper rail to the post, pinned: desk or sim angle
+    s0 = np.array([STAY_X, UP[1] + 0.0])
+    t = np.roots([1.0, 2 * np.dot(h - s0, pu), np.dot(h - s0, h - s0) - 250.0 ** 2]).max()
+    s1 = h + pu * t
+    member(ax, s0, s1, P, weight="heavy", fill="paper")
+    pivot(ax, s0); pivot(ax, s1)
+    if arms:
+        d.rect(ax, (ARM_X - P / 2, UP[1]), P, LEG, weight="heavy", fill="paper")
+        d.rect(ax, (ARM_X - 60, UP[1] + LEG), 500 if False else 360, P, weight="heavy", fill="paper")
+        d.rect(ax, (ARM_X - 60, UP[1] + LEG + P), 360, PLY, weight="medium", fill="shade")
+    if joined:
+        for sx in SPLICE:
+            pass
+        d.rect(ax, (SPLICE[0], UP[0]), SPLICE[1] - SPLICE[0], P, weight="medium", fill="shade")   # splice, outer face
+        for px in (-90, -40, 40, 90):
+            d.circle(ax, (px, UP[0] + P / 2), 6, weight="medium", fill="red" if px < 0 else "paper")
+    return top
+
+
+# ------------------------------------------------------------ sheet 1: side, joined (sim mode)
+fig, ax = fs.figure("double", ratio=0.56); fs.blank(ax)
+d.line(ax, (-700, FLOOR), (1200, FLOOR), weight="hairline", style="dashed")
+hub = cart_side(ax)
+top = chair_side(ax, BACK_SIM, arms=True, joined=True)
+seat_top = UP[1] + PLY
+d.dim(ax, (CART[0], LOW[0]), (CART[1], LOW[0]), "cart 1000", offset=-170, tick=14)
+d.dim(ax, (CHAIR[0], LOW[0]), (CHAIR[1], LOW[0]), "chair 500", offset=-170, tick=14)
+d.dim(ax, (DECK_X[0], DECK_Z + P), (DECK_X[1], DECK_Z + P), "deck 500", offset=300, tick=14)
+d.dim(ax, (DECK_X[0], DECK_Z), (UPRIGHT_X - P / 2, DECK_Z), "%d floating" % (UPRIGHT_X - P / 2 - DECK_X[0]), offset=-60, tick=14)
+d.dim(ax, (CHAIR[0] - 80, FLOOR), (CHAIR[0] - 80, hub), "%.0f wheel axis" % (hub - FLOOR), offset=230, tick=14)
+d.dim(ax, (CHAIR[0] - 80, FLOOR), (CHAIR[0] - 80, seat_top), "%.0f seat board" % (seat_top - FLOOR), offset=110, tick=14)
+d.dim(ax, (PED_X[1] + 60, FLOOR), (PED_X[1] + 60, 2 * P), "%d pedal rails" % (2 * P - FLOOR), offset=-60, tick=14)
+d.label(ax, 1060, 560, "vertical 250 uprights on the upper rail,\nbirch gusset wings both ways:\nno diagonals, no mitres", ha="left", va="bottom")
+d.label(ax, 1060, 400, "wheelbase plate: two 18 birch glued,\nbolted to the 500 deck rails", ha="left", va="bottom")
+d.label(ax, 1060, 170, "birch base panel on the lower frame:\nthe diaphragm that stops racking", ha="left", va="bottom")
+d.leader(ax, (-40, UP[0] + P / 2 - 6), (-60, -310), "250 splice rails bolted to the cart, pinned into the chair:\ntwo pins each side, the joint carries the brake push", ha="right")
+d.label(ax, -580, 980, "same frame, same casters: a cube on 250 legs,\nboth objects; the chair's rocker is pinned here", ha="right", va="bottom")
 d.fit(ax, pad=40)
-fs.caption(ax, "Side, docked",
-           "A 1 m cart on four leveling casters carries pedals and the raked wheel deck; the chair stands on its own "
-           "250 legs and the cart slides in between them until two pins lock it. Every extrusion is a stock 1000, 500 or 250.")
+fs.caption(ax, "Side, joined for racing",
+           "Two 40×40 cube frames on 250 legs and leveling casters meet end to end and pin together through 250 splice rails. "
+           "Pedals are raised to the chair; the wheel deck sits on short vertical uprights braced by birch wings.")
 fs.save(fig, "sheet1_side", outdir=OUT, suffix_mode=False)
 
-# ------------------------------------------------------------ sheet 2: plan
-fig, ax = fs.figure("double", ratio=0.5); fs.blank(ax)
-yo, yi = RAIL_Y + RAIL_W / 2, RAIL_Y - RAIL_W / 2
+# ------------------------------------------------------------ sheet 2: plan, joined
+fig, ax = fs.figure("double", ratio=0.48); fs.blank(ax)
+yo, yi = Y + P / 2, Y - P / 2
 for s in (1, -1):
     y0 = yi if s > 0 else -yo
-    d.rect(ax, (0, y0), RAIL_L, RAIL_W, weight="heavy", fill="paper")
-    d.rect(ax, (DECK_X[0], y0), DECK_X[1] - DECK_X[0], RAIL_W, weight="heavy", fill="paper")
-    d.rect(ax, (up1[0] - 46, y0), up0[0] - up1[0] + 92, RAIL_W, weight="medium", fill="shade")
-    d.rect(ax, (PED_RAIL[0], s * PED_Y - 20), PED_RAIL[1] - PED_RAIL[0], 40, weight="heavy", fill="paper")
-    d.circle(ax, (70, s * RAIL_Y), CASTER_R, weight="medium", fill="paper")
-    d.circle(ax, (930, s * RAIL_Y), CASTER_R, weight="medium", fill="paper")
-    # chair: legs outboard, runners over the rails
-    for lx in LEG_X:
-        d.rect(ax, (lx - 20, s * LEG_Y - 20), 40, 40, weight="medium", fill="shade")
-    d.rect(ax, (RUN[0], y0), RUN[1] - RUN[0], RAIL_W, weight="heavy", fill="paper")
-for x in PED_X:
-    d.rect(ax, (x - 20, -yi), 40, 2 * yi, weight="heavy", fill="paper")
-d.rect(ax, (TIE_X - 20, -yi), 40, 2 * yi, weight="heavy", fill="paper")
-d.rect(ax, (230, -150), 330, 300, weight="medium", fill="red")                          # pedal set
-d.rect(ax, (PLATE[0], -120), PLATE[1] - PLATE[0], 240, weight="medium", fill=None)
+    d.rect(ax, (CART[0], y0), CART[1] - CART[0], P, weight="heavy", fill="paper")
+    d.rect(ax, (CHAIR[0], y0), CHAIR[1] - CHAIR[0], P, weight="heavy", fill="paper")
+    d.rect(ax, (SPLICE[0], s * (yo + 20) - P / 2), SPLICE[1] - SPLICE[0], P, weight="medium", fill="shade")  # splices outside
+    d.rect(ax, (DECK_X[0], y0), DECK_X[1] - DECK_X[0], P, weight="heavy", fill="paper")
+    d.rect(ax, (UPRIGHT_X - P / 2, y0), P, P, weight="medium", fill="shade")
+    d.rect(ax, (PED_X[0], s * PED_Y - P / 2), PED_X[1] - PED_X[0], P, weight="heavy", fill="paper")
+    for cx in (CART[0] + 70, CART[1] - 70, CHAIR[0] + 70, CHAIR[1] - 70):
+        d.circle(ax, (cx, s * Y), CASTER_R, weight="medium", fill="paper")
+    d.rect(ax, (ARM_X - 60, y0), 360, P, weight="medium", fill="shade")                 # armrests
+for x in (CART[0] + P / 2, PED_X[0], PED_X[1], CART[1] - P / 2, CHAIR[0] + P / 2, CHAIR[1] - P / 2):
+    d.rect(ax, (x - P / 2, -yi), P, 2 * yi, weight="heavy", fill="paper")
+d.rect(ax, (CART[0] + P, -yi), CART[1] - CART[0] - 2 * P, 2 * yi, weight="hairline", fill=None)   # base panel outline
+d.rect(ax, (230, -150), 330, 300, weight="medium", fill="red")
+d.rect(ax, (PLATE[0], -150), PLATE[1] - PLATE[0], 300, weight="medium", fill=None)
 ghost(ax, [(BASE[0], -BASE[2]), (BASE[1], -BASE[2]), (BASE[1], BASE[2]), (BASE[0], BASE[2])])
-d.rect(ax, (SEAT_REAR_X - 20, -yi), 40, 2 * yi, weight="heavy", fill="paper")
-d.rect(ax, (SEAT_FRONT_X - 20, -yi), 40, 2 * yi, weight="heavy", fill="paper")
-ghost(ax, [(SEAT_REAR_X - 20, -225), (SEAT_FRONT_X + 70, -225), (SEAT_FRONT_X + 70, 225), (SEAT_REAR_X - 20, 225)])
-d.dim(ax, (-200, -yo), (-200, yo), "580", offset=0, tick=14)
+ghost(ax, [(CHAIR[0] + 10, -225), (CHAIR[1] + 30, -225), (CHAIR[1] + 30, 225), (CHAIR[0] + 10, 225)])
+d.dim(ax, (CART[1] + 60, -yo), (CART[1] + 60, yo), "580", offset=0, tick=14)
 d.dim(ax, (PED_X[0], -yi), (PED_X[0], yi), "500 clear", offset=-30, tick=14)
-d.dim(ax, (LEG_X[0], -LEG_Y - 20), (LEG_X[0], LEG_Y + 20), "680 over the legs", offset=-70, tick=14)
-d.dim(ax, (0, yo), (RAIL_L, yo), "1000", offset=170, tick=14)
-d.dim(ax, (RUN[0], -yo), (RUN[1], -yo), "500", offset=-110, tick=14)
-d.dim(ax, (PED_RAIL[1], -PED_Y), (PED_RAIL[1], PED_Y), "300", offset=60, tick=14)
-d.label(ax, 500, 380, "every cross piece is a 500: cross members, deck tie, seat rails", ha="center", va="bottom")
-d.label(ax, LEG_X[1] + 40, -LEG_Y - 60, "front legs straddle the cart rails, 10 mm each side: they are the guide", ha="left", va="top")
+d.dim(ax, (CHAIR[0], yo), (CHAIR[1], yo), "500", offset=170, tick=14)
+d.dim(ax, (CART[0], yo), (CART[1], yo), "1000", offset=170, tick=14)
+d.dim(ax, (PED_X[1], -PED_Y), (PED_X[1], PED_Y), "300", offset=60, tick=14)
+d.label(ax, 500, -400, "every cross piece a 500; splices and armrests ride outside the rails", ha="center", va="top")
 d.fit(ax, pad=40)
-fs.caption(ax, "Plan, docked",
-           "Two 1000 side rails 500 apart; every piece across is a 500. The chair's runners sit over the rails and its "
-           "legs outside them, so the cart slides in like a drawer until the pins drop.")
+fs.caption(ax, "Plan, joined",
+           "Two frames 580 wide meet at x = 0. Splice rails sit on the outer faces of the upper rails; the base panel fills "
+           "the cart's lower frame around the pedal rails.")
 fs.save(fig, "sheet2_plan", outdir=OUT, suffix_mode=False)
 
-# ------------------------------------------------------------ sheet 3: front
-fig, ax = fs.figure("single", ratio=1.3); fs.blank(ax)
-d.line(ax, (-450, FLOOR), (450, FLOOR), weight="hairline", style="dashed")
+# ------------------------------------------------------------ sheet 3: cart front
+fig, ax = fs.figure("single", ratio=1.25); fs.blank(ax)
+d.line(ax, (-420, FLOOR), (420, FLOOR), weight="hairline", style="dashed")
 for s in (1, -1):
     y0 = yi if s > 0 else -yo
-    d.rect(ax, (y0, 0), RAIL_W, RAIL_H, weight="heavy", fill="paper")
-    d.rect(ax, (y0, RAIL_H), RAIL_W, DECK_Z - RAIL_H, weight="heavy", fill="paper")
-    d.rect(ax, (y0, DECK_Z), RAIL_W, RAIL_H, weight="heavy", fill="paper")
-    d.circle(ax, (s * RAIL_Y, FLOOR + CASTER_R), CASTER_R, weight="medium", fill="paper")
-    d.rect(ax, (s * PED_Y - 20, 40), 40, 80, weight="heavy", fill="paper")
-    ghost(ax, [(s * LEG_Y - 20, FLOOR), (s * LEG_Y + 20, FLOOR), (s * LEG_Y + 20, LEG_TOP), (s * LEG_Y - 20, LEG_TOP)])
-d.rect(ax, (-yi, 0), 2 * yi, 40, weight="heavy", fill="paper")
-d.rect(ax, (-yi, DECK_Z), 2 * yi, 40, weight="heavy", fill="paper")
-ghost(ax, [(-yo, RUN_Z), (yo, RUN_Z), (yo, RUN_Z + 40), (-yo, RUN_Z + 40)])
-ghost(ax, [(-225, SR_Z + 80), (225, SR_Z + 80), (225, hh[1] + BACK_LEN * np.cos(np.radians(BACK_DEG))), (-225, hh[1] + BACK_LEN * np.cos(np.radians(BACK_DEG)))])
-d.rect(ax, (-120, DECK_Z + RAIL_H), 240, PLATE[2], weight="medium", fill="red")
-bz = DECK_Z + RAIL_H + PLATE[2]
+    d.rect(ax, (y0, LOW[0]), P, P, weight="heavy", fill="paper")
+    d.rect(ax, (y0, P), P, LEG, weight="heavy", fill="paper")
+    d.rect(ax, (y0, UP[0]), P, P, weight="heavy", fill="paper")
+    d.rect(ax, (y0, UP[1]), P, LEG, weight="heavy", fill="paper")
+    d.rect(ax, (y0, DECK_Z), P, P, weight="heavy", fill="paper")
+    d.circle(ax, (s * Y, FLOOR + CASTER_R), CASTER_R, weight="medium", fill="paper")
+    d.rect(ax, (s * PED_Y - P / 2, P), P, P, weight="heavy", fill="paper")
+d.rect(ax, (-yi, LOW[0]), 2 * yi, P, weight="heavy", fill="paper")
+d.rect(ax, (-yi, UP[0]), 2 * yi, P, weight="heavy", fill="paper")
+d.rect(ax, (-yi, P), 2 * yi, PLY, weight="medium", fill="shade")
+d.rect(ax, (-150, DECK_Z + P), 300, 2 * PLY, weight="medium", fill="red")
+bz = DECK_Z + P + 2 * PLY
 ghost(ax, [(-BASE[2], bz), (BASE[2], bz), (BASE[2], bz + BASE[3]), (-BASE[2], bz + BASE[3])])
 d.circle(ax, (0, bz + BASE[3] / 2), WHEEL_D / 2, weight="hairline", style="dotted")
 d.dim(ax, (-yo, FLOOR), (yo, FLOOR), "580", offset=-90, tick=14)
 d.dim(ax, (yo, FLOOR), (yo, bz), "%.0f to the base" % (bz - FLOOR), offset=110, tick=14)
-d.dim(ax, (-PED_Y, 120), (PED_Y, 120), "300", offset=40, tick=14)
-d.dim(ax, (-LEG_Y - 20, LEG_TOP), (LEG_Y + 20, LEG_TOP), "680", offset=60, tick=14)
-d.label(ax, -yo - 30, DECK_Z + 40, "deck cross tie 500\ncloses the box", ha="right", va="center")
-d.label(ax, yo + 60, LEG_TOP + 20, "chair legs behind,\nstraddling the rails", ha="left", va="bottom")
+d.dim(ax, (-PED_Y, 2 * P), (PED_Y, 2 * P), "300", offset=40, tick=14)
+d.label(ax, -yo - 30, UP[1] + LEG / 2, "upper frame carries the\nuprights and the deck", ha="right", va="center")
 d.fit(ax, pad=40)
-fs.caption(ax, "Front",
-           "Uprights, deck rails, cross tie and plate form the box for the 12 Nm steering torque. The chair's legs "
-           "(dotted, behind) stand 10 mm outside the cart rails.")
+fs.caption(ax, "Cart, front",
+           "Lower frame with the birch base, four 250 legs, upper frame, two 250 uprights, deck rails and the doubled birch plate.")
 fs.save(fig, "sheet3_front", outdir=OUT, suffix_mode=False)
 
-# ------------------------------------------------------------ sheet 4: the chair alone
-fig, ax = fs.figure("double", ratio=0.55); fs.blank(ax)
-d.line(ax, (-750, FLOOR), (350, FLOOR), weight="hairline", style="dashed")
-b1 = chair(ax, docked=False)
-d.dim(ax, (RUN[0], RUN_Z), (RUN[1], RUN_Z), "runners 500", offset=-70, tick=14)
-d.dim(ax, (LEG_X[0] - 80, FLOOR), (LEG_X[0] - 80, LEG_TOP), "legs 250", offset=100, tick=14)
-d.dim(ax, (RUN[1] + 60, FLOOR), (RUN[1] + 60, SR_Z + 80 + BOARD_T), "%.0f seat" % (SR_Z + 80 + BOARD_T - FLOOR), offset=-70, tick=14)
-d.dim(ax, hh, hh + pu * BACK_LEN, "back posts 500 at %d°" % BACK_DEG, offset=140, tick=14)
-d.dim(ax, _a, STAY1, "stay 250", offset=-60, tick=14)
-d.label(ax, 200, 560, "50 rebond under 30 soft foam, 18 birch ply;\ntwo orange ratchet straps per board wrap\ncushion, board and rails; no screws in the boards", ha="left", va="bottom")
-d.label(ax, 200, 420, "seat rails: 40×40 behind, 40×80 in front,\nthe 40 step is the seat tilt", ha="left", va="bottom")
-d.label(ax, 200, 300, "a chair on its own: 580 wide over the runners,\n680 over the legs, seat at %.0f" % (SR_Z + 80 + BOARD_T - FLOOR), ha="left", va="bottom")
+# ------------------------------------------------------------ sheet 4: the desk chair
+fig, ax = fs.figure("double", ratio=0.6); fs.blank(ax)
+d.line(ax, (-750, FLOOR), (250, FLOOR), weight="hairline", style="dashed")
+top = chair_side(ax, BACK_DESK, arms=True, joined=False)
+d.dim(ax, (CHAIR[0], LOW[0]), (CHAIR[1], LOW[0]), "500", offset=-170, tick=14)
+d.dim(ax, (CHAIR[1] + 100, FLOOR), (CHAIR[1] + 100, UP[1] + PLY), "%.0f seat board" % (UP[1] + PLY - FLOOR), offset=-60, tick=14)
+d.dim(ax, (CHAIR[1] + 100, UP[1] + PLY), (CHAIR[1] + 100, UP[1] + LEG + P + PLY), "%d to the arm" % (LEG + P), offset=-120, tick=14)
+a = np.radians(BACK_DESK); pu = np.array([-np.sin(a), np.cos(a)])
+h = np.array([BACK_X, UP[1] + 0.0])
+d.dim(ax, h, h + pu * 500, "back 500 at %d° (pin: %d° for racing)" % (BACK_DESK, BACK_SIM), offset=150, tick=14)
+d.label(ax, 330, 760, "lumbar: a 500 rail in the posts' slots with a rebond block\nstrapped to it, %d above the seat; two T-nuts set its height" % LUMBAR, ha="left", va="bottom")
+d.label(ax, 330, 620, "seat: 18 birch on the rocker, 40 rebond under 20 soft,\ntwo straps; waterfall front edge past the rail", ha="left", va="bottom")
+d.label(ax, 330, 480, "armrests: 250 posts, 500 rails, a birch pad;\ntwo T-nuts out for racing if they foul the wheel", ha="left", va="bottom")
+d.label(ax, 330, 290, "the rocker hinges on the front legs; a 190 x 50 coil shock\nbetween a low cross member and the rocker's rear carries\nyou with about 40 mm of travel; rubber stops on the rear\nleg tops bottom it out", ha="left", va="bottom")
+d.label(ax, 330, 90, "lock plates: 250 on the rear legs' outer faces, one pin\neach side into the rocker rail; pinned for racing or when\nyou want a plain chair. Leveling casters roll, then sit", ha="left", va="bottom")
 d.fit(ax, pad=40)
-fs.caption(ax, "The chair",
-           "Four 250 legs, two 500 runners, two 500 seat rails, two 500 back posts, one 500 top rail, two 250 stays on "
-           "pivot joints. It is furniture; the cart comes to it.")
+fs.caption(ax, "The desk chair, sprung",
+           "A 40 x 40 cube on 250 legs whose upper frame is a rocker: hinged on the front legs, carried at the rear by a "
+           "mountain-bike coil shock, pinned rigid through 250 lock plates for racing. Birch seat, 500 back posts on a pinned "
+           "250 stay, a sliding lumbar rail, armrests. The same object pins onto the cart.")
 fs.save(fig, "sheet4_chair", outdir=OUT, suffix_mode=False)
 
-print("deck underside %.0f, plate top %.0f above floor %.0f, wheel axis %.0f above floor, cantilever %.0f, "
-      "column at x %.0f, seat %.0f above floor, stay top (%.0f, %.0f)"
-      % (DECK_Z, DECK_Z + RAIL_H + PLATE[2], DECK_Z + RAIL_H + PLATE[2] - FLOOR, hub - FLOOR, CANTILEVER, col_x,
-         SR_Z + 80 + BOARD_T - FLOOR, STAY1[0], STAY1[1]))
+print("seat board %.0f above floor, wheel axis %.0f, pedal rails %d, deck underside %d, cart top %d above floor"
+      % (UP[1] + PLY - FLOOR, hub - FLOOR, 2 * P - FLOOR, DECK_Z - FLOOR, DECK_Z + P + 2 * PLY - FLOOR))
