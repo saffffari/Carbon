@@ -8,14 +8,14 @@ the raked uprights or knee struts drawn here.
 
 | File | What |
 |---|---|
-| `sheet1_side.{pdf,png,svg}` | Side elevation, deployed: 40×80 uprights forward of the pedals leaning back toward the driver, wheel deck cantilevered back over the knees, 45° knee struts from the front, pedal deck, seat, casters and pads |
-| `sheet2_plan.{pdf,png,svg}` | Plan: 600 outside / 520 clear, pedal deck rails 300 apart on two cross members |
-| `sheet3_front.{pdf,png,svg}` | Front: the torsion box of uprights, deck rails, cross tie and plate |
-| `sheet4_seat.{pdf,png,svg}` | Seat module: plywood seat on a 40×40 and a 40×80 rail for the tilt, plywood back on raked 40×40 posts hinged on the rear rail, rebond + soft foam, orange ratchet straps, the fold |
-| `sheet5_detachable.{pdf,png,svg}` | Option B: the seat is a rigid chair with its own legs that slides onto the rig and pins in three positions; only the 1000 mm rig cart stows |
-| `parts.md` | Cut list and connections in item vocabulary (the geometry reference), hardware it does not sell, what the frame still lacks |
-| `components.md` | What to actually buy: generic 40-series 8 mm-slot extrusion and connectors, clone leveling casters, pins, plate, foam, straps, with sources and price ranges seen on 2026-11-07 |
-| `build_drawings.py` | Parametric source of all three sheets (2Photon paper register) |
+| `sheet1_side.{pdf,png,svg}` | Side, docked: the 1 m cart (pedals at GT height, 55° uprights on pivot joints, 284 mm cantilevered wheel deck, column brace) rolled in between the chair's front legs and pinned |
+| `sheet2_plan.{pdf,png,svg}` | Plan: 580 outside, 500 clear, every cross piece a 500; the chair's legs straddle the cart rails |
+| `sheet3_front.{pdf,png,svg}` | Front: the torsion box of uprights, deck rails, cross tie and plate; chair legs dotted behind |
+| `sheet4_chair.{pdf,png,svg}` | The chair alone: four 250 legs, 500 runners and rails, 500 back posts on 250 stays, seat at 388 |
+| `components.md` | What to buy: the stock order (1000 / 500 / 250 only), generic connectors, pivot joints, casters, pins, plate, foam, straps, with sources and price ranges seen on 2026-11-07 |
+| `parts.md` | Earlier item-vocabulary geometry of the folding version, kept for reference |
+| `build_drawings.py` | Parametric source of the four sheets (2Photon paper register) |
+| `build_drawings_v1_folding.py` | The earlier one-piece folding rig and its seat, kept for reference |
 
 Regenerate after changing a parameter at the top of the script:
 
@@ -23,52 +23,34 @@ Regenerate after changing a parameter at the top of the script:
 cd /home/alex/2photon-design && MPLBACKEND=Agg .venv/bin/python /home/alex/elements/carbon/docs/sim-rig/build_drawings.py
 ```
 
-## Design decisions recorded 2026-11-07
+## Design decisions recorded 2026-11-07 (v2, the one to build)
 
-- Sourcing (2026-11-07): not an item order. The rig is not a precision
-  instrument; generic European-standard 40-series extrusion with 8 mm slots
-  is the same system dimensionally and a fraction of the price. item stays
-  the design reference (and the caster to clone). See `components.md`.
-- 40×80 everywhere a moment lives (side rails, uprights, deck, pedal deck,
-  seat rails), 40×40 for ties and struts. Line 8 throughout.
-- Uprights stand forward of the pedals and lean back at 60° toward the
-  driver; the deck cantilevers about 195 mm back over the knees so the
-  wheelbase floats; a 45° knee strut from the front triangulates only the
-  lower third. ClubSport DD is 12 Nm: the deck cross tie and the plate close the
-  torsion box, and the pair of uprights works together through the side rails.
-- The load-cell brake is the heaviest load on the rig. Its deck is two 40×80
-  rails spanning two cross members and bolted at every crossing, so braking
-  force runs along the rails into both side rails.
-- Leveling casters at all four corners instead of casters plus pads: roll
-  the rig, then screw each foot down to lift its wheel. The item Jacking
-  Castor D62 (red knob, RAL 9006) is the reference; Footmaster GD-60S/F and
-  the VEVOR GD-80S set are the same mechanism cheaper. Stem type, because the
-  40 mm face on the floor has one slot. See `parts.md`.
-- One accent color. If the casters are item's, the straps go red to match
-  the knobs; otherwise orange.
-- Seat (sheet 4, from Alex's references: the strapped foam bench, the layered
-  foam block under one buckle, the aluminium Chandigarh chair, the orange
-  cushions on the folded-steel lounger): a plywood seat on a 40×40 rear rail
-  and a 40×80 front rail, so the 6° tilt comes from stock heights; a plywood
-  back on 40×40 posts raked 25°, hinged on the rear rail and pinned by two
-  stays with three positions; 50 mm rebond foam under 30 mm soft foam on the
-  seat, 40 + 20 on the back; two 25 mm orange ratchet straps per board wrap
-  cushion, board and rails, so nothing is screwed to the boards and the
-  cushions stay on when the back folds forward onto the seat.
-- Not designed yet: the stow mechanism for option A (hinged upright foot,
-  pinned strut, nesting modules), gussets, exact heights against the desk.
-
-## Two ways to stow (2026-11-07, to test)
-
-| | A: one folding unit (sheets 1 to 4) | B: detachable chair + rig cart (sheet 5) |
-|---|---|---|
-| Seat | folds forward on a hinge, pinned stays | rigid chair with fixed back, lives in the room as furniture |
-| Rig | whole frame, 1450 long, folds and nests | 1000 mm cart with pedals and wheel deck, nothing folds |
-| Stowed size | one block, depends on the fold | cart 1000 × 600 × 735 rolled away; the chair stays out |
-| Brake load into the seat | through the seat rails bolted to the side rails | through two pins into the chair runners; pins must be steel, 10 mm or more |
-| Guest adjustment | separate slide or re-bolting | the three pin holes, 50 mm steps, for free |
-| Hardware | hinges, stays, lock pins, nesting guides | two runners, two guide blocks, two pins, four chair legs |
-| Risk | rigidity of the folding joints under 12 Nm and load-cell braking | chair stability as a standalone chair at 320 mm seat height; two things to store |
-
-B is the easier build and the one Alex's shell-seat references point at (one
-seat, two bases). A keeps everything in one piece. Test B first.
+- Two objects, not one. A 1 m cart on four leveling casters carries the
+  pedals and the wheel deck and rolls away; a rigid chair on 250 legs stays
+  in the room as furniture. The cart slides in between the chair's front legs
+  and two pins through the legs into the cart rails lock it. The pins take the
+  brake push; their holes (three at 50 mm, six for guests) are the
+  seat-to-pedal adjustment.
+- Every extrusion is a stock 1000, 500 or 250 with square ends, bought
+  pre-cut and reusable. Angled joints are pivot joints, so there are no mitres.
+- 40×80 for the side rails, uprights, deck rails, pedal rails and the front
+  seat rail; 40×40 for everything else. 500 clear between the side rails.
+- Uprights 500 long at about 55°, standing forward of the pedals and leaning
+  back toward the driver, with a vertical 250 column brace under each one;
+  the 500 deck rails float about 284 mm back over the knees. Rake is tuned on
+  the bench with the pivot joints.
+- Pedal cross members sit flush with the rail bottoms so the pedal rails are
+  223 mm above the floor against a 388 mm seat: a GT position, heels about
+  120 below the hips. The wheel axis lands about 813 above the floor, 425
+  above the seat; the plate slides on the deck rails for reach.
+- Seat: plywood on a 40×40 rear and 40×80 front rail (the 40 step is the
+  tilt), plywood back on 500 posts at 25°, 50 rebond under 30 soft foam, two
+  ratchet straps per board around cushion, board and rails. No screws in the
+  boards, nothing folds.
+- Sourcing: generic European-standard 40-series 8 mm-slot extrusion and
+  connectors, clone leveling casters (VEVOR GD-80S, the Footmaster mechanism
+  behind item's caster), SendCutSend plate. item is the design reference
+  only. One accent color: orange straps, or red if the casters are item's.
+- Not designed: the wheelbase plate hole pattern (from the Fanatec guide),
+  cable routing, and a check of the pedal and wheel distances against Alex's
+  own measurements before drilling the pin holes.
