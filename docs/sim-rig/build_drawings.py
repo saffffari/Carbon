@@ -19,37 +19,37 @@ OUT = "/home/alex/elements/carbon/docs/sim-rig"
 C = fs.use("2photon", "journal")
 
 # ------------------------------------------------------------ parameters (mm)
-RAIL_L = 1200          # side rails, 40x80 with the 80 vertical
+RAIL_L = 1450          # side rails, 40x80 with the 80 vertical
 HALF_W = 280           # side rail centre to centre is 560: 520 clear, 600 outside
 RAIL_H, RAIL_W = 80, 40
 SEAT_X = (250, 610)    # seat cross rails (40x80 across, on top of the side rails)
-PED_X = (740, 1160)    # pedal cross members (40x40 between the side rails)
-PED_RAIL = (700, 1200) # pedal deck rails 40x80 along X, on the cross members
+PED_X = (820, 1240)    # pedal cross members (40x40 between the side rails)
+PED_RAIL = (780, 1280) # pedal deck rails 40x80 along X, on the cross members
 PED_Y = 150            # pedal deck rails centre offset from the rig axis
-UP_FOOT = 808          # raked upright: foot on the side rail top
-RAKE_DEG = 60          # from horizontal, leaning forward
+UP_FOOT = 1330         # raked upright: foot on the side rail top, forward of the pedals
+RAKE_DEG = 60          # from horizontal, leaning BACK toward the seat
 DECK_Z = 580           # underside of the wheel-deck rails
-DECK_X = (1000, 1400)  # wheel-deck rails 40x80 along X (the cantilever)
-TIE_X = 1010           # deck cross tie 40x40, behind the upright top
-STRUT_FOOT = 700       # knee strut foot on the side rail top, 45 deg forward-up
-PLATE = (1160, 1390, 10)      # wheelbase plate x0, x1, thickness
-BASE = (1150, 1390, 95, 180)  # ClubSport DD body x0, x1, half width, height
-WHEEL_X, WHEEL_D = 1080, 300  # CSL P1 wheel plane and diameter
+DECK_X = (800, 1200)   # wheel-deck rails 40x80 along X; the free end faces the driver
+TIE_X = 1150           # deck cross tie 40x40, on the supported side of the upright top
+STRUT_FOOT = 1440      # knee strut foot on the side rail top, 45 deg back-up into the upright
+PLATE = (820, 1050, 10)       # wheelbase plate x0, x1, thickness
+BASE = (840, 1080, 95, 180)   # ClubSport DD body x0, x1, half width, height; shaft toward the driver
+WHEEL_X, WHEEL_D = 770, 300   # CSL P1 wheel plane and diameter
 FLOOR = -75
 CASTER_X, CASTER_R = 60, 37.5
-PAD_X = 1130
+PAD_X = 1350
 
 tan_r = np.tan(np.radians(RAKE_DEG))
 UP_RUN = (DECK_Z - RAIL_H) / tan_r            # horizontal run of the upright axis
-UP_TOP = UP_FOOT + UP_RUN                     # upright axis x at the deck underside
+UP_TOP = UP_FOOT - UP_RUN                     # upright axis x at the deck underside (leans back)
 UP_LEN = (DECK_Z - RAIL_H) / np.sin(np.radians(RAKE_DEG))
 # knee strut: 45 deg line from (STRUT_FOOT, RAIL_H) meets the upright axis
 # knee strut: solve z-80 = x-700 against the upright axis x = UP_FOOT + (z-80)/tan
 k = 1.0 / tan_r
-STRUT_TOP_X = (UP_FOOT - STRUT_FOOT * k) / (1 - k)
-STRUT_TOP_Z = RAIL_H + (STRUT_TOP_X - STRUT_FOOT)
+STRUT_TOP_X = (UP_FOOT - k * STRUT_FOOT) / (1 - k)   # z-80 = STRUT_FOOT - x meets x = UP_FOOT - k (z-80)
+STRUT_TOP_Z = RAIL_H + (STRUT_FOOT - STRUT_TOP_X)
 STRUT_LEN = np.hypot(STRUT_TOP_X - STRUT_FOOT, STRUT_TOP_Z - RAIL_H)
-CANTILEVER = DECK_X[1] - (UP_TOP + RAIL_H / 2 / np.sin(np.radians(RAKE_DEG)))
+CANTILEVER = (UP_TOP - RAIL_H / 2 / np.sin(np.radians(RAKE_DEG))) - DECK_X[0]
 
 
 def isect(p, u, q, v):
@@ -112,8 +112,8 @@ for x in PED_X:
 d.rect(ax, (PED_RAIL[0], RAIL_H + 40), PED_RAIL[1] - PED_RAIL[0], 80, weight="heavy", fill="paper")
 # pedals (CSL Elite V2) as a ghost: base plate + three levers leaning back
 pz = RAIL_H + 40 + 80
-ghost(ax, [(800, pz), (1130, pz), (1130, pz + 28), (800, pz + 28)])
-for px in (860, 960, 1060):
+ghost(ax, [(880, pz), (1210, pz), (1210, pz + 28), (880, pz + 28)])
+for px in (940, 1040, 1140):
     ghost(ax, [(px, pz + 28), (px - 40, pz + 28 + 240), (px - 10, pz + 28 + 250), (px + 30, pz + 28)])
 # raked upright 40x80 (80 in this plane), flat cuts on the rail top and the deck underside
 up0 = np.array([UP_FOOT, RAIL_H]); up1 = np.array([UP_TOP, DECK_Z])
@@ -122,7 +122,7 @@ up_c = member(ax, up0, up1, RAIL_H, cut0=((0, RAIL_H), H), cut1=((0, DECK_Z), H)
 UP_CUT = long_point(up_c, up0, up1)
 # knee strut 40x40 at 45 deg: flat on the rail top, cut against the upright's rear face
 st0 = np.array([STRUT_FOOT, RAIL_H]); st1 = np.array([STRUT_TOP_X, STRUT_TOP_Z])
-rear_face = (up0 + up_n * RAIL_H / 2, up_u)   # rear face line of the upright
+rear_face = (up0 - up_n * RAIL_H / 2, up_u)   # the upright face toward the strut
 st_c = member(ax, st0, st1, 40, cut0=((0, RAIL_H), H), cut1=rear_face, weight="heavy", fill="paper")
 ST_CUT = long_point(st_c, st0, st1)
 # wheel-deck rails (cantilever), the cross tie hidden behind them
@@ -134,28 +134,27 @@ d.rect(ax, (PLATE[0], DECK_Z + RAIL_H), PLATE[1] - PLATE[0], PLATE[2], weight="m
 bz = DECK_Z + RAIL_H + PLATE[2]
 ghost(ax, [(BASE[0], bz), (BASE[1], bz), (BASE[1], bz + BASE[3]), (BASE[0], bz + BASE[3])])
 hub = bz + BASE[3] / 2
-ghost(ax, [(BASE[0], hub - 30), (WHEEL_X + 25, hub - 30), (WHEEL_X + 25, hub + 30), (BASE[0], hub + 30)])
+ghost(ax, [(WHEEL_X + 25, hub - 30), (BASE[0], hub - 30), (BASE[0], hub + 30), (WHEEL_X + 25, hub + 30)])
 ghost(ax, [(WHEEL_X, hub - WHEEL_D / 2), (WHEEL_X + 25, hub - WHEEL_D / 2),
            (WHEEL_X + 25, hub + WHEEL_D / 2), (WHEEL_X, hub + WHEEL_D / 2)])
 # dimensions
-d.dim(ax, (0, 0), (RAIL_L, 0), "1200", offset=-140, tick=14)
+d.dim(ax, (0, 0), (RAIL_L, 0), "%d" % RAIL_L, offset=-140, tick=14)
 d.dim(ax, (0, FLOOR), (0, DECK_Z + RAIL_H), "735", offset=260, tick=14)
 d.dim(ax, (DECK_X[0], DECK_Z + RAIL_H), (DECK_X[1], DECK_Z + RAIL_H), "400", offset=330, tick=14)
-d.dim(ax, (UP_TOP + 46, DECK_Z), (DECK_X[1], DECK_Z), "%.0f floating" % CANTILEVER, offset=-60, tick=14)
+d.dim(ax, (DECK_X[0], DECK_Z), (UP_TOP - 46, DECK_Z), "%.0f floating" % CANTILEVER, offset=-60, tick=14)
 d.dim(ax, (PED_RAIL[0], RAIL_H + 120), (PED_RAIL[1], RAIL_H + 120), "500", offset=40, tick=14)
-d.leader(ax, up_c[3] * 0.5 + up_c[2] * 0.5, (1240, 430), "upright 40×80, cut %.0f, 60° both ends" % (5 * round(UP_CUT / 5)))
-d.leader(ax, (st0 + st1) / 2 + np.array([-14, 14]), (640, 470), "knee strut 40×40, cut %.0f, 45°" % (5 * round(ST_CUT / 5)), ha="right")
+d.leader(ax, (up0 + up1) / 2 + np.array([40, -24]), (1500, 430), "upright 40\u00d780, cut %.0f, 60\u00b0 both ends" % (5 * round(UP_CUT / 5)))
+d.leader(ax, (st0 + st1) / 2 + np.array([14, 14]), (1500, 300), "knee strut 40\u00d740, cut %.0f, 45\u00b0" % (5 * round(ST_CUT / 5)))
 # labels
-d.label(ax, 1425, 700, "ClubSport DD on a 10 mm plate,\nnothing below it for 250 mm", ha="left", va="bottom")
-d.label(ax, 640, 300, "the strut triangulates the lower third;\nthe top two thirds and the deck float", ha="right", va="bottom")
-d.label(ax, 1225, 230, "CSL Elite V2 on two 40×80 deck rails\nacross two cross members; uprights\nstand outboard of the pedal deck", ha="left", va="bottom")
+d.label(ax, 1110, 900, "ClubSport DD on a 10 mm plate, shaft toward you,\nnothing below the deck for %.0f mm" % CANTILEVER, ha="left", va="bottom")
+d.label(ax, 1480, 40, "uprights stand forward of the pedals\nand lean back; the strut triangulates\nthe lower third from the front", ha="left", va="bottom")
+d.label(ax, 640, 430, "CSL Elite V2 on two 40\u00d780 deck rails\nacross two cross members, under the wheel", ha="right", va="bottom")
 d.label(ax, -70, 620, "two plywood boards,\ncushions strapped on", ha="right", va="bottom")
 d.label(ax, CASTER_X + 60, FLOOR + 20, "leveling casters, rear", ha="left")
 d.label(ax, PAD_X + 50, FLOOR + 20, "pads, front", ha="left")
 d.fit(ax, pad=40)
 fs.caption(ax, "Side elevation, deployed",
-           "Forward-raked 40×80 uprights carry a 400 mm deck that cantilevers 250 mm past them; a 45° "
-           "knee strut triangulates the lower third so the wheelbase floats. The pedal deck spans two cross members.")
+           "40\u00d780 uprights stand forward of the pedals and lean back at 60\u00b0 toward the driver; the 400 mm deck cantilevers %.0f mm back over the knees and a 45\u00b0 knee strut from the front braces only the lower third. The pedal deck spans two cross members." % CANTILEVER)
 fs.save(fig, "sheet1_side", outdir=OUT, suffix_mode=False)
 
 # ------------------------------------------------------------ sheet 2: plan
@@ -173,16 +172,16 @@ ghost(ax, [(SEAT_X[0] - 20, -225), (SEAT_X[0] + 430, -225), (SEAT_X[0] + 430, 22
 # pedal deck rails and the pedal set: the subject of this sheet
 for s in (1, -1):
     d.rect(ax, (PED_RAIL[0], s * PED_Y - 20), PED_RAIL[1] - PED_RAIL[0], 40, weight="heavy", fill="paper")
-d.rect(ax, (800, -150), 330, 300, weight="medium", fill="red")
+d.rect(ax, (880, -150), 330, 300, weight="medium", fill="red")
 # uprights and struts sit inline on the side rails (40 wide in Y)
 for s in (1, -1):
     y0 = s * yi if s > 0 else -yo
-    d.rect(ax, (UP_FOOT - 46, y0), UP_RUN + 92, RAIL_W, weight="medium", fill="shade")
-    d.rect(ax, (STRUT_FOOT - 28, y0), STRUT_TOP_X - STRUT_FOOT + 56, RAIL_W, weight="medium", fill="shade")
+    d.rect(ax, (UP_TOP - 46, y0), UP_RUN + 92, RAIL_W, weight="medium", fill="shade")
+    d.rect(ax, (STRUT_TOP_X - 28, y0), STRUT_FOOT - STRUT_TOP_X + 56, RAIL_W, weight="medium", fill="shade")
     d.rect(ax, (DECK_X[0], y0), DECK_X[1] - DECK_X[0], RAIL_W, weight="heavy", fill="paper")
 d.rect(ax, (TIE_X, -yi), 40, 2 * yi, weight="heavy", fill="paper")
 # plate and wheelbase ghost
-d.rect(ax, (PLATE[0], -120), PLATE[1] - PLATE[0], 240, weight="medium", fill="paper")
+d.rect(ax, (PLATE[0], -120), PLATE[1] - PLATE[0], 240, weight="medium", fill=None)
 ghost(ax, [(BASE[0], -BASE[2]), (BASE[1], -BASE[2]), (BASE[1], BASE[2]), (BASE[0], BASE[2])])
 for s in (1, -1):
     d.circle(ax, (CASTER_X, s * HALF_W), CASTER_R, weight="medium", fill="paper")
@@ -190,11 +189,11 @@ for s in (1, -1):
 d.dim(ax, (0, -yo), (0, yo), "600", offset=-110, tick=14)
 d.dim(ax, (PED_X[0], -yi), (PED_X[0], yi), "520 clear", offset=-30, tick=14)
 d.dim(ax, (PED_RAIL[1], -PED_Y), (PED_RAIL[1], PED_Y), "300", offset=60, tick=14)
-d.dim(ax, (0, yo), (RAIL_L, yo), "1200", offset=190, tick=14)
+d.dim(ax, (0, yo), (RAIL_L, yo), "%d" % RAIL_L, offset=190, tick=14)
 d.dim(ax, (DECK_X[0], -yo), (DECK_X[1], -yo), "400", offset=-110, tick=14)
-d.dim(ax, (PLATE[0], 120), (PLATE[1], 120), "230", offset=160, tick=14)
-d.label(ax, 965, 335, "pedal deck rails bolt to both cross members:\nbrake load goes along the rails", ha="center", va="bottom")
-d.label(ax, UP_FOOT + 50, -yo - 150, "raked upright and knee strut, inline over the side rail", ha="left", va="top")
+d.dim(ax, (PLATE[0], 120), (PLATE[1], 120), "230", offset=230, tick=14)
+d.label(ax, 430, 335, "pedal deck rails bolt to both cross members:\nbrake load goes along the rails", ha="center", va="bottom")
+d.label(ax, UP_TOP, -yo - 150, "raked upright and knee strut, inline over the side rail", ha="left", va="top")
 d.fit(ax, pad=40)
 fs.caption(ax, "Plan, deployed",
            "Everything stands on two 40×80 side rails 520 mm apart. The pedal set is the heavy load: its two "
@@ -229,6 +228,100 @@ fs.caption(ax, "Front, deployed",
            "The two uprights, the deck rails, the cross tie and the plate form the box that takes the 12 Nm steering "
            "torque. No monitor on the rig; the display stays on the desk.")
 fs.save(fig, "sheet3_front", outdir=OUT, suffix_mode=False)
+
+
+# ------------------------------------------------------------ sheet 4: seat
+# Chandigarh-style: a reclined plywood back on raked posts, a plywood seat on
+# two stock rails of different height (the tilt comes from 40x40 behind and
+# 40x80 in front, no wedges), rebond foam under a soft top layer, everything
+# held by ratchet straps that wrap cushion, board and rails. No screws in the
+# boards. The back folds forward onto the seat for stowage.
+SEAT_REAR_X, SEAT_FRONT_X = 250, 610   # seat rail centres (40x40 rear, 40x80 front)
+BOARD_T, CHIP_T, SOFT_T = 18, 50, 30   # plywood, rebond foam, soft foam (seat)
+BACK_CHIP_T, BACK_SOFT_T = 40, 20
+BACK_DEG, BACK_LEN, BACK_W = 25, 640, 450
+STRAP_W = 25
+
+fig, ax = fs.figure("double", ratio=0.6); fs.blank(ax)
+d.line(ax, (-250, FLOOR), (900, FLOOR), weight="hairline", style="dashed")
+d.rect(ax, (0, 0), 800, RAIL_H, weight="heavy", fill="paper")              # side rail, cut short
+d.line(ax, (800, -10), (830, RAIL_H + 10), weight="hairline")               # break mark
+d.line(ax, (820, -10), (850, RAIL_H + 10), weight="hairline")
+d.circle(ax, (CASTER_X, FLOOR + CASTER_R), CASTER_R, weight="medium", fill="paper")
+d.rect(ax, (SEAT_REAR_X - 20, RAIL_H), 40, 40, weight="heavy", fill="paper")   # rear seat rail 40x40
+d.rect(ax, (SEAT_FRONT_X - 20, RAIL_H), 40, 80, weight="heavy", fill="paper")  # front seat rail 40x80
+# seat board rests on both rail tops: rear top z=120, front top z=160
+b0 = np.array([SEAT_REAR_X - 20, RAIL_H + 40.0]); b1 = np.array([SEAT_FRONT_X + 70, RAIL_H + 80.0])
+bu = (b1 - b0) / np.linalg.norm(b1 - b0); bn = np.array([-bu[1], bu[0]])
+board = member(ax, b0, b1, BOARD_T, weight="medium", fill="shade")
+# the board sits ON the rails: shift up by half its thickness
+def layer(p0, p1, below, t, fill):
+    q0 = p0 + bn * (below + t / 2); q1 = p1 + bn * (below + t / 2)
+    return member(ax, q0, q1, t, weight="medium", fill=fill)
+seat_board = layer(b0, b1, 0, BOARD_T, "shade")
+layer(b0 + bu * 10, b1 - bu * 10, BOARD_T, CHIP_T, "grey")
+layer(b0 + bu * 10, b1 - bu * 10, BOARD_T + CHIP_T, SOFT_T, "paper")
+# two straps wrap cushion, board and both rails; seen edge-on as a band at the front edge
+top = BOARD_T + CHIP_T + SOFT_T
+for tpos in (0.0,):
+    pass
+strap_front = [b1 - bu * 10 + bn * top, b1 + bn * top, b1 + bn * (-0), b1 - bu * 70 + bn * (-0)]
+d.poly(ax, [b1 - bu * 8 + bn * top, b1 + bn * top, b1 + bn * 0, b1 - bu * 8 + bn * 0],
+       weight="medium", fill="red")                                         # front wrap
+d.poly(ax, [b0 + bn * top, b0 + bu * 8 + bn * top, b0 + bu * 8, b0], weight="medium", fill="red")  # rear wrap
+d.line(ax, b0 + bn * top, b1 + bn * top, weight="medium", color=C["red"])  # strap over the cushion
+d.line(ax, (SEAT_REAR_X - 20, RAIL_H), (SEAT_FRONT_X - 20, RAIL_H), weight="medium", color=C["red"])  # strap under the rails
+d.rect(ax, (SEAT_REAR_X - 20, RAIL_H), 2, 40, weight="medium", fill="red")
+d.rect(ax, (SEAT_FRONT_X - 22, RAIL_H), 2, 80, weight="medium", fill="red")
+# backrest: posts hinge on the rear rail top, lean back 25 deg
+h = np.array([SEAT_REAR_X, RAIL_H + 40.0])
+pu = np.array([-np.sin(np.radians(BACK_DEG)), np.cos(np.radians(BACK_DEG))]); pn = np.array([-pu[1], pu[0]])
+post0 = h + pu * 0; post1 = h + pu * BACK_LEN
+member(ax, post0, post1, 40, weight="heavy", fill="paper")                 # raked post 40x40
+d.circle(ax, h, 6, weight="medium", fill="ink")                            # hinge pin
+d.rect(ax, (post1 - pu * 20 - pn * 20)[0] * 0 + post1[0] - 20, post1[1] - 40, 40, 40, weight="heavy", fill="paper") if False else None
+member(ax, post1 - pu * 40, post1, 40, weight="heavy", fill="paper")       # top rail, seen end on
+# back board on the posts' front face, from 60 above the hinge to the top
+front_face = -pn * 20  # the front of the post is toward +x: pn points to -x? use explicit
+fx = np.array([np.cos(np.radians(BACK_DEG)), np.sin(np.radians(BACK_DEG))])  # front normal of the back
+bb0 = h + pu * 60 + fx * 20; bb1 = h + pu * (BACK_LEN - 10) + fx * 20
+member(ax, bb0 + fx * BOARD_T / 2, bb1 + fx * BOARD_T / 2, BOARD_T, weight="medium", fill="shade")
+member(ax, bb0 + fx * (BOARD_T + BACK_CHIP_T / 2) + pu * 10, bb1 + fx * (BOARD_T + BACK_CHIP_T / 2) - pu * 10, BACK_CHIP_T, weight="medium", fill="grey")
+member(ax, bb0 + fx * (BOARD_T + BACK_CHIP_T + BACK_SOFT_T / 2) + pu * 10, bb1 + fx * (BOARD_T + BACK_CHIP_T + BACK_SOFT_T / 2) - pu * 10, BACK_SOFT_T, weight="medium", fill="paper")
+btop = BOARD_T + BACK_CHIP_T + BACK_SOFT_T + 20
+d.line(ax, h + pu * 60 + fx * btop, h + pu * (BACK_LEN - 10) + fx * btop, weight="medium", color=C["red"])  # strap on the back cushion
+d.line(ax, h + pu * 60 - fx * 20, h + pu * (BACK_LEN - 10) - fx * 20, weight="medium", color=C["red"])        # strap behind the posts
+d.poly(ax, [h + pu * 52 + fx * btop, h + pu * 60 + fx * btop, h + pu * 60 - fx * 20, h + pu * 52 - fx * 20], weight="medium", fill="red")
+d.poly(ax, [h + pu * (BACK_LEN - 10) + fx * btop, h + pu * (BACK_LEN - 2) + fx * btop, h + pu * (BACK_LEN - 2) - fx * 20, h + pu * (BACK_LEN - 10) - fx * 20], weight="medium", fill="red")
+# stay: 40x40 strut from the post at 300 up, pinned to the side rail top behind
+stay_top = h + pu * 300 - fx * 20
+stay_foot = np.array([40.0, RAIL_H])
+member(ax, stay_foot, stay_top, 40, cut0=((0, RAIL_H), H), weight="heavy", fill="paper")
+for xx in (40, 90, 140):
+    d.circle(ax, (xx, RAIL_H + 20), 4, weight="hairline", fill="paper")
+d.label(ax, 170, -16, "pin: 3 back angles", ha="left", va="top")
+# folded ghost: the back rotated forward about the hinge onto the seat
+ang = np.radians(-(90 + BACK_DEG) + 6.3 + 180)  # lies parallel to the seat board
+gu = np.array([np.cos(np.radians(6.3)), np.sin(np.radians(6.3))])  # folded post direction = along the seat
+gn = np.array([-gu[1], gu[0]])
+lift = top + 10
+g0 = h + gn * lift; g1 = h + gu * BACK_LEN + gn * lift
+ghost(ax, [g0 - gn * 20, g1 - gn * 20, g1 + gn * 20, g0 + gn * 20])                # posts
+ghost(ax, [g0 + gu * 60 - gn * (20 + BOARD_T + BACK_CHIP_T + BACK_SOFT_T), g1 - gu * 10 - gn * (20 + BOARD_T + BACK_CHIP_T + BACK_SOFT_T),
+           g1 - gu * 10 - gn * 20, g0 + gu * 60 - gn * 20])                          # board + cushions, face down
+# dimensions and labels
+d.dim(ax, b0, b1, "seat 450 at 6°", offset=-130, tick=14)
+d.dim(ax, h, h + pu * BACK_LEN, "back posts 640 at 25\u00b0", offset=130, tick=14)
+d.dim(ax, (SEAT_FRONT_X + 70, FLOOR), (SEAT_FRONT_X + 70, RAIL_H + 80 + BOARD_T), "%.0f" % (RAIL_H + 80 + BOARD_T - FLOOR), offset=-120, tick=14)
+d.label(ax, 720, 560, "50 rebond foam under 30 soft foam,\n18 birch ply, no screws in the board", ha="left", va="bottom")
+d.label(ax, 720, 440, "two 25 mm orange ratchet straps per board\nwrap cushion, board and both rails;\nratchets ride under the rails", ha="left", va="bottom")
+d.label(ax, -60, 560, "back folds forward onto the seat\n(dotted); cushions stay strapped", ha="right", va="bottom")
+d.leader(ax, h, (-40, 150), "hinge on the rear seat rail", ha="right")
+d.fit(ax, pad=40)
+fs.caption(ax, "Seat module, deployed and folded",
+           "Plywood seat on a 40×40 and a 40×80 rail for the tilt, plywood back on raked 40×40 posts that "
+           "hinge on the rear rail; orange ratchet straps hold foam and board to the rails, the stripe of the rig.")
+fs.save(fig, "sheet4_seat", outdir=OUT, suffix_mode=False)
 
 print("upright axis %.1f mm (cut %.0f), run %.1f; strut axis %.1f mm (cut %.0f) to (%.0f, %.0f); cantilever %.0f mm"
       % (UP_LEN, UP_CUT, UP_RUN, STRUT_LEN, ST_CUT, STRUT_TOP_X, STRUT_TOP_Z, CANTILEVER))
