@@ -12,7 +12,8 @@ struct MeshPush {
     glm::mat4 mvp;       // proj * view (model = identity)
     glm::vec4 light_dir; // xyz = world-space direction TO the light; w unused
     glm::vec4 params;    // x = ambient, y = light intensity, z = clip_y, w = alpha (ghosted)
-    glm::vec4 eye_mode;  // xyz = world-space eye, w = mode (0 lit, 1 contour)
+    glm::vec4 eye_mode;  // xyz = world-space eye, w = mode (0 lit, 1 contour,
+                         // 2 only verts with color.b == 0, 3 only color.b != 0)
     glm::mat4 preview{1.0f}; // live edit preview for verts flagged alpha==0
 };
 

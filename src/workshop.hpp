@@ -46,6 +46,18 @@ public:
                    std::optional<std::uint32_t> source_solid = {}, std::string* error = nullptr);
     bool undo_record_change();
     bool redo_record_change();
+
+    // Component-tree edits (DESIGN.md "One tree") change poses, parents and
+    // links only: the displayed mesh stays the same parts, so the app moves
+    // the geometry itself and the view stays bound. The app validates the
+    // candidate and owns undo for these edits.
+    void commit_tree(rechner::AssemblyDocument document);
+    struct Binding {
+        rechner::AssemblyDocument document;
+        std::vector<rechner::SolidOwner> owners;
+    };
+    Binding binding() const { return {document_, viewport_owners_}; }
+    void restore_binding(const Binding& binding);
 private:
     rechner::AssemblyDocument document_;
     rechner::WorkshopReport report_;

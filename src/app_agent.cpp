@@ -112,11 +112,12 @@ void parameters(const std::string& method, const J& p) {
         {"carbon_nurbs",{"action","path","width","height","units","index","position","weight","new_surface","offset","limit","expected_revision"}},
         {"carbon_material",{"ids","preset","expected_revision"}},
         {"carbon_workshop",{"action","path","expected_revision","expected_record_revision","document","instance","enabled","source_solid"}}, {"carbon_catalog",{"query","offset","limit"}},
-        {"carbon_part",{"action","plane","face","offset","units","row","feature","relation","value","distance","through","mode","path","name","expected_revision"}}
+        {"carbon_part",{"action","plane","face","offset","units","row","feature","relation","value","distance","through","mode","path","name","expected_revision"}},
+        {"carbon_tree",{"action","instance","holder","kind","origin","axis","value","lower","upper","add","open","visible","stack","expected_revision"}}
     };
     const auto found=allowed.find(method);
     if(found==allowed.end())throw std::runtime_error("Unknown Carbon tool");
-    static const std::set<std::string> strings={"kind","display","frame","path","units","name","number","action","query","output_directory","title","client","studio","revision_label","stamp_path","notes","key","text","plane","row","mode"};
+    static const std::set<std::string> strings={"kind","display","frame","path","units","name","number","action","query","output_directory","title","client","studio","revision_label","stamp_path","notes","key","text","plane","row","mode","stack"};
     for(size_t i=0;i<p.keys.size();++i){
         const auto& key=p.keys[i];const auto& value=p.array[i];
         if(!found->second.count(key))throw std::runtime_error("Unknown parameter: "+key);
@@ -615,6 +616,74 @@ alu::JValue App::agent_request(const J& request) {
             const auto& items=item_browser_.rows();auto rows=J::make_array();
             for(size_t i=offset;i<items.size()&&i<size_t(offset)+limit;++i){const auto& item=items[i];auto row=J::make_object();row.set("definition_id",J::of(item.definition_id));row.set("part_number",J::of(item.part_number));row.set("name",J::of(item.name));row.set("ready_assets",J::of(double(item.importable_asset_count)));rows.push(std::move(row));}
             result.set("items",std::move(rows));result.set("total",J::of(double(items.size())));result.set("next_offset",J::of(double(std::min(items.size(),size_t(offset)+limit))));
+        } else if(method=="carbon_tree") {
+            // The component tree of the assembly shown in the viewport, through
+            // the same App functions the sidebar rows, the HOLD tool and the
+            // keys use. `status` also reports this frame's click targets.
+            const auto action=p.str("action","status");
+            const std::map<std::string,std::set<std::string>> action_fields={
+                {"status",{"action"}},
+                {"activate",{"action","instance","expected_revision"}},
+                {"select",{"action","instance","add","expected_revision"}},
+                {"open",{"action","instance","stack","open","expected_revision"}},
+                {"visible",{"action","instance","visible","expected_revision"}},
+                {"hold",{"action","instance","holder","kind","origin","axis","expected_revision"}},
+                {"value",{"action","instance","value","expected_revision"}},
+                {"limit",{"action","instance","lower","upper","expected_revision"}},
+                {"reparent",{"action","instance","holder","expected_revision"}}};
+            const auto spec=action_fields.find(action);
+            if(spec==action_fields.end())throw std::runtime_error("Unknown tree action");
+            for(const auto& key:p.keys)if(!spec->second.count(key))throw std::runtime_error("Parameter not supported for this tree action: "+key);
+            auto component=[&](const char* key){
+                const double n=num(p,key);
+                if(n<0||n>9007199254740991.0||std::floor(n)!=n)throw std::runtime_error(std::string(key)+" must be a component ID");
+                return rechner::Id(n);
+            };
+            if(action!="status"){
+                check_revision();
+                if(!workshop_bound_)throw std::runtime_error("No assembly is shown in the viewport");
+                const rechner::Id id=p.get("instance")?component("instance"):0;
+                if(action!="activate"&&action!="open"&&!workshop_.document().instance(id))throw std::runtime_error("No such component");
+                bool ok=true;
+                if(action=="activate")tree_activate(id);
+                else if(action=="select")tree_select(id,boolean(p,"add"));
+                else if(action=="open"){
+                    const bool open=boolean(p,"open",true);const auto stack=p.str("stack");
+                    if(!stack.empty()){if(open)tree_view_.open_stacks.insert(stack);else tree_view_.open_stacks.erase(stack);}
+                    else if(open)tree_view_.open.insert(id);else tree_view_.open.erase(id);
+                }
+                else if(action=="visible")tree_set_visible({id},boolean(p,"visible",true));
+                else if(action=="value"){
+                    const double value=num(p,"value");
+                    ok=tree_edit([=](rechner::AssemblyDocument& doc,std::string* e){return rechner::tree_set_position(&doc,id,value,e);},"VALUE SET");
+                }
+                else if(action=="limit"){
+                    const bool limited=p.get("lower")&&p.get("upper");
+                    const double lower=num(p,"lower"),upper=num(p,"upper");
+                    ok=tree_edit([=](rechner::AssemblyDocument& doc,std::string* e){return rechner::tree_set_limit(&doc,id,limited,lower,upper,e);},limited?"LIMITS SET":"NO LIMITS");
+                }
+                else if(action=="reparent"){
+                    const rechner::Id holder=component("holder");
+                    ok=tree_edit([=](rechner::AssemblyDocument& doc,std::string* e){return rechner::tree_reparent(&doc,id,holder,e);},"HELD BY ITS NEW PARENT");
+                }
+                else if(action=="hold"){
+                    rechner::HoldKind kind;
+                    if(!rechner::parse_hold_kind(p.str("kind"),&kind))throw std::runtime_error("kind must be rigid, revolute or slider");
+                    const bool move_under=p.get("holder")!=nullptr;
+                    const rechner::Id holder=move_under?component("holder"):0;
+                    glm::dvec3 origin(0.0),axis(0.0,0.0,1.0);
+                    if(kind!=rechner::HoldKind::Rigid){
+                        if(!p.get("origin")||!p.get("axis"))throw std::runtime_error("A revolute or slider link needs origin and axis in world coordinates");
+                        origin=vector(*p.get("origin"));axis=vector(*p.get("axis"));
+                    }
+                    ok=tree_edit([=](rechner::AssemblyDocument& doc,std::string* e){
+                        return (!move_under||rechner::tree_reparent(&doc,id,holder,e))&&rechner::tree_hold(&doc,id,kind,origin,axis,e);
+                    },std::string("HELD ")+rechner::hold_word(kind));
+                }
+                if(!ok)return fail("tree_refused",hint_);
+            }
+            result.set("tree",tree_status_json());
+            result.set("hint",J::of(hint_));
         } else if(method=="carbon_part") {
             // Sketch features through the same App functions the panel and the
             // pointer use. `status` also reports this frame's click targets so

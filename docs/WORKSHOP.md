@@ -93,6 +93,39 @@ overwrite an imported source or an existing output. Build review is a Markdown
 report of component/pin/net/route/BOM information and unresolved evidence. It
 does not fabricate assembly steps or machining instructions.
 
+## Component tree
+
+**CURRENT first slice (2026-11-21).** The interaction contract is "One tree"
+in `DESIGN.md`; the rules are `src/rechner/tree.*` (`rechner_tree_test`) and
+the app side is `src/editor_tree.cpp`. In records:
+
+- The tree is `ComponentInstance.parent_instance`, and an instance's `pose`
+  is local to its parent. A definition of kind `assembly` is a group: it
+  carries its children and needs no geometry, supplier or price.
+- How an instance is held inside its parent is `ComponentInstance.hold`:
+  `kind` (`rigid`, `revolute`, `slider`), and for the two that move an
+  `origin` and `axis` in the parent's coordinates, a `position` in degrees or
+  millimetres from where the link was declared, and optional `limited`,
+  `lower`, `upper`. Rigid is the default and is not written, so documents
+  without links are byte-identical to before.
+- Evaluation is a kinematic tree. Setting a `position` moves that instance
+  about its own link by the difference; because poses are local, everything
+  under it follows. Nothing else is solved, and a loop cannot be recorded
+  because an instance has one parent.
+- Reparenting keeps the world pose and re-expresses a link in its new
+  parent's coordinates. Making an instance a child of something it carries
+  is refused.
+- `KinematicJoint` records and `evaluate_joint_pose` (joints between any two
+  instances through ports, six kinds) are unchanged and remain records; the
+  tree does not create or edit them.
+
+Tree edits keep the viewport bound: the same parts are still shown, so the
+app moves their baked vertices by the pose difference instead of reloading,
+and hiding a component no longer detaches the view. Records and mesh share
+one undo step. A direct modelling edit still detaches the view (the records
+would no longer describe it); the status line says so and undo re-binds it.
+
+Useful recorded definition attributes:
 Useful recorded definition attributes:
 
 | Key | Meaning |

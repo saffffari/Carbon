@@ -553,7 +553,21 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     }
     ImGui::Separator();
 
-    // Object tree (toggleable panel).
+    // Object tree (toggleable panel). A bound assembly shows its component
+    // tree in the same place; the app owns those rows.
+    if (s.tree_panel) {
+        if (ImGui::CollapsingHeader("COMPONENTS", ImGuiTreeNodeFlags_DefaultOpen)) {
+            float h = std::clamp((float)std::max(s.tree_rows, 1) * ImGui::GetTextLineHeightWithSpacing() + 8.0f,
+                                 60.0f, io.DisplaySize.y * 0.42f);
+            if (s.panel_obj_h && *s.panel_obj_h > 0.0f)
+                h = std::clamp(*s.panel_obj_h, 60.0f, io.DisplaySize.y * 0.7f);
+            ImGui::BeginChild("##comptree", ImVec2(0, h), ImGuiChildFlags_None);
+            s.tree_panel();
+            ImGui::EndChild();
+            if (s.panel_obj_h)
+                height_grip("obj", s.panel_obj_h, h, 60.0f, io.DisplaySize.y * 0.7f);
+        }
+    } else {
     if (reveal) ImGui::SetNextItemOpen(true, ImGuiCond_Always);
     if (ImGui::CollapsingHeader("OBJECTS", ImGuiTreeNodeFlags_DefaultOpen)) {
         // Size to the rows (objects + folders) so an empty document does not
@@ -674,6 +688,7 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
         ImGui::EndChild();
         if (s.panel_obj_h)
             height_grip("obj", s.panel_obj_h, h, 60.0f, io.DisplaySize.y * 0.7f);
+    }
     }
     ImGui::Separator();
 
@@ -1375,9 +1390,14 @@ void Ui::selection_details(SidebarState& s) {
     ImGui::PushTextWrapPos(0.0f);
     if (row) {
         // Name in selection orange, then the facts as two muted lines.
-        ImGui::TextColored(lin(ORANGE), "%s", row->label.c_str());
-        if (s.selected_solids && s.selected_solids->size() > 1)
-            ImGui::TextDisabled("+%zu MORE SELECTED", s.selected_solids->size() - 1);
+        if (!s.selection_title.empty()) {
+            ImGui::TextColored(lin(ORANGE), "%s", s.selection_title.c_str());
+            if (!s.selection_note.empty()) ImGui::TextDisabled("%s", s.selection_note.c_str());
+        } else {
+            ImGui::TextColored(lin(ORANGE), "%s", row->label.c_str());
+            if (s.selected_solids && s.selected_solids->size() > 1)
+                ImGui::TextDisabled("+%zu MORE SELECTED", s.selected_solids->size() - 1);
+        }
         const char* mat = row->material == -2 ? "MIXED" :
             row->material >= 0 && row->material < kMaterialCount ? kMaterials[row->material].name : "NO MATERIAL";
         ImGui::TextDisabled("%s \xC2\xB7 %u TRI%s%s", mat, row->tris,

@@ -309,6 +309,19 @@ ValidationResult AssemblyDocument::validate() const {
         if (!finite(item.cut_length_mm) || item.cut_length_mm < 0.0)
             error("CUT_LENGTH_INVALID", path + ".cut_length_mm",
                   "cut length must be finite and non-negative");
+        if (item.hold.kind != HoldKind::Rigid) {
+            const Hold& h = item.hold;
+            if (!finite(h.origin) || !finite(h.axis) || glm::dot(h.axis, h.axis) <= 1e-24)
+                error("HOLD_AXIS_INVALID", path + ".hold",
+                      "a revolute or slider link needs a finite origin and a non-zero axis");
+            if (!finite(h.position) || !finite(h.lower) || !finite(h.upper) ||
+                (h.limited && h.lower > h.upper))
+                error("HOLD_LIMIT_INVALID", path + ".hold",
+                      "link position and limits must be finite and ordered");
+            else if (h.limited && (h.position < h.lower - 1e-9 || h.position > h.upper + 1e-9))
+                warning("HOLD_OUTSIDE_LIMIT", path + ".hold.position",
+                        "the component sits outside its recorded limits");
+        }
         Pose unused;
         std::string hierarchy_error;
         if (!world_pose(item.id, &unused, &hierarchy_error))

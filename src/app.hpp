@@ -25,14 +25,17 @@
 #include "inspection.hpp"
 #include "drawing_export.hpp"
 #include "nurbs_panel.hpp"
+#include "rechner/tree.hpp"
 #include "vk_context.hpp"
 
 #include <atomic>
 #include <array>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 struct GLFWwindow;
@@ -532,6 +535,68 @@ private:
     void part_note_material(const std::vector<uint32_t>& solids, uint8_t material);
     sketch::PlaneRef part_plane_for_face(uint32_t face) const;
     void draw_part_panel();
+
+    // --- component tree (editor_tree.cpp; DESIGN.md "One tree") ----------------
+    // Lives only while a Workshop assembly is bound to the viewport. The
+    // records stay in workshop_; this is the view state, and the bridge that
+    // keeps the world-baked mesh in step when a pose changes.
+    enum class TreeTool { None, HoldPart, HoldHolder, HoldKind };
+    rechner::Id tree_active_ = 0;        // 0: the assembly itself
+    std::vector<rechner::Id> tree_sel_;  // children of the active component
+    rechner::TreeView tree_view_;
+    std::unordered_map<rechner::Id, std::vector<uint32_t>> tree_solids_; // component -> own solids
+    std::vector<uint8_t> tree_outside_;  // per solid: outside the active component
+    std::vector<uint8_t> tree_skip_;     // per solid: a ray passes through (hidden or outside)
+    bool tree_focus_ = false;            // something is outside: draw it ghosted
+    TreeTool tree_tool_ = TreeTool::None;
+    rechner::Id tree_hold_part_ = 0, tree_hold_holder_ = 0;
+    glm::dvec3 tree_hold_origin_{0.0}, tree_hold_axis_{0.0, 0.0, 1.0};
+    rechner::HoldKind tree_hold_kind_ = rechner::HoldKind::Rigid;
+    rechner::Id tree_click_id_ = 0;      // last viewport click, for the double click
+    double tree_click_time_ = 0.0;
+    rechner::Id tree_row_click_ = 0;     // last row click
+    double tree_row_click_time_ = 0.0;
+    // The feature list of the made part that is active (read from its
+    // .carbon-part; reloaded when the file changes).
+    std::string tree_part_file_;
+    long long tree_part_stamp_ = 0;
+    sketch::Part tree_part_;
+    const sketch::Part* tree_made_from(rechner::Id id, uint32_t* body_feature);
+    char tree_cell_[3][32] = {};         // value / lower / upper text cells
+    rechner::Id tree_cell_for_ = 0;
+    std::uint64_t tree_cell_rev_ = ~0ull;
+    // Records ride the undo stack with the mesh, like the frame and the part.
+    struct WsRev {
+        std::shared_ptr<const Workshop::Binding> binding; // null: not bound
+        rechner::Id active = 0;
+    };
+    std::vector<WsRev> ws_undo_, ws_redo_;
+    std::shared_ptr<const Workshop::Binding> ws_snapshot_;
+    std::uint64_t ws_snapshot_rev_ = ~0ull;
+    WsRev tree_snapshot();
+    void tree_restore(const WsRev& rev); // after undo/redo swapped the mesh in
+    void tree_bind();
+    void tree_unbind();
+    void tree_rebuild();                 // rebuild render data and stay bound
+    void tree_apply_outside();
+    std::vector<uint32_t> tree_component_solids(rechner::Id id) const;
+    void tree_sync_selection();
+    void tree_select(rechner::Id id, bool add);
+    void tree_activate(rechner::Id id);
+    bool tree_edit(const std::function<bool(rechner::AssemblyDocument&, std::string*)>& edit,
+                   const std::string& ok_hint);
+    bool tree_visible(rechner::Id id) const;
+    void tree_set_visible(const std::vector<rechner::Id>& ids, bool visible);
+    rechner::Id tree_value_target() const; // the one selected part that can move
+    bool tree_click(bool shift);
+    bool tree_key(int key, int mods);
+    bool tree_enter();
+    bool tree_escape();
+    void tree_start_hold();
+    bool tree_commit_hold();
+    void draw_tree_panel();
+    void draw_tree_overlay();
+    alu::JValue tree_status_json();
     glm::mat4 preview_{1.0f};
     bool preview_active_ = false;
     std::vector<uint32_t> cmd_verts_;

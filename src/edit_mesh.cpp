@@ -612,11 +612,14 @@ std::vector<uint32_t> EditMesh::solid_verts(uint32_t solid) const {
     return out;
 }
 
-bool EditMesh::raycast(const glm::vec3& ro, const glm::vec3& rd, RayHit* out) const {
+bool EditMesh::raycast(const glm::vec3& ro, const glm::vec3& rd, RayHit* out,
+                       const std::vector<uint8_t>* skip_solid) const {
     // Moller-Trumbore over every triangle; keep the nearest front hit.
     float best = std::numeric_limits<float>::max();
     uint32_t best_tri = kNone;
+    const bool skipping = skip_solid && !skip_solid->empty() && tri_solid.size() == tris.size();
     for (uint32_t t = 0; t < (uint32_t)tris.size(); ++t) {
+        if (skipping && tri_solid[t] < skip_solid->size() && (*skip_solid)[tri_solid[t]]) continue;
         const glm::uvec3& tr = tris[t];
         const glm::vec3& a = pos[tr.x];
         glm::vec3 e1 = pos[tr.y] - a, e2 = pos[tr.z] - a;

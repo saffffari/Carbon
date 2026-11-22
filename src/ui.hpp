@@ -119,6 +119,12 @@ struct SidebarState {
     bool sketch_open = false;     // in: a sketch is pinned (any plane)
     bool sketch_picking = false;  // in: waiting for the plane click
     std::function<void(uint32_t)> component_inspector;
+    // When set, the app draws the component tree here instead of the flat
+    // object list (a Workshop assembly is bound; DESIGN.md "One tree").
+    std::function<void()> tree_panel;
+    int tree_rows = 0;
+    // Headline of the selection panel when the selection is a component.
+    std::string selection_title, selection_note;
     bool* show_grid = nullptr;
     int view_layout = 1; // display only; switching goes through actions
     float* panel_obj_h = nullptr; // adjustable panel heights; <=0 = auto

@@ -17,6 +17,11 @@ Writes:
     2p-box-light.carbon-assembly   components, poses, hole ports, mates, prices
     CAD-SOURCES.md                 every CAD file with its source and hash
 
+The assembly is one tree (DESIGN.md "One tree"): SHELL and LIGHT ENGINE are
+groups, and every bracket, screw, insert and foot sits under the part that
+carries it. Poses are written local to that parent. The light engine is held
+as a slider: it comes out through the front for service.
+
 Hole positions are not typed here. They are read from the part with
 `build/part_check --json`, so a change to the model moves the brackets,
 screws, dowels, inserts and feet with it. What IS typed here is the frame of
@@ -106,6 +111,32 @@ def pose(origin, ex=X, ey=Y):
 
 
 IDENTITY = pose((0.0, 0.0, 0.0))
+
+
+def q_mul(a, b):
+    return (a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+            a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+            a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+            a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0])
+
+
+def q_rotate(q, v):
+    w = q_mul(q_mul(q, (0.0, v[0], v[1], v[2])), (q[0], -q[1], -q[2], -q[3]))
+    return (w[1], w[2], w[3])
+
+
+def to_local(parent, child):
+    """The pose of `child` (a world pose) as seen from `parent` (a world pose)."""
+    back = (parent["orientation_wxyz"][0], -parent["orientation_wxyz"][1],
+            -parent["orientation_wxyz"][2], -parent["orientation_wxyz"][3])
+    offset = [child["origin"][i] - parent["origin"][i] for i in range(3)]
+    q = q_mul(back, tuple(child["orientation_wxyz"]))
+    n = math.sqrt(sum(c * c for c in q))
+    q = tuple(c / n for c in q)
+    if q[0] < 0:
+        q = tuple(-c for c in q)
+    return {"origin": [tidy(c) for c in q_rotate(back, offset)],
+            "orientation_wxyz": [tidy(c) for c in q]}
 
 
 def sha256(path):
@@ -275,13 +306,25 @@ def main():
                 "interface_key": interface, "gender": gender, "thread": thread,
                 "diameter_mm": diameter}
 
+    # Every pose below is written in world coordinates, where the design is
+    # easy to read; `carry` records what carries what, and the poses are made
+    # local to their parent when the document is assembled.
+    world_of = {}
+    carried_by = {}
+
     def place(definition, name, where, group, *, in_bom=True, cut=0.0, configuration=()):
         item = {"id": new_id(), "definition_key": definition, "parent_instance": 0,
                 "collection": group, "pose": where, "name": name,
                 "configuration": list(configuration), "quantity": 1.0, "cut_length_mm": cut,
                 "enabled": True, "include_in_bom": in_bom}
         instances.append(item)
+        world_of[item["id"]] = where
         return item["id"]
+
+    def carry(parent, *children):
+        for child in children:
+            carried_by[child] = parent
+        return children[0]
 
     def mate(name, kind, a, a_port, b, b_port):
         mates.append({"id": new_id(), "name": name, "kind": kind,
@@ -423,11 +466,15 @@ def main():
         ports=hole_ports(("DIFFUSER INSERT HOLES",)), purchasable=False,
         tags=("made-to-drawing", "quote-required"))
 
-    bottom = place(bottom_def, "BOTTOM PLATE", IDENTITY, shell)
-    left = place(left_def, "LEFT PLATE", IDENTITY, shell)
-    right = place(right_def, "RIGHT PLATE", IDENTITY, shell)
-    top = place(top_def, "TOP PLATE", IDENTITY, shell)
-    diffuser = place(diffuser_def, "DIFFUSER", IDENTITY, engine)
+    group_def = define("2p/box-light/group", "GROUP", "assembly", "DEFAULT",
+                       category=("2P box light",), purchasable=False)
+    shell_group = place(group_def, "SHELL", IDENTITY, shell, in_bom=False)
+    engine_group = place(group_def, "LIGHT ENGINE", IDENTITY, engine, in_bom=False)
+    bottom = carry(shell_group, place(bottom_def, "BOTTOM PLATE", IDENTITY, shell))
+    left = carry(shell_group, place(left_def, "LEFT PLATE", IDENTITY, shell))
+    right = carry(shell_group, place(right_def, "RIGHT PLATE", IDENTITY, shell))
+    top = carry(shell_group, place(top_def, "TOP PLATE", IDENTITY, shell))
+    diffuser = carry(engine_group, place(diffuser_def, "DIFFUSER", IDENTITY, engine))
 
     # --- purchased parts ------------------------------------------------------
     def mcmaster(sku, name, kind, material, cad_prefix, *, category, attributes=(), ports=(),
@@ -677,15 +724,17 @@ def main():
             ex = mul(X, -float(side))
             ey = mul(Z, -float(level))
             tag = "%s-%s y%.0f" % (level_name, side_name, hy)
-            place(corner_def, "SEAM BRACKET " + tag, pose((hx, hy, z), ex, ey), shell)
-            bracket_screw("SCREW %s %s" % (tag, "down" if level < 0 else "up"),
-                          (hx, hy, level_face - level * BRACKET_WALL), mul(Z, -float(level)), shell,
-                          level_instance, level_def, (hx, hy, level_face),
-                          "through the bracket into the %s plate" % level_name.lower())
-            bracket_screw("SCREW " + tag + " side",
-                          (side_face - side * BRACKET_WALL, hy, z), mul(X, -float(side)), shell,
-                          side_instance, side_def, (side_face, hy, z),
-                          "through the bracket into the %s plate" % side_name.lower())
+            bracket = carry(shell_group,
+                            place(corner_def, "SEAM BRACKET " + tag, pose((hx, hy, z), ex, ey), shell))
+            carry(bracket,
+                  bracket_screw("SCREW %s %s" % (tag, "down" if level < 0 else "up"),
+                                (hx, hy, level_face - level * BRACKET_WALL), mul(Z, -float(level)), shell,
+                                level_instance, level_def, (hx, hy, level_face),
+                                "through the bracket into the %s plate" % level_name.lower()),
+                  bracket_screw("SCREW " + tag + " side",
+                                (side_face - side * BRACKET_WALL, hy, z), mul(X, -float(side)), shell,
+                                side_instance, side_def, (side_face, hy, z),
+                                "through the bracket into the %s plate" % side_name.lower()))
     if count != 12:
         sys.exit("expected 12 seam brackets from the part, found %d" % count)
 
@@ -696,8 +745,9 @@ def main():
                 press = abs(features["%s %s EDGE DOWEL" % (side_name, edge)]["distance"])
                 # 8 mm pin: `press` deep in the side plate's edge, the rest in the slip hole.
                 middle = pz - level * (press - 4.0)
-                dowel = place(dowel_def, "DOWEL %s %s y%.1f" % (side_name, edge, py),
-                              pose((px, py, middle), Z, Y), shell)
+                dowel = carry(side_instance,
+                              place(dowel_def, "DOWEL %s %s y%.1f" % (side_name, edge, py),
+                                    pose((px, py, middle), Z, Y), shell))
                 mate("DOWEL %s %s y%.1f: pressed into the side plate's edge" % (side_name, edge, py),
                      "insert", dowel, "pin", side_instance, port_at(side_def, (px, py, pz)))
                 level_instance, level_def, _ = plates_by_level[level]
@@ -709,10 +759,11 @@ def main():
 
     for index, (fx, fy, fz) in enumerate(holes("FOOT M3 TAP DRILL"), 1):
         # Bumper: local +Y is the foot face, so it points down.
-        place(bumper_def, "FOOT %d" % index, pose((fx, fy, fz - BUMPER_HALF), X, neg(Z)), shell)
-        socket_screw(foot_screw_def, "92855A309", "FOOT SCREW %d" % index,
-                     (fx, fy, fz - BUMPER_HALF - BUMPER_SEAT), neg(Z), shell, bottom, bottom_def,
-                     (fx, fy, fz), "through the bumper into the bottom plate")
+        foot = carry(bottom, place(bumper_def, "FOOT %d" % index,
+                                   pose((fx, fy, fz - BUMPER_HALF), X, neg(Z)), shell))
+        carry(foot, socket_screw(foot_screw_def, "92855A309", "FOOT SCREW %d" % index,
+                                 (fx, fy, fz - BUMPER_HALF - BUMPER_SEAT), neg(Z), shell, bottom,
+                                 bottom_def, (fx, fy, fz), "through the bumper into the bottom plate"))
 
     # --- the light engine --------------------------------------------------------
     upright_xs = sorted({h[0] for h in insert_holes})
@@ -722,9 +773,10 @@ def main():
     for ux in upright_xs:
         side_name = "LEFT" if ux < centre else "RIGHT"
         # Rail along Z; its cross holes (local Y) run front to back.
-        uprights[ux] = place(upright_def, "UPRIGHT " + side_name,
-                             pose((ux, upright_y, (floor + ceiling) / 2.0), Z, Y), engine,
-                             cut=UPRIGHT_LENGTH)
+        uprights[ux] = carry(engine_group,
+                             place(upright_def, "UPRIGHT " + side_name,
+                                   pose((ux, upright_y, (floor + ceiling) / 2.0), Z, Y), engine,
+                                   cut=UPRIGHT_LENGTH))
 
     def slot_pair(name, flush_point, head_dir, nut_centre, group):
         screw = flat_screw("SLOT SCREW " + name, flush_point, head_dir, group)
@@ -733,6 +785,7 @@ def main():
                     in_bom=False, configuration=SUPPLIED)
         mate("SLOT SCREW %s: through the bracket into the nut in the upright's slot" % name,
              "fastened", screw, "thread", nut, "thread")
+        return screw, nut
 
     for level in (-1, 1):
         level_instance, level_def, level_face = plates_by_level[level]
@@ -746,19 +799,24 @@ def main():
             z = level_face - level * BRACKET_HALF
             tag = "%s %s" % (side_name, level_name)
             # Local -X leg on the upright's back face, local -Y leg on the plate.
-            place(corner_def, "UPRIGHT BRACKET " + tag, pose((hx, hy, z), Y, mul(Z, -float(level))),
-                  engine)
-            bracket_screw("SCREW UPRIGHT " + tag,
-                          (hx, hy, level_face - level * BRACKET_WALL), mul(Z, -float(level)), engine,
-                          level_instance, level_def, (hx, hy, level_face),
-                          "through the bracket into the %s plate" % level_name.lower())
-            slot_pair("UPRIGHT " + tag, (hx, upright_back + BRACKET_WALL, z), Y,
-                      (hx, upright_back - NUT_DEPTH, z), engine)
+            upright = uprights[min(upright_xs, key=lambda x: abs(x - hx))]
+            bracket = carry(upright, place(corner_def, "UPRIGHT BRACKET " + tag,
+                                           pose((hx, hy, z), Y, mul(Z, -float(level))), engine))
+            carry(bracket,
+                  bracket_screw("SCREW UPRIGHT " + tag,
+                                (hx, hy, level_face - level * BRACKET_WALL), mul(Z, -float(level)), engine,
+                                level_instance, level_def, (hx, hy, level_face),
+                                "through the bracket into the %s plate" % level_name.lower()),
+                  *slot_pair("UPRIGHT " + tag, (hx, upright_back + BRACKET_WALL, z), Y,
+                             (hx, upright_back - NUT_DEPTH, z), engine))
 
     panel_centres = ((floor + ceiling) / 2.0 - PANEL[2] / 2.0, (floor + ceiling) / 2.0 + PANEL[2] / 2.0)
+    panels = []
     for index, pz in enumerate(panel_centres):
         panel_name = "LOWER" if index == 0 else "UPPER"
-        panel = place(panel_def, "LED PANEL " + panel_name, pose((centre, boss_plane, pz)), engine)
+        panel = carry(engine_group, place(panel_def, "LED PANEL " + panel_name,
+                                          pose((centre, boss_plane, pz)), engine))
+        panels.append(panel)
         for sx in (-1, 1):
             ux = upright_xs[0] if sx < 0 else upright_xs[1]
             for sz in (-1, 1):
@@ -767,14 +825,14 @@ def main():
                     sys.exit("upright and panel boss are no longer two bracket pitches apart")
                 tag = "%s %s %s" % (panel_name, "LEFT" if sx < 0 else "RIGHT", "LOW" if sz < 0 else "HIGH")
                 # Flat on the boss tops, long axis along X, holes at boss and upright.
-                place(surface_def, "PANEL BRACKET " + tag,
-                      pose((bx + sx * 5.0, boss_plane + SURFACE_BRACKET[2] / 2.0, bz), X, neg(Z)),
-                      engine)
-                screw = flat_screw("SCREW PANEL " + tag, (bx, upright_front, bz), Y, engine)
+                bracket = carry(panel, place(
+                    surface_def, "PANEL BRACKET " + tag,
+                    pose((bx + sx * 5.0, boss_plane + SURFACE_BRACKET[2] / 2.0, bz), X, neg(Z)), engine))
+                screw = carry(bracket, flat_screw("SCREW PANEL " + tag, (bx, upright_front, bz), Y, engine))
                 mate("SCREW PANEL %s: through the bracket into the panel's boss" % tag, "fastened",
                      screw, "thread", panel, "boss%+d%+d" % (sx, sz))
-                slot_pair("PANEL " + tag, (ux, boss_plane, bz), neg(Y),
-                          (ux, upright_front + NUT_DEPTH, bz), engine)
+                carry(bracket, *slot_pair("PANEL " + tag, (ux, boss_plane, bz), neg(Y),
+                                          (ux, upright_front + NUT_DEPTH, bz), engine))
 
     for hx, hy, hz in insert_holes:
         side_name = "LEFT" if hx < centre else "RIGHT"
@@ -782,22 +840,25 @@ def main():
         upright = uprights[hx]
         cross = "cross%+d" % round(hz - (floor + ceiling) / 2.0)
         ex, ey = along(Y)
-        insert = place(insert_def, "INSERT " + tag, pose((hx, hy - INSERT_TOP, hz), ex, ey), engine)
+        insert = carry(diffuser, place(insert_def, "INSERT " + tag,
+                                       pose((hx, hy - INSERT_TOP, hz), ex, ey), engine))
         mate("INSERT %s: heat-set flush in the diffuser's back face" % tag, "insert", insert,
              "body", diffuser, port_at(diffuser_def, (hx, hy, hz)))
-        set_screw = place(set_screw_def, "SET SCREW " + tag, pose((hx, hy, hz), ex, ey), engine)
+        set_screw = carry(insert, place(set_screw_def, "SET SCREW " + tag,
+                                        pose((hx, hy, hz), ex, ey), engine))
         mate("SET SCREW %s: half in the insert" % tag, "fastened", set_screw, "thread", insert,
              "thread")
         # Standoff: local X runs front to back.
-        standoff = place(standoff_def, "STANDOFF " + tag,
-                         pose((hx, hy + STANDOFF / 2.0, hz), Y, neg(X)), engine)
+        standoff = carry(upright, place(standoff_def, "STANDOFF " + tag,
+                                        pose((hx, hy + STANDOFF / 2.0, hz), Y, neg(X)), engine))
         mate("SET SCREW %s: half in the standoff" % tag, "fastened", set_screw, "thread", standoff,
              "end-a")
-        washer = place(washer_def, "WASHER " + tag, pose((hx, upright_back + WASHER / 2.0, hz), ex, ey),
-                       engine)
+        washer = carry(upright, place(washer_def, "WASHER " + tag,
+                                      pose((hx, upright_back + WASHER / 2.0, hz), ex, ey), engine))
         mate("WASHER %s: on the upright's back face" % tag, "concentric", washer, "bore", upright, cross)
-        screw = place(m3x16_def, "M3x16 " + tag,
-                      pose((hx, upright_back + WASHER - UNDER_HEAD["91292A115"], hz), ex, ey), engine)
+        screw = carry(upright, place(
+            m3x16_def, "M3x16 " + tag,
+            pose((hx, upright_back + WASHER - UNDER_HEAD["91292A115"], hz), ex, ey), engine))
         mate("M3x16 %s: through the upright into the standoff" % tag, "fastened", screw, "thread",
              standoff, "end-b")
 
@@ -805,11 +866,24 @@ def main():
     # Controller: socket (local +Z) towards the panel, long side along X.
     socket_top = boss_plane - HUB75_SOCKET_DEPTH
     socket_x = centre + PANEL[0] / 2.0 - HUB75_FROM_EDGE
-    place(portal_def, "CONTROLLER",
-          pose((socket_x - PORTAL_SOCKET[0], socket_top + PORTAL_SOCKET[2],
-                panel_centres[0] - PORTAL_SOCKET[1]), X, Z), control)
-    place(button_def, "PUSH BUTTON", pose((button_hole[0], button_hole[1], box - BUTTON_SEAT)), control)
+    carry(panels[0], place(portal_def, "CONTROLLER",
+                           pose((socket_x - PORTAL_SOCKET[0], socket_top + PORTAL_SOCKET[2],
+                                 panel_centres[0] - PORTAL_SOCKET[1]), X, Z), control))
+    carry(top, place(button_def, "PUSH BUTTON",
+                     pose((button_hole[0], button_hole[1], box - BUTTON_SEAT)), control))
     place(supply_def, "WALL SUPPLY", IDENTITY, off_object)
+
+    # --- the tree: poses local to what carries each part --------------------------
+    by_id = {item["id"]: item for item in instances}
+    for child, parent in carried_by.items():
+        by_id[child]["parent_instance"] = parent
+        by_id[child]["pose"] = to_local(world_of[parent], world_of[child])
+    # The light engine comes out through the front for service: a slider along
+    # -Y from the diffuser's front face, up to 160 mm.
+    by_id[engine_group]["hold"] = {
+        "kind": "slider", "origin": [tidy(centre), tidy(diffuser_lo[1]), tidy(centre)],
+        "axis": [0.0, -1.0, 0.0], "position": 0.0, "limited": True, "lower": 0.0,
+        "upper": 160.0}
 
     document = {
         "schema": "2photon.rechner/v1", "units": "mm", "next_id": next_id[0],

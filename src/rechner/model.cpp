@@ -55,6 +55,13 @@ constexpr std::array component_kinds{
     EnumEntry{ComponentKind::Rod, "rod"},
     EnumEntry{ComponentKind::Purchased, "purchased"},
     EnumEntry{ComponentKind::Custom, "custom"},
+    EnumEntry{ComponentKind::Assembly, "assembly"},
+};
+
+constexpr std::array hold_kinds{
+    EnumEntry{HoldKind::Rigid, "rigid"},
+    EnumEntry{HoldKind::Revolute, "revolute"},
+    EnumEntry{HoldKind::Slider, "slider"},
 };
 
 constexpr std::array purchase_units{
@@ -149,6 +156,7 @@ const char* to_string(ElectricalRole v) { return enum_name(v, electrical_roles);
 const char* to_string(PinDirection v) { return enum_name(v, pin_directions); }
 const char* to_string(MateKind v) { return enum_name(v, mate_kinds); }
 const char* to_string(JointKind v) { return enum_name(v, joint_kinds); }
+const char* to_string(HoldKind v) { return enum_name(v, hold_kinds); }
 const char* to_string(RouteKind v) { return enum_name(v, route_kinds); }
 const char* to_string(ProcurementStatus v) { return enum_name(v, procurement_statuses); }
 
@@ -172,6 +180,9 @@ bool parse_pin_direction(const std::string& s, PinDirection* v) {
 }
 bool parse_mate_kind(const std::string& s, MateKind* v) {
     return enum_parse(s, mate_kinds, v);
+}
+bool parse_hold_kind(const std::string& s, HoldKind* v) {
+    return enum_parse(s, hold_kinds, v);
 }
 bool parse_joint_kind(const std::string& s, JointKind* v) {
     return enum_parse(s, joint_kinds, v);

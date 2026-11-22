@@ -19,13 +19,13 @@ mains off the object.
 | File | What it is |
 |---|---|
 | `data/box-light/2p-box-light.carbon-part` | The four plates and the diffuser as 19 sketch features. Open it in Carbon; every dimension and depth is editable. |
-| `data/box-light/2p-box-light.carbon-assembly` | Workshop record: 22 components, 142 placed parts, 98 mates, supplier numbers, links, dated prices. Open with `WORKSHOP > LOAD`, then `SHOW IN VIEWPORT`. |
+| `data/box-light/2p-box-light.carbon-assembly` | Workshop record: one component tree of 142 placed parts in two groups (SHELL, LIGHT ENGINE), 98 mates, supplier numbers, links, dated prices. Open with `WORKSHOP > LOAD`, then `SHOW IN VIEWPORT`; the tree appears in the sidebar. |
 | `data/box-light/build_assembly.py` | Writes the assembly from the part's own hole table (`build/part_check --json`), `sourcing.json` and the vendor CAD frames. `--check` fails when the files are stale. |
 | `data/box-light/sourcing.json` | What each supplier page said when it was read (2026-11-22 UTC): specs, pack sizes, prices, CAD links, and the notes on every part that was rejected. |
 | `data/box-light/CAD-SOURCES.md` | Every CAD file with its source link and SHA-256. The files themselves are in `data/box-light/cad/`, which is not tracked. |
 | `data/box-light/derive_upright.py` | FreeCAD script: McMaster's rail as sold, cut to 291.7 mm and cross-drilled. |
 | `docs/box-light/drawings/` | Carbon drawing exports (PDF and SVG): the assembly with its BOM, one set per made part, and the upright. |
-| `docs/box-light/views/` | Viewport captures of the assembly: `assembly-iso`, `assembly-front` (the tunnel and the diffuser), `assembly-back`, `assembly-light-engine` (inside, from the back). |
+| `docs/box-light/views/` | Viewport captures of the assembly: `assembly-iso`, `assembly-front` (the tunnel and the diffuser), `assembly-back`, `assembly-light-engine` (inside, from the back); and the component tree at work: `tree`, `tree-shell-active`, `tree-engine-out-40`, `tree-hold-words`, `tree-made-part`. |
 
 The part was produced by `tools/carbon_review_session.py --scenario boxlight`,
 which drives the real pointer and keyboard: pick a plane, draw, constrain,
@@ -67,6 +67,32 @@ mains never reaches the object. There is no logo in the light.
 
 **Feet.** Four 1/2 in rubber bumpers under the bottom plate, 25.4 mm in from
 each corner, on low-profile M3 screws.
+
+## The tree
+
+The assembly is one tree (DESIGN.md "One tree"): nesting means "carried by".
+
+```text
+2P BOX LIGHT
+  SHELL                      group
+    BOTTOM PLATE             carries the 4 feet, each with its screw
+    LEFT PLATE, RIGHT PLATE  each carries its 4 dowels
+    TOP PLATE                carries the push button
+    SEAM BRACKET x 12        each carries its 2 screws
+  LIGHT ENGINE               group, SLIDER 0 to 160 mm out through the front
+    DIFFUSER                 carries 6 inserts, each with its set screw
+    UPRIGHT LEFT, RIGHT      each carries 2 end brackets, 3 standoffs, washers, screws
+    LED PANEL LOWER, UPPER   each carries 4 brackets; the lower one the controller
+  WALL SUPPLY                off the object, not drawn
+```
+
+Everything is held rigid except the light engine, which is a slider along
+-Y from the diffuser's front face: with the four upright-bracket screws out
+of the plates it comes out through the front as one piece, and typing a
+value shows it there. Going into LIGHT ENGINE and holding the diffuser as a
+slider turns the 9.5 mm gap to the LEDs into a number that can be typed; the
+`components` review scenario does exactly that. A plate that is active lists
+the sketch features it was made with.
 
 ## Made parts
 

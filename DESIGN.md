@@ -255,6 +255,71 @@ recorded emitters and their powered state. An emitting surface must be
 identified explicitly; a component's metal housing must not glow merely
 because it contains an LED.
 
+### One tree: what a thing belongs to, and how it is held
+
+**CURRENT first slice (2026-11-21).** Alex asked for Fusion's component tree,
+activation, relationships and joints, but easier to follow and without "tons
+of capability". Fusion keeps three things apart that a person thinks of as
+one: where a part sits in the browser, what it is jointed to, and what moves
+when something moves. Carbon keeps them together. The tree appears in the
+sidebar (COMPONENTS, in place of the flat object list) whenever a Workshop
+assembly is shown in the viewport.
+
+1. **One tree.** A row is a component: one part, or a group of parts. Nesting
+   has exactly one meaning: the child is carried by its parent. Slide, turn or
+   hide the parent and everything under it goes along. There is no second
+   graph of relationships to consult.
+2. **One word for how a part is held.** `RIGID` (it does not move inside its
+   parent), `REVOLUTE` (it turns about one axis), `SLIDER` (it slides along
+   one axis). Rigid is the default and is left unsaid on the row; a part that
+   can move carries `TURN` or `SLIDE` and its value. That is the whole
+   relationship model: no mates list, no solver, nothing that can be over- or
+   under-constrained.
+3. **One active component.** The assembly itself to begin with. A click in
+   the viewport selects among the active component's own children; a second
+   click on the same thing (or `Enter`) goes into it; `Esc` comes back out,
+   one level at a time, leaving what you were in selected. Everything outside
+   the active component is drawn as a faint ghost, loses its edge ink, and
+   lets clicks pass through, so "what am I working on" is always visible and
+   context is never in the way. The path is written at the top of the
+   viewport (`2P BOX LIGHT > LIGHT ENGINE`) and each word is a way back. A
+   row anywhere in the tree can be clicked directly.
+4. **Hold a part with `J`.** Click a flat face on the part that moves, then
+   the part that holds it (empty space means the active component), then
+   choose the word (`Tab` cycles, `Enter` commits). Nothing jumps: the link is
+   declared where the parts are. The face's centre and normal become the
+   link's origin and axis, drawn in the viewport in the assembly violet. The
+   part moves under its holder in the tree, because that is what being held
+   means.
+5. **Move what can move by pointing and typing.** Select a revolute or slider
+   part and type a value, exactly as a sketch dimension is typed; the strip at
+   the top states `NAME  SLIDER  IN  HOLDER`, the value, and two cells for
+   its limits. A value outside the limits is refused, never clamped.
+6. **Stacks.** Three or more siblings of the same kind, all rigid, collapse
+   into one row with a count (`SEAM BRACKET x 12`); opening it lists them.
+7. **Made parts show how they were made.** A component whose geometry is a
+   body of a `.carbon-part` lists that body's sketch features under it while
+   it is active.
+
+Rules that keep this an instrument: a link that would make a part carry its
+own holder is refused; reparenting never moves anything in space; undo
+restores records and geometry together and the view stays the assembly; the
+tree never shows a state the records do not hold.
+
+Not in this slice, and visible as such rather than half-working: parts are
+not dragged (a rigid part is re-placed through the records, not with the
+move tool, and the gumball is off while an assembly is shown); a link's axis
+comes from a flat face only; a made part's features are listed here but
+edited by opening the part; a direct modelling tool used on the assembly
+still detaches the view, says so, and `Ctrl+Z` brings it back.
+
+The reference Alex pointed at is CW&T's CADgang, a viewer and markup tool
+built for its makers' own work. Taken from it: a joint is two clicks (the
+part that moves, then what it moves on, empty space meaning ground), a
+joint's parent carries it, rows are plain names in assembly folders, and one
+click isolates. Not taken: joints as a graph beside the tree, seven joint
+types, exploded views.
+
 ### Workshop and hand-off truth
 
 Components keep supplier identity, a purchase page, dated price snapshots,

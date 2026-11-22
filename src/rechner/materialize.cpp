@@ -324,7 +324,13 @@ RenderPlan build_render_plan(const AssemblyDocument& document, const GeometryLoa
                            item.diagnostic);
         } else {
             item.asset_key = stable_geometry_asset_key(definition->geometry);
-            if (item.asset_key.empty()) {
+            if (item.asset_key.empty() && definition->kind == ComponentKind::Assembly) {
+                // A group carries its children and has nothing of its own to
+                // draw: that is not a missing asset.
+                item.state = item.effective_enabled ? InstanceRenderState::Hidden
+                                                    : InstanceRenderState::Disabled;
+                item.diagnostic = "group: no geometry of its own";
+            } else if (item.asset_key.empty()) {
                 // A part that would not be shown anyway (disabled, or in a
                 // hidden collection: a wall supply kept for the BOM) does not
                 // need geometry and must not hold back the parts that have it.

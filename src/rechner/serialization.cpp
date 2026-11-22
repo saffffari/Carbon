@@ -528,6 +528,19 @@ JValue AssemblyDocument::to_json() const {
         out.set("cut_length_mm", JValue::of(item.cut_length_mm));
         out.set("enabled", JValue::of(item.enabled));
         out.set("include_in_bom", JValue::of(item.include_in_bom));
+        // Rigid is the default and has no parameters: older documents stay
+        // byte-identical, and a file only grows where something can move.
+        if (item.hold.kind != HoldKind::Rigid) {
+            JValue hold = JValue::make_object();
+            hold.set("kind", JValue::of(to_string(item.hold.kind)));
+            hold.set("origin", vec3_value(item.hold.origin));
+            hold.set("axis", vec3_value(item.hold.axis));
+            hold.set("position", JValue::of(item.hold.position));
+            hold.set("limited", JValue::of(item.hold.limited));
+            hold.set("lower", JValue::of(item.hold.lower));
+            hold.set("upper", JValue::of(item.hold.upper));
+            out.set("hold", std::move(hold));
+        }
         return out;
     }));
     root.set("mates", record_array(mates, [](const Mate& item) {
@@ -763,6 +776,20 @@ bool AssemblyDocument::from_json(const JValue& root, AssemblyDocument* out, std:
             item.cut_length_mm = v.num("cut_length_mm");
             item.enabled = v.flag("enabled", true);
             item.include_in_bom = v.flag("include_in_bom", true);
+            if (const JValue* hold = v.get("hold")) {
+                const std::string hp = p + ".hold";
+                if (!hold->is_object()) ctx.fail(hp, "expected an object");
+                else {
+                    item.hold.kind = read_enum(*hold, "kind", HoldKind::Rigid, parse_hold_kind,
+                                               &ctx, hp);
+                    read_vec3(*hold, "origin", &item.hold.origin, &ctx, hp);
+                    read_vec3(*hold, "axis", &item.hold.axis, &ctx, hp);
+                    item.hold.position = hold->num("position");
+                    item.hold.limited = hold->flag("limited");
+                    item.hold.lower = hold->num("lower");
+                    item.hold.upper = hold->num("upper");
+                }
+            }
             doc.instances.push_back(std::move(item));
         }
     if (const JValue* values = require_array("mates"))

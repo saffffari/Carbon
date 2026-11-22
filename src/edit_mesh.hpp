@@ -103,7 +103,10 @@ struct EditMesh {
         glm::vec3 point{0.0f};
     };
     // Closest triangle along the ray (brute force; CAD meshes are small).
-    bool raycast(const glm::vec3& ro, const glm::vec3& rd, RayHit* out) const;
+    // `skip_solid` (index = solid id, non-zero = ignore) lets a ray pass
+    // through bodies that are hidden or outside the active component.
+    bool raycast(const glm::vec3& ro, const glm::vec3& rd, RayHit* out,
+                 const std::vector<uint8_t>* skip_solid = nullptr) const;
 
     // Vertices on at least one feature edge (falls back to ALL verts on a
     // fully smooth mesh) — the grabbable/snappable "corners".

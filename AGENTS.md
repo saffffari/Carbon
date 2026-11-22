@@ -37,6 +37,16 @@ features" in `GEOMETRY.md`). Neither one opens the neighbouring ground:
 arcs/tangency in the solver, a feature tree, or history for the direct tools
 still need their own decision.
 
+Also 2026-11-21: Alex asked for "the fusion based component organization
+tree, activation, relationships and joints", made "easier to follow", with
+"dont need tons of capability need simple but good", pointing at CW&T's
+CADgang as the model of a tool built for its owner's work. That authorizes
+one component tree over the Workshop assembly, one active component, and one
+typed link per component (rigid, revolute, slider) evaluated as a kinematic
+tree; see "One tree" in `DESIGN.md` and "Component tree" in
+`docs/WORKSHOP.md`. It does not authorize an assembly constraint solver,
+closed kinematic loops, contact, motion studies, or more joint kinds.
+
 ## Geometry rules
 
 - UI and command code submit typed operations through the Photon Geometry
@@ -96,6 +106,16 @@ still need their own decision.
 - `data/box-light/` is the first product modelled this way: a `.carbon-part`
   for the made parts, a generated `.carbon-assembly` with sourced hardware,
   and `docs/box-light/` for the fabrication record.
+- The component tree (DESIGN.md "One tree") is `ComponentInstance.parent_instance`
+  plus `ComponentInstance.hold` (rigid / revolute / slider). Rules and edits
+  are pure in `src/rechner/tree.*` (`rechner_tree_test`); `src/editor_tree.cpp`
+  owns activation, selection, the sidebar rows, the `J` hold tool and
+  `tree_edit`, which moves the world-baked vertices by the pose difference so
+  the Workshop view stays bound. `push_undo` carries the Workshop binding
+  (`ws_undo_`) beside the mesh. Everything outside the active component is
+  flagged in vertex colour `b` and drawn by a second ghost pass (`mesh.frag`
+  modes 2 and 3); `EditMesh::raycast` takes a per-solid skip mask so context
+  and hidden parts do not block picks.
 - `src/step_loader.*` tessellates STEP/IGES with OpenCASCADE and retains source
   face/solid identity; it does not retain an editable exact B-rep document.
 - PushPull previews with `EditMesh::pushpull_prepare()` (mesh cap-and-sidewall)

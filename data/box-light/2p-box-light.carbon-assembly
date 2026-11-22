@@ -1,7 +1,7 @@
 {
  "schema": "2photon.rechner/v1",
  "units": "mm",
- "next_id": 245,
+ "next_id": 247,
  "name": "2P BOX LIGHT",
  "source_uri": "",
  "catalog_revision": "",
@@ -1731,6 +1731,44 @@
    "pins": [],
    "materials": {
     "default_preset": "WIRE WHITE",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": false,
+   "prices": []
+  },
+  {
+   "key": "2p/box-light/group",
+   "name": "GROUP",
+   "kind": "assembly",
+   "category_path": [
+    "2P box light"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "",
+    "sku": "",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "",
+    "cad_url": "",
+    "catalog_revision": "",
+    "provenance": "",
+    "last_verified_utc": "",
+    "verified": false
+   },
+   "geometry": {
+    "uri": "",
+    "format": "",
+    "sha256": "",
+    "exact_cad": false
+   },
+   "attributes": [],
+   "ports": [],
+   "pins": [],
+   "materials": {
+    "default_preset": "DEFAULT",
     "solid_overrides": []
    },
    "purchase_unit": "each",
@@ -3472,8 +3510,75 @@
  "instances": [
   {
    "id": 5,
-   "definition_key": "2p/box-light/bottom-plate",
+   "definition_key": "2p/box-light/group",
    "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "orientation_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "SHELL",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 6,
+   "definition_key": "2p/box-light/group",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "orientation_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "LIGHT ENGINE",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false,
+   "hold": {
+    "kind": "slider",
+    "origin": [
+     152.399994,
+     101.599998,
+     152.399994
+    ],
+    "axis": [
+     0.0,
+     -1.0,
+     0.0
+    ],
+    "position": 0.0,
+    "limited": true,
+    "lower": 0.0,
+    "upper": 160.0
+   }
+  },
+  {
+   "id": 7,
+   "definition_key": "2p/box-light/bottom-plate",
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -3496,9 +3601,9 @@
    "include_in_bom": true
   },
   {
-   "id": 6,
+   "id": 8,
    "definition_key": "2p/box-light/left-plate",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -3521,9 +3626,9 @@
    "include_in_bom": true
   },
   {
-   "id": 7,
+   "id": 9,
    "definition_key": "2p/box-light/right-plate",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -3546,9 +3651,9 @@
    "include_in_bom": true
   },
   {
-   "id": 8,
+   "id": 10,
    "definition_key": "2p/box-light/top-plate",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -3571,9 +3676,9 @@
    "include_in_bom": true
   },
   {
-   "id": 9,
+   "id": 11,
    "definition_key": "2p/box-light/diffuser",
-   "parent_instance": 0,
+   "parent_instance": 6,
    "collection": 2,
    "pose": {
     "origin": [
@@ -3596,9 +3701,9 @@
    "include_in_bom": true
   },
   {
-   "id": 10,
+   "id": 12,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -3621,21 +3726,21 @@
    "include_in_bom": true
   },
   {
-   "id": 11,
+   "id": 13,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 12,
    "collection": 1,
    "pose": {
     "origin": [
-     12.35,
-     170.0,
-     5.85
+     0.0,
+     -6.499999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.0,
-     -0.707106781
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SCREW BOTTOM-LEFT y170 down",
@@ -3655,21 +3760,21 @@
    "include_in_bom": false
   },
   {
-   "id": 13,
+   "id": 15,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 12,
    "collection": 1,
    "pose": {
     "origin": [
-     5.85,
-     170.0,
-     12.35
+     -6.499999997,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     0.5,
+     -0.5
     ]
    },
    "name": "SCREW BOTTOM-LEFT y170 side",
@@ -3689,9 +3794,9 @@
    "include_in_bom": false
   },
   {
-   "id": 15,
+   "id": 17,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -3714,21 +3819,21 @@
    "include_in_bom": true
   },
   {
-   "id": 16,
+   "id": 18,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 17,
    "collection": 1,
    "pose": {
     "origin": [
-     12.35,
-     225.0,
-     5.85
+     0.0,
+     -6.499999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.0,
-     -0.707106781
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SCREW BOTTOM-LEFT y225 down",
@@ -3748,21 +3853,21 @@
    "include_in_bom": false
   },
   {
-   "id": 18,
+   "id": 20,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 17,
    "collection": 1,
    "pose": {
     "origin": [
-     5.85,
-     225.0,
-     12.35
+     -6.499999997,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     0.5,
+     -0.5
     ]
    },
    "name": "SCREW BOTTOM-LEFT y225 side",
@@ -3782,9 +3887,9 @@
    "include_in_bom": false
   },
   {
-   "id": 20,
+   "id": 22,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -3807,21 +3912,21 @@
    "include_in_bom": true
   },
   {
-   "id": 21,
+   "id": 23,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 22,
    "collection": 1,
    "pose": {
     "origin": [
-     12.35,
-     280.0,
-     5.85
+     0.0,
+     -6.499999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.0,
-     -0.707106781
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SCREW BOTTOM-LEFT y280 down",
@@ -3841,21 +3946,21 @@
    "include_in_bom": false
   },
   {
-   "id": 23,
+   "id": 25,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 22,
    "collection": 1,
    "pose": {
     "origin": [
-     5.85,
-     280.0,
-     12.35
+     -6.499999997,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     0.5,
+     -0.5
     ]
    },
    "name": "SCREW BOTTOM-LEFT y280 side",
@@ -3875,9 +3980,9 @@
    "include_in_bom": false
   },
   {
-   "id": 25,
+   "id": 27,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -3900,21 +4005,21 @@
    "include_in_bom": true
   },
   {
-   "id": 26,
+   "id": 28,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 27,
    "collection": 1,
    "pose": {
     "origin": [
-     292.45,
-     170.0,
-     5.85
+     0.0,
+     -6.499999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.0,
-     -0.707106781
+     0.5,
+     -0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SCREW BOTTOM-RIGHT y170 down",
@@ -3934,21 +4039,21 @@
    "include_in_bom": false
   },
   {
-   "id": 28,
+   "id": 30,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 27,
    "collection": 1,
    "pose": {
     "origin": [
-     298.950012,
-     170.0,
-     12.35
+     -6.500011997,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SCREW BOTTOM-RIGHT y170 side",
@@ -3968,9 +4073,9 @@
    "include_in_bom": false
   },
   {
-   "id": 30,
+   "id": 32,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -3993,21 +4098,21 @@
    "include_in_bom": true
   },
   {
-   "id": 31,
+   "id": 33,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 32,
    "collection": 1,
    "pose": {
     "origin": [
-     292.45,
-     225.0,
-     5.85
+     0.0,
+     -6.499999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.0,
-     -0.707106781
+     0.5,
+     -0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SCREW BOTTOM-RIGHT y225 down",
@@ -4027,21 +4132,21 @@
    "include_in_bom": false
   },
   {
-   "id": 33,
+   "id": 35,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 32,
    "collection": 1,
    "pose": {
     "origin": [
-     298.950012,
-     225.0,
-     12.35
+     -6.500011997,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SCREW BOTTOM-RIGHT y225 side",
@@ -4061,9 +4166,9 @@
    "include_in_bom": false
   },
   {
-   "id": 35,
+   "id": 37,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4086,21 +4191,21 @@
    "include_in_bom": true
   },
   {
-   "id": 36,
+   "id": 38,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 37,
    "collection": 1,
    "pose": {
     "origin": [
-     292.45,
-     280.0,
-     5.85
+     0.0,
+     -6.499999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.0,
-     -0.707106781
+     0.5,
+     -0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SCREW BOTTOM-RIGHT y280 down",
@@ -4120,21 +4225,21 @@
    "include_in_bom": false
   },
   {
-   "id": 38,
+   "id": 40,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 37,
    "collection": 1,
    "pose": {
     "origin": [
-     298.950012,
-     280.0,
-     12.35
+     -6.500011997,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SCREW BOTTOM-RIGHT y280 side",
@@ -4154,9 +4259,9 @@
    "include_in_bom": false
   },
   {
-   "id": 40,
+   "id": 42,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4179,21 +4284,21 @@
    "include_in_bom": true
   },
   {
-   "id": 41,
+   "id": 43,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 42,
    "collection": 1,
    "pose": {
     "origin": [
-     12.35,
-     170.0,
-     298.950012
+     0.0,
+     -6.499999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.0,
-     0.707106781,
-     0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SCREW TOP-LEFT y170 up",
@@ -4213,21 +4318,21 @@
    "include_in_bom": false
   },
   {
-   "id": 43,
+   "id": 45,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 42,
    "collection": 1,
    "pose": {
     "origin": [
-     5.85,
-     170.0,
-     292.450012
+     -6.499999997,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.707106781,
-     0.0
+     0.5,
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SCREW TOP-LEFT y170 side",
@@ -4247,9 +4352,9 @@
    "include_in_bom": false
   },
   {
-   "id": 45,
+   "id": 47,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4272,21 +4377,21 @@
    "include_in_bom": true
   },
   {
-   "id": 46,
+   "id": 48,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 47,
    "collection": 1,
    "pose": {
     "origin": [
-     12.35,
-     225.0,
-     298.950012
+     0.0,
+     -6.499999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.0,
-     0.707106781,
-     0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SCREW TOP-LEFT y225 up",
@@ -4306,21 +4411,21 @@
    "include_in_bom": false
   },
   {
-   "id": 48,
+   "id": 50,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 47,
    "collection": 1,
    "pose": {
     "origin": [
-     5.85,
-     225.0,
-     292.450012
+     -6.499999997,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.707106781,
-     0.0
+     0.5,
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SCREW TOP-LEFT y225 side",
@@ -4340,9 +4445,9 @@
    "include_in_bom": false
   },
   {
-   "id": 50,
+   "id": 52,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4365,21 +4470,21 @@
    "include_in_bom": true
   },
   {
-   "id": 51,
+   "id": 53,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 52,
    "collection": 1,
    "pose": {
     "origin": [
-     12.35,
-     280.0,
-     298.950012
+     0.0,
+     -6.499999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.0,
-     0.707106781,
-     0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SCREW TOP-LEFT y280 up",
@@ -4399,21 +4504,21 @@
    "include_in_bom": false
   },
   {
-   "id": 53,
+   "id": 55,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 52,
    "collection": 1,
    "pose": {
     "origin": [
-     5.85,
-     280.0,
-     292.450012
+     -6.499999997,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.707106781,
-     0.0
+     0.5,
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SCREW TOP-LEFT y280 side",
@@ -4433,9 +4538,9 @@
    "include_in_bom": false
   },
   {
-   "id": 55,
+   "id": 57,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4458,21 +4563,21 @@
    "include_in_bom": true
   },
   {
-   "id": 56,
+   "id": 58,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 57,
    "collection": 1,
    "pose": {
     "origin": [
-     292.45,
-     170.0,
-     298.950012
+     0.0,
+     -6.499999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.0,
-     0.707106781,
-     0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SCREW TOP-RIGHT y170 up",
@@ -4492,21 +4597,21 @@
    "include_in_bom": false
   },
   {
-   "id": 58,
+   "id": 60,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 57,
    "collection": 1,
    "pose": {
     "origin": [
-     298.950012,
-     170.0,
-     292.450012
+     -6.500011997,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     0.5,
+     -0.5
     ]
    },
    "name": "SCREW TOP-RIGHT y170 side",
@@ -4526,9 +4631,9 @@
    "include_in_bom": false
   },
   {
-   "id": 60,
+   "id": 62,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4551,21 +4656,21 @@
    "include_in_bom": true
   },
   {
-   "id": 61,
+   "id": 63,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 62,
    "collection": 1,
    "pose": {
     "origin": [
-     292.45,
-     225.0,
-     298.950012
+     0.0,
+     -6.499999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.0,
-     0.707106781,
-     0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SCREW TOP-RIGHT y225 up",
@@ -4585,21 +4690,21 @@
    "include_in_bom": false
   },
   {
-   "id": 63,
+   "id": 65,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 62,
    "collection": 1,
    "pose": {
     "origin": [
-     298.950012,
-     225.0,
-     292.450012
+     -6.500011997,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     0.5,
+     -0.5
     ]
    },
    "name": "SCREW TOP-RIGHT y225 side",
@@ -4619,9 +4724,9 @@
    "include_in_bom": false
   },
   {
-   "id": 65,
+   "id": 67,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 5,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4644,21 +4749,21 @@
    "include_in_bom": true
   },
   {
-   "id": 66,
+   "id": 68,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 67,
    "collection": 1,
    "pose": {
     "origin": [
-     292.45,
-     280.0,
-     298.950012
+     0.0,
+     -6.499999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.0,
-     0.707106781,
-     0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SCREW TOP-RIGHT y280 up",
@@ -4678,21 +4783,21 @@
    "include_in_bom": false
   },
   {
-   "id": 68,
+   "id": 70,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 67,
    "collection": 1,
    "pose": {
     "origin": [
-     298.950012,
-     280.0,
-     292.450012
+     -6.500011997,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     0.5,
+     -0.5
     ]
    },
    "name": "SCREW TOP-RIGHT y280 side",
@@ -4712,9 +4817,9 @@
    "include_in_bom": false
   },
   {
-   "id": 70,
+   "id": 72,
    "definition_key": "mcmaster/91585A214",
-   "parent_instance": 0,
+   "parent_instance": 8,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4737,9 +4842,9 @@
    "include_in_bom": true
   },
   {
-   "id": 73,
+   "id": 75,
    "definition_key": "mcmaster/91585A214",
-   "parent_instance": 0,
+   "parent_instance": 8,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4762,9 +4867,9 @@
    "include_in_bom": true
   },
   {
-   "id": 76,
+   "id": 78,
    "definition_key": "mcmaster/91585A214",
-   "parent_instance": 0,
+   "parent_instance": 8,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4787,9 +4892,9 @@
    "include_in_bom": true
   },
   {
-   "id": 79,
+   "id": 81,
    "definition_key": "mcmaster/91585A214",
-   "parent_instance": 0,
+   "parent_instance": 8,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4812,9 +4917,9 @@
    "include_in_bom": true
   },
   {
-   "id": 82,
+   "id": 84,
    "definition_key": "mcmaster/91585A214",
-   "parent_instance": 0,
+   "parent_instance": 9,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4837,9 +4942,9 @@
    "include_in_bom": true
   },
   {
-   "id": 85,
+   "id": 87,
    "definition_key": "mcmaster/91585A214",
-   "parent_instance": 0,
+   "parent_instance": 9,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4862,9 +4967,9 @@
    "include_in_bom": true
   },
   {
-   "id": 88,
+   "id": 90,
    "definition_key": "mcmaster/91585A214",
-   "parent_instance": 0,
+   "parent_instance": 9,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4887,9 +4992,9 @@
    "include_in_bom": true
   },
   {
-   "id": 91,
+   "id": 93,
    "definition_key": "mcmaster/91585A214",
-   "parent_instance": 0,
+   "parent_instance": 9,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4912,9 +5017,9 @@
    "include_in_bom": true
   },
   {
-   "id": 94,
+   "id": 96,
    "definition_key": "mcmaster/9540K702",
-   "parent_instance": 0,
+   "parent_instance": 7,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4937,21 +5042,21 @@
    "include_in_bom": true
   },
   {
-   "id": 95,
+   "id": 97,
    "definition_key": "mcmaster/92855A309",
-   "parent_instance": 0,
+   "parent_instance": 96,
    "collection": 1,
    "pose": {
     "origin": [
-     25.4,
-     25.4,
-     -0.966
+     0.0,
+     -3.399999998,
+     0.0
     ],
     "orientation_wxyz": [
-     0.0,
-     0.707106781,
-     0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "FOOT SCREW 1",
@@ -4962,9 +5067,9 @@
    "include_in_bom": true
   },
   {
-   "id": 97,
+   "id": 99,
    "definition_key": "mcmaster/9540K702",
-   "parent_instance": 0,
+   "parent_instance": 7,
    "collection": 1,
    "pose": {
     "origin": [
@@ -4987,21 +5092,21 @@
    "include_in_bom": true
   },
   {
-   "id": 98,
+   "id": 100,
    "definition_key": "mcmaster/92855A309",
-   "parent_instance": 0,
+   "parent_instance": 99,
    "collection": 1,
    "pose": {
     "origin": [
-     25.4,
-     279.4,
-     -0.966
+     0.0,
+     -3.399999998,
+     0.0
     ],
     "orientation_wxyz": [
-     0.0,
-     0.707106781,
-     0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "FOOT SCREW 2",
@@ -5012,9 +5117,9 @@
    "include_in_bom": true
   },
   {
-   "id": 100,
+   "id": 102,
    "definition_key": "mcmaster/9540K702",
-   "parent_instance": 0,
+   "parent_instance": 7,
    "collection": 1,
    "pose": {
     "origin": [
@@ -5037,21 +5142,21 @@
    "include_in_bom": true
   },
   {
-   "id": 101,
+   "id": 103,
    "definition_key": "mcmaster/92855A309",
-   "parent_instance": 0,
+   "parent_instance": 102,
    "collection": 1,
    "pose": {
     "origin": [
-     279.4,
-     25.4,
-     -0.966
+     0.0,
+     -3.399999998,
+     0.0
     ],
     "orientation_wxyz": [
-     0.0,
-     0.707106781,
-     0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "FOOT SCREW 3",
@@ -5062,9 +5167,9 @@
    "include_in_bom": true
   },
   {
-   "id": 103,
+   "id": 105,
    "definition_key": "mcmaster/9540K702",
-   "parent_instance": 0,
+   "parent_instance": 7,
    "collection": 1,
    "pose": {
     "origin": [
@@ -5087,21 +5192,21 @@
    "include_in_bom": true
   },
   {
-   "id": 104,
+   "id": 106,
    "definition_key": "mcmaster/92855A309",
-   "parent_instance": 0,
+   "parent_instance": 105,
    "collection": 1,
    "pose": {
     "origin": [
-     279.4,
-     279.4,
-     -0.966
+     0.0,
+     -3.399999998,
+     0.0
     ],
     "orientation_wxyz": [
-     0.0,
-     0.707106781,
-     0.707106781,
-     0.0
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "FOOT SCREW 4",
@@ -5112,9 +5217,9 @@
    "include_in_bom": true
   },
   {
-   "id": 106,
+   "id": 108,
    "definition_key": "mcmaster/5969N14/upright-291.7",
-   "parent_instance": 0,
+   "parent_instance": 6,
    "collection": 2,
    "pose": {
     "origin": [
@@ -5137,9 +5242,9 @@
    "include_in_bom": true
   },
   {
-   "id": 107,
+   "id": 109,
    "definition_key": "mcmaster/5969N14/upright-291.7",
-   "parent_instance": 0,
+   "parent_instance": 6,
    "collection": 2,
    "pose": {
     "origin": [
@@ -5162,21 +5267,21 @@
    "include_in_bom": true
   },
   {
-   "id": 108,
+   "id": 110,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 108,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     148.95,
-     12.35
+     -140.050005926,
+     11.000002994,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     0.5,
-     0.5,
-     0.5
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
     ]
    },
    "name": "UPRIGHT BRACKET LEFT BOTTOM",
@@ -5187,20 +5292,20 @@
    "include_in_bom": true
   },
   {
-   "id": 109,
+   "id": 111,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 110,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     148.95,
-     5.85
+     0.0,
+     -6.5,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
      0.0,
      0.0,
+     -0.707106781,
      -0.707106781
     ]
    },
@@ -5221,21 +5326,21 @@
    "include_in_bom": false
   },
   {
-   "id": 111,
+   "id": 113,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 110,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     142.449997,
-     12.35
+     -6.500003,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
      0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SLOT SCREW UPRIGHT LEFT BOTTOM",
@@ -5255,19 +5360,19 @@
    "include_in_bom": false
   },
   {
-   "id": 112,
+   "id": 114,
    "definition_key": "mcmaster/5969N21",
-   "parent_instance": 0,
+   "parent_instance": 110,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     141.449997,
-     12.35
+     -7.500003,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
      0.0,
+     -0.707106781,
      -0.707106781,
      0.0
     ]
@@ -5289,21 +5394,21 @@
    "include_in_bom": false
   },
   {
-   "id": 114,
+   "id": 116,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 109,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     148.95,
-     12.35
+     -140.050005926,
+     11.000002994,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     0.5,
-     0.5,
-     0.5
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
     ]
    },
    "name": "UPRIGHT BRACKET RIGHT BOTTOM",
@@ -5314,20 +5419,20 @@
    "include_in_bom": true
   },
   {
-   "id": 115,
+   "id": 117,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 116,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     148.95,
-     5.85
+     0.0,
+     -6.5,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
      0.0,
      0.0,
+     -0.707106781,
      -0.707106781
     ]
    },
@@ -5348,21 +5453,21 @@
    "include_in_bom": false
   },
   {
-   "id": 117,
+   "id": 119,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 116,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     142.449997,
-     12.35
+     -6.500003,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
      0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "SLOT SCREW UPRIGHT RIGHT BOTTOM",
@@ -5382,19 +5487,19 @@
    "include_in_bom": false
   },
   {
-   "id": 118,
+   "id": 120,
    "definition_key": "mcmaster/5969N21",
-   "parent_instance": 0,
+   "parent_instance": 116,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     141.449997,
-     12.35
+     -7.500003,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
      0.0,
+     -0.707106781,
      -0.707106781,
      0.0
     ]
@@ -5416,21 +5521,21 @@
    "include_in_bom": false
   },
   {
-   "id": 120,
+   "id": 122,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 108,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     148.95,
-     292.450012
+     140.050005926,
+     11.000002994,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     0.5
+     0.707106781,
+     0.0,
+     0.0,
+     0.707106781
     ]
    },
    "name": "UPRIGHT BRACKET LEFT TOP",
@@ -5441,20 +5546,20 @@
    "include_in_bom": true
   },
   {
-   "id": 121,
+   "id": 123,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 122,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     148.95,
-     298.950012
+     0.0,
+     -6.5,
+     0.0
     ],
     "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
      0.0,
-     0.707106781,
-     0.707106781,
      0.0
     ]
    },
@@ -5475,20 +5580,20 @@
    "include_in_bom": false
   },
   {
-   "id": 123,
+   "id": 125,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 122,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     142.449997,
-     292.450012
+     -6.500003,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
      0.5,
      -0.5,
-     -0.5,
+     0.5,
      -0.5
     ]
    },
@@ -5509,21 +5614,21 @@
    "include_in_bom": false
   },
   {
-   "id": 124,
+   "id": 126,
    "definition_key": "mcmaster/5969N21",
-   "parent_instance": 0,
+   "parent_instance": 122,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     141.449997,
-     292.450012
+     -7.500003,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
      0.707106781,
      0.0,
-     -0.707106781,
-     0.0
+     0.0,
+     -0.707106781
     ]
    },
    "name": "SLOT NUT UPRIGHT LEFT TOP",
@@ -5543,21 +5648,21 @@
    "include_in_bom": false
   },
   {
-   "id": 126,
+   "id": 128,
    "definition_key": "mcmaster/5969N42",
-   "parent_instance": 0,
+   "parent_instance": 109,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     148.95,
-     292.450012
+     140.050005926,
+     11.000002994,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     0.5
+     0.707106781,
+     0.0,
+     0.0,
+     0.707106781
     ]
    },
    "name": "UPRIGHT BRACKET RIGHT TOP",
@@ -5568,20 +5673,20 @@
    "include_in_bom": true
   },
   {
-   "id": 127,
+   "id": 129,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 128,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     148.95,
-     298.950012
+     0.0,
+     -6.5,
+     0.0
     ],
     "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
      0.0,
-     0.707106781,
-     0.707106781,
      0.0
     ]
    },
@@ -5602,20 +5707,20 @@
    "include_in_bom": false
   },
   {
-   "id": 129,
+   "id": 131,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 128,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     142.449997,
-     292.450012
+     -6.500003,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
      0.5,
      -0.5,
-     -0.5,
+     0.5,
      -0.5
     ]
    },
@@ -5636,21 +5741,21 @@
    "include_in_bom": false
   },
   {
-   "id": 130,
+   "id": 132,
    "definition_key": "mcmaster/5969N21",
-   "parent_instance": 0,
+   "parent_instance": 128,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     141.449997,
-     292.450012
+     -7.500003,
+     0.0,
+     0.0
     ],
     "orientation_wxyz": [
      0.707106781,
      0.0,
-     -0.707106781,
-     0.0
+     0.0,
+     -0.707106781
     ]
    },
    "name": "SLOT NUT UPRIGHT RIGHT TOP",
@@ -5670,9 +5775,9 @@
    "include_in_bom": false
   },
   {
-   "id": 132,
+   "id": 134,
    "definition_key": "adafruit/2278",
-   "parent_instance": 0,
+   "parent_instance": 6,
    "collection": 2,
    "pose": {
     "origin": [
@@ -5695,15 +5800,15 @@
    "include_in_bom": true
   },
   {
-   "id": 133,
+   "id": 135,
    "definition_key": "mcmaster/5969N36",
-   "parent_instance": 0,
+   "parent_instance": 134,
    "collection": 2,
    "pose": {
     "origin": [
-     34.899994,
-     131.949997,
-     39.400006
+     -117.5,
+     1.0,
+     -49.0
     ],
     "orientation_wxyz": [
      0.707106781,
@@ -5720,21 +5825,21 @@
    "include_in_bom": true
   },
   {
-   "id": 134,
+   "id": 136,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 135,
    "collection": 2,
    "pose": {
     "origin": [
-     39.899994,
-     130.449997,
-     39.400006
+     4.999999997,
+     0.0,
+     -1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
     ]
    },
    "name": "SCREW PANEL LOWER LEFT LOW",
@@ -5754,21 +5859,21 @@
    "include_in_bom": false
   },
   {
-   "id": 136,
+   "id": 138,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 135,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     133.449997,
-     39.400006
+     -14.999993992,
+     0.0,
+     1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     0.5,
-     0.5,
-     -0.5
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
     ]
    },
    "name": "SLOT SCREW PANEL LOWER LEFT LOW",
@@ -5788,21 +5893,21 @@
    "include_in_bom": false
   },
   {
-   "id": 137,
+   "id": 139,
    "definition_key": "mcmaster/5969N21",
-   "parent_instance": 0,
+   "parent_instance": 135,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     134.449997,
-     39.400006
+     -14.999993992,
+     0.0,
+     2.499999999
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SLOT NUT PANEL LOWER LEFT LOW",
@@ -5822,15 +5927,15 @@
    "include_in_bom": false
   },
   {
-   "id": 139,
+   "id": 141,
    "definition_key": "mcmaster/5969N36",
-   "parent_instance": 0,
+   "parent_instance": 134,
    "collection": 2,
    "pose": {
     "origin": [
-     34.899994,
-     131.949997,
-     137.400006
+     -117.5,
+     1.0,
+     49.0
     ],
     "orientation_wxyz": [
      0.707106781,
@@ -5847,21 +5952,21 @@
    "include_in_bom": true
   },
   {
-   "id": 140,
+   "id": 142,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 141,
    "collection": 2,
    "pose": {
     "origin": [
-     39.899994,
-     130.449997,
-     137.400006
+     4.999999997,
+     0.0,
+     -1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
     ]
    },
    "name": "SCREW PANEL LOWER LEFT HIGH",
@@ -5881,21 +5986,21 @@
    "include_in_bom": false
   },
   {
-   "id": 142,
+   "id": 144,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 141,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     133.449997,
-     137.400006
+     -14.999993992,
+     0.0,
+     1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     0.5,
-     0.5,
-     -0.5
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
     ]
    },
    "name": "SLOT SCREW PANEL LOWER LEFT HIGH",
@@ -5915,21 +6020,21 @@
    "include_in_bom": false
   },
   {
-   "id": 143,
+   "id": 145,
    "definition_key": "mcmaster/5969N21",
-   "parent_instance": 0,
+   "parent_instance": 141,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     134.449997,
-     137.400006
+     -14.999993992,
+     0.0,
+     2.499999999
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SLOT NUT PANEL LOWER LEFT HIGH",
@@ -5949,15 +6054,15 @@
    "include_in_bom": false
   },
   {
-   "id": 145,
+   "id": 147,
    "definition_key": "mcmaster/5969N36",
-   "parent_instance": 0,
+   "parent_instance": 134,
    "collection": 2,
    "pose": {
     "origin": [
-     269.899994,
-     131.949997,
-     39.400006
+     117.5,
+     1.0,
+     -49.0
     ],
     "orientation_wxyz": [
      0.707106781,
@@ -5974,21 +6079,21 @@
    "include_in_bom": true
   },
   {
-   "id": 146,
+   "id": 148,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 147,
    "collection": 2,
    "pose": {
     "origin": [
-     264.899994,
-     130.449997,
-     39.400006
+     -4.999999997,
+     0.0,
+     -1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
     ]
    },
    "name": "SCREW PANEL LOWER RIGHT LOW",
@@ -6008,21 +6113,21 @@
    "include_in_bom": false
   },
   {
-   "id": 148,
+   "id": 150,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 147,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     133.449997,
-     39.400006
+     15.000005992,
+     0.0,
+     1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     0.5,
-     0.5,
-     -0.5
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
     ]
    },
    "name": "SLOT SCREW PANEL LOWER RIGHT LOW",
@@ -6042,21 +6147,21 @@
    "include_in_bom": false
   },
   {
-   "id": 149,
+   "id": 151,
    "definition_key": "mcmaster/5969N21",
-   "parent_instance": 0,
+   "parent_instance": 147,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     134.449997,
-     39.400006
+     15.000005992,
+     0.0,
+     2.499999999
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SLOT NUT PANEL LOWER RIGHT LOW",
@@ -6076,15 +6181,15 @@
    "include_in_bom": false
   },
   {
-   "id": 151,
+   "id": 153,
    "definition_key": "mcmaster/5969N36",
-   "parent_instance": 0,
+   "parent_instance": 134,
    "collection": 2,
    "pose": {
     "origin": [
-     269.899994,
-     131.949997,
-     137.400006
+     117.5,
+     1.0,
+     49.0
     ],
     "orientation_wxyz": [
      0.707106781,
@@ -6101,21 +6206,21 @@
    "include_in_bom": true
   },
   {
-   "id": 152,
+   "id": 154,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 153,
    "collection": 2,
    "pose": {
     "origin": [
-     264.899994,
-     130.449997,
-     137.400006
+     -4.999999997,
+     0.0,
+     -1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
     ]
    },
    "name": "SCREW PANEL LOWER RIGHT HIGH",
@@ -6135,21 +6240,21 @@
    "include_in_bom": false
   },
   {
-   "id": 154,
+   "id": 156,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 153,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     133.449997,
-     137.400006
+     15.000005992,
+     0.0,
+     1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     0.5,
-     0.5,
-     -0.5
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
     ]
    },
    "name": "SLOT SCREW PANEL LOWER RIGHT HIGH",
@@ -6169,21 +6274,21 @@
    "include_in_bom": false
   },
   {
-   "id": 155,
+   "id": 157,
    "definition_key": "mcmaster/5969N21",
-   "parent_instance": 0,
+   "parent_instance": 153,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     134.449997,
-     137.400006
+     15.000005992,
+     0.0,
+     2.499999999
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SLOT NUT PANEL LOWER RIGHT HIGH",
@@ -6203,9 +6308,9 @@
    "include_in_bom": false
   },
   {
-   "id": 157,
+   "id": 159,
    "definition_key": "adafruit/2278",
-   "parent_instance": 0,
+   "parent_instance": 6,
    "collection": 2,
    "pose": {
     "origin": [
@@ -6228,15 +6333,15 @@
    "include_in_bom": true
   },
   {
-   "id": 158,
+   "id": 160,
    "definition_key": "mcmaster/5969N36",
-   "parent_instance": 0,
+   "parent_instance": 159,
    "collection": 2,
    "pose": {
     "origin": [
-     34.899994,
-     131.949997,
-     167.400006
+     -117.5,
+     1.0,
+     -49.0
     ],
     "orientation_wxyz": [
      0.707106781,
@@ -6253,21 +6358,21 @@
    "include_in_bom": true
   },
   {
-   "id": 159,
+   "id": 161,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 160,
    "collection": 2,
    "pose": {
     "origin": [
-     39.899994,
-     130.449997,
-     167.400006
+     4.999999997,
+     0.0,
+     -1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
     ]
    },
    "name": "SCREW PANEL UPPER LEFT LOW",
@@ -6287,21 +6392,21 @@
    "include_in_bom": false
   },
   {
-   "id": 161,
+   "id": 163,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 160,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     133.449997,
-     167.400006
+     -14.999993992,
+     0.0,
+     1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     0.5,
-     0.5,
-     -0.5
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
     ]
    },
    "name": "SLOT SCREW PANEL UPPER LEFT LOW",
@@ -6321,21 +6426,21 @@
    "include_in_bom": false
   },
   {
-   "id": 162,
+   "id": 164,
    "definition_key": "mcmaster/5969N21",
-   "parent_instance": 0,
+   "parent_instance": 160,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     134.449997,
-     167.400006
+     -14.999993992,
+     0.0,
+     2.499999999
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SLOT NUT PANEL UPPER LEFT LOW",
@@ -6355,15 +6460,15 @@
    "include_in_bom": false
   },
   {
-   "id": 164,
+   "id": 166,
    "definition_key": "mcmaster/5969N36",
-   "parent_instance": 0,
+   "parent_instance": 159,
    "collection": 2,
    "pose": {
     "origin": [
-     34.899994,
-     131.949997,
-     265.400006
+     -117.5,
+     1.0,
+     49.0
     ],
     "orientation_wxyz": [
      0.707106781,
@@ -6380,21 +6485,21 @@
    "include_in_bom": true
   },
   {
-   "id": 165,
+   "id": 167,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 166,
    "collection": 2,
    "pose": {
     "origin": [
-     39.899994,
-     130.449997,
-     265.400006
+     4.999999997,
+     0.0,
+     -1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
     ]
    },
    "name": "SCREW PANEL UPPER LEFT HIGH",
@@ -6414,21 +6519,21 @@
    "include_in_bom": false
   },
   {
-   "id": 167,
+   "id": 169,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 166,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     133.449997,
-     265.400006
+     -14.999993992,
+     0.0,
+     1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     0.5,
-     0.5,
-     -0.5
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
     ]
    },
    "name": "SLOT SCREW PANEL UPPER LEFT HIGH",
@@ -6448,21 +6553,21 @@
    "include_in_bom": false
   },
   {
-   "id": 168,
+   "id": 170,
    "definition_key": "mcmaster/5969N21",
-   "parent_instance": 0,
+   "parent_instance": 166,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     134.449997,
-     265.400006
+     -14.999993992,
+     0.0,
+     2.499999999
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SLOT NUT PANEL UPPER LEFT HIGH",
@@ -6482,15 +6587,15 @@
    "include_in_bom": false
   },
   {
-   "id": 170,
+   "id": 172,
    "definition_key": "mcmaster/5969N36",
-   "parent_instance": 0,
+   "parent_instance": 159,
    "collection": 2,
    "pose": {
     "origin": [
-     269.899994,
-     131.949997,
-     167.400006
+     117.5,
+     1.0,
+     -49.0
     ],
     "orientation_wxyz": [
      0.707106781,
@@ -6507,21 +6612,21 @@
    "include_in_bom": true
   },
   {
-   "id": 171,
+   "id": 173,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 172,
    "collection": 2,
    "pose": {
     "origin": [
-     264.899994,
-     130.449997,
-     167.400006
+     -4.999999997,
+     0.0,
+     -1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
     ]
    },
    "name": "SCREW PANEL UPPER RIGHT LOW",
@@ -6541,21 +6646,21 @@
    "include_in_bom": false
   },
   {
-   "id": 173,
+   "id": 175,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 172,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     133.449997,
-     167.400006
+     15.000005992,
+     0.0,
+     1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     0.5,
-     0.5,
-     -0.5
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
     ]
    },
    "name": "SLOT SCREW PANEL UPPER RIGHT LOW",
@@ -6575,21 +6680,21 @@
    "include_in_bom": false
   },
   {
-   "id": 174,
+   "id": 176,
    "definition_key": "mcmaster/5969N21",
-   "parent_instance": 0,
+   "parent_instance": 172,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     134.449997,
-     167.400006
+     15.000005992,
+     0.0,
+     2.499999999
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SLOT NUT PANEL UPPER RIGHT LOW",
@@ -6609,15 +6714,15 @@
    "include_in_bom": false
   },
   {
-   "id": 176,
+   "id": 178,
    "definition_key": "mcmaster/5969N36",
-   "parent_instance": 0,
+   "parent_instance": 159,
    "collection": 2,
    "pose": {
     "origin": [
-     269.899994,
-     131.949997,
-     265.400006
+     117.5,
+     1.0,
+     49.0
     ],
     "orientation_wxyz": [
      0.707106781,
@@ -6634,21 +6739,21 @@
    "include_in_bom": true
   },
   {
-   "id": 177,
+   "id": 179,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 178,
    "collection": 2,
    "pose": {
     "origin": [
-     264.899994,
-     130.449997,
-     265.400006
+     -4.999999997,
+     0.0,
+     -1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
     ]
    },
    "name": "SCREW PANEL UPPER RIGHT HIGH",
@@ -6668,21 +6773,21 @@
    "include_in_bom": false
   },
   {
-   "id": 179,
+   "id": 181,
    "definition_key": "mcmaster/5969N25",
-   "parent_instance": 0,
+   "parent_instance": 178,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     133.449997,
-     265.400006
+     15.000005992,
+     0.0,
+     1.499999999
     ],
     "orientation_wxyz": [
-     0.5,
-     0.5,
-     0.5,
-     -0.5
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
     ]
    },
    "name": "SLOT SCREW PANEL UPPER RIGHT HIGH",
@@ -6702,21 +6807,21 @@
    "include_in_bom": false
   },
   {
-   "id": 180,
+   "id": 182,
    "definition_key": "mcmaster/5969N21",
-   "parent_instance": 0,
+   "parent_instance": 178,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     134.449997,
-     265.400006
+     15.000005992,
+     0.0,
+     2.499999999
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     -0.707106781,
-     0.0
+     0.5,
+     0.5,
+     -0.5,
+     -0.5
     ]
    },
    "name": "SLOT NUT PANEL UPPER RIGHT HIGH",
@@ -6736,9 +6841,9 @@
    "include_in_bom": false
   },
   {
-   "id": 182,
+   "id": 184,
    "definition_key": "mcmaster/94180A331",
-   "parent_instance": 0,
+   "parent_instance": 11,
    "collection": 2,
    "pose": {
     "origin": [
@@ -6761,21 +6866,21 @@
    "include_in_bom": true
   },
   {
-   "id": 184,
+   "id": 186,
    "definition_key": "mcmaster/92015A105",
-   "parent_instance": 0,
+   "parent_instance": 184,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     107.95,
-     52.4
+     0.0,
+     0.0,
+     2.584
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     1.0,
+     0.0,
+     0.0,
+     0.0
     ]
    },
    "name": "SET SCREW LEFT z52.4",
@@ -6786,21 +6891,21 @@
    "include_in_bom": true
   },
   {
-   "id": 186,
+   "id": 188,
    "definition_key": "mcmaster/95947A018",
-   "parent_instance": 0,
+   "parent_instance": 108,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     120.45,
-     52.4
+     -100.000005947,
+     -17.499996991,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.0,
-     0.707106781
+     0.5,
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "STANDOFF LEFT z52.4",
@@ -6811,21 +6916,21 @@
    "include_in_bom": true
   },
   {
-   "id": 188,
+   "id": 190,
    "definition_key": "mcmaster/93475A210",
-   "parent_instance": 0,
+   "parent_instance": 108,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     143.199997,
-     52.4
+     -100.000005947,
+     5.249999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
     ]
    },
    "name": "WASHER LEFT z52.4",
@@ -6836,21 +6941,21 @@
    "include_in_bom": true
   },
   {
-   "id": 190,
+   "id": 192,
    "definition_key": "mcmaster/91292A115",
-   "parent_instance": 0,
+   "parent_instance": 108,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     136.949997,
-     52.4
+     -100.000005947,
+     -0.999999999,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
     ]
    },
    "name": "M3x16 LEFT z52.4",
@@ -6861,9 +6966,9 @@
    "include_in_bom": true
   },
   {
-   "id": 192,
+   "id": 194,
    "definition_key": "mcmaster/94180A331",
-   "parent_instance": 0,
+   "parent_instance": 11,
    "collection": 2,
    "pose": {
     "origin": [
@@ -6886,21 +6991,21 @@
    "include_in_bom": true
   },
   {
-   "id": 194,
+   "id": 196,
    "definition_key": "mcmaster/92015A105",
-   "parent_instance": 0,
+   "parent_instance": 194,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     107.95,
-     152.4
+     0.0,
+     0.0,
+     2.584
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     1.0,
+     0.0,
+     0.0,
+     0.0
     ]
    },
    "name": "SET SCREW LEFT z152.4",
@@ -6911,21 +7016,21 @@
    "include_in_bom": true
   },
   {
-   "id": 196,
+   "id": 198,
    "definition_key": "mcmaster/95947A018",
-   "parent_instance": 0,
+   "parent_instance": 108,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     120.45,
-     152.4
+     -6e-06,
+     -17.499996991,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.0,
-     0.707106781
+     0.5,
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "STANDOFF LEFT z152.4",
@@ -6936,21 +7041,21 @@
    "include_in_bom": true
   },
   {
-   "id": 198,
+   "id": 200,
    "definition_key": "mcmaster/93475A210",
-   "parent_instance": 0,
+   "parent_instance": 108,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     143.199997,
-     152.4
+     -6e-06,
+     5.249999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
     ]
    },
    "name": "WASHER LEFT z152.4",
@@ -6961,21 +7066,21 @@
    "include_in_bom": true
   },
   {
-   "id": 200,
+   "id": 202,
    "definition_key": "mcmaster/91292A115",
-   "parent_instance": 0,
+   "parent_instance": 108,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     136.949997,
-     152.4
+     -6e-06,
+     -0.999999999,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
     ]
    },
    "name": "M3x16 LEFT z152.4",
@@ -6986,9 +7091,9 @@
    "include_in_bom": true
   },
   {
-   "id": 202,
+   "id": 204,
    "definition_key": "mcmaster/94180A331",
-   "parent_instance": 0,
+   "parent_instance": 11,
    "collection": 2,
    "pose": {
     "origin": [
@@ -7011,21 +7116,21 @@
    "include_in_bom": true
   },
   {
-   "id": 204,
+   "id": 206,
    "definition_key": "mcmaster/92015A105",
-   "parent_instance": 0,
+   "parent_instance": 204,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     107.95,
-     252.4
+     0.0,
+     0.0,
+     2.584
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     1.0,
+     0.0,
+     0.0,
+     0.0
     ]
    },
    "name": "SET SCREW LEFT z252.4",
@@ -7036,21 +7141,21 @@
    "include_in_bom": true
   },
   {
-   "id": 206,
+   "id": 208,
    "definition_key": "mcmaster/95947A018",
-   "parent_instance": 0,
+   "parent_instance": 108,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     120.45,
-     252.4
+     99.999993947,
+     -17.499996991,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.0,
-     0.707106781
+     0.5,
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "STANDOFF LEFT z252.4",
@@ -7061,21 +7166,21 @@
    "include_in_bom": true
   },
   {
-   "id": 208,
+   "id": 210,
    "definition_key": "mcmaster/93475A210",
-   "parent_instance": 0,
+   "parent_instance": 108,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     143.199997,
-     252.4
+     99.999993947,
+     5.249999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
     ]
    },
    "name": "WASHER LEFT z252.4",
@@ -7086,21 +7191,21 @@
    "include_in_bom": true
   },
   {
-   "id": 210,
+   "id": 212,
    "definition_key": "mcmaster/91292A115",
-   "parent_instance": 0,
+   "parent_instance": 108,
    "collection": 2,
    "pose": {
     "origin": [
-     19.9,
-     136.949997,
-     252.4
+     99.999993947,
+     -0.999999999,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
     ]
    },
    "name": "M3x16 LEFT z252.4",
@@ -7111,9 +7216,9 @@
    "include_in_bom": true
   },
   {
-   "id": 212,
+   "id": 214,
    "definition_key": "mcmaster/94180A331",
-   "parent_instance": 0,
+   "parent_instance": 11,
    "collection": 2,
    "pose": {
     "origin": [
@@ -7136,21 +7241,21 @@
    "include_in_bom": true
   },
   {
-   "id": 214,
+   "id": 216,
    "definition_key": "mcmaster/92015A105",
-   "parent_instance": 0,
+   "parent_instance": 214,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     107.95,
-     52.4
+     0.0,
+     0.0,
+     2.584
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     1.0,
+     0.0,
+     0.0,
+     0.0
     ]
    },
    "name": "SET SCREW RIGHT z52.4",
@@ -7161,21 +7266,21 @@
    "include_in_bom": true
   },
   {
-   "id": 216,
+   "id": 218,
    "definition_key": "mcmaster/95947A018",
-   "parent_instance": 0,
+   "parent_instance": 109,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     120.45,
-     52.4
+     -100.000005947,
+     -17.499996991,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.0,
-     0.707106781
+     0.5,
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "STANDOFF RIGHT z52.4",
@@ -7186,21 +7291,21 @@
    "include_in_bom": true
   },
   {
-   "id": 218,
+   "id": 220,
    "definition_key": "mcmaster/93475A210",
-   "parent_instance": 0,
+   "parent_instance": 109,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     143.199997,
-     52.4
+     -100.000005947,
+     5.249999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
     ]
    },
    "name": "WASHER RIGHT z52.4",
@@ -7211,21 +7316,21 @@
    "include_in_bom": true
   },
   {
-   "id": 220,
+   "id": 222,
    "definition_key": "mcmaster/91292A115",
-   "parent_instance": 0,
+   "parent_instance": 109,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     136.949997,
-     52.4
+     -100.000005947,
+     -0.999999999,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
     ]
    },
    "name": "M3x16 RIGHT z52.4",
@@ -7236,9 +7341,9 @@
    "include_in_bom": true
   },
   {
-   "id": 222,
+   "id": 224,
    "definition_key": "mcmaster/94180A331",
-   "parent_instance": 0,
+   "parent_instance": 11,
    "collection": 2,
    "pose": {
     "origin": [
@@ -7261,21 +7366,21 @@
    "include_in_bom": true
   },
   {
-   "id": 224,
+   "id": 226,
    "definition_key": "mcmaster/92015A105",
-   "parent_instance": 0,
+   "parent_instance": 224,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     107.95,
-     152.4
+     0.0,
+     0.0,
+     2.584
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     1.0,
+     0.0,
+     0.0,
+     0.0
     ]
    },
    "name": "SET SCREW RIGHT z152.4",
@@ -7286,21 +7391,21 @@
    "include_in_bom": true
   },
   {
-   "id": 226,
+   "id": 228,
    "definition_key": "mcmaster/95947A018",
-   "parent_instance": 0,
+   "parent_instance": 109,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     120.45,
-     152.4
+     -6e-06,
+     -17.499996991,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.0,
-     0.707106781
+     0.5,
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "STANDOFF RIGHT z152.4",
@@ -7311,21 +7416,21 @@
    "include_in_bom": true
   },
   {
-   "id": 228,
+   "id": 230,
    "definition_key": "mcmaster/93475A210",
-   "parent_instance": 0,
+   "parent_instance": 109,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     143.199997,
-     152.4
+     -6e-06,
+     5.249999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
     ]
    },
    "name": "WASHER RIGHT z152.4",
@@ -7336,21 +7441,21 @@
    "include_in_bom": true
   },
   {
-   "id": 230,
+   "id": 232,
    "definition_key": "mcmaster/91292A115",
-   "parent_instance": 0,
+   "parent_instance": 109,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     136.949997,
-     152.4
+     -6e-06,
+     -0.999999999,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
     ]
    },
    "name": "M3x16 RIGHT z152.4",
@@ -7361,9 +7466,9 @@
    "include_in_bom": true
   },
   {
-   "id": 232,
+   "id": 234,
    "definition_key": "mcmaster/94180A331",
-   "parent_instance": 0,
+   "parent_instance": 11,
    "collection": 2,
    "pose": {
     "origin": [
@@ -7386,21 +7491,21 @@
    "include_in_bom": true
   },
   {
-   "id": 234,
+   "id": 236,
    "definition_key": "mcmaster/92015A105",
-   "parent_instance": 0,
+   "parent_instance": 234,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     107.95,
-     252.4
+     0.0,
+     0.0,
+     2.584
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     1.0,
+     0.0,
+     0.0,
+     0.0
     ]
    },
    "name": "SET SCREW RIGHT z252.4",
@@ -7411,21 +7516,21 @@
    "include_in_bom": true
   },
   {
-   "id": 236,
+   "id": 238,
    "definition_key": "mcmaster/95947A018",
-   "parent_instance": 0,
+   "parent_instance": 109,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     120.45,
-     252.4
+     99.999993947,
+     -17.499996991,
+     0.0
     ],
     "orientation_wxyz": [
-     0.707106781,
-     0.0,
-     0.0,
-     0.707106781
+     0.5,
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "name": "STANDOFF RIGHT z252.4",
@@ -7436,21 +7541,21 @@
    "include_in_bom": true
   },
   {
-   "id": 238,
+   "id": 240,
    "definition_key": "mcmaster/93475A210",
-   "parent_instance": 0,
+   "parent_instance": 109,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     143.199997,
-     252.4
+     99.999993947,
+     5.249999997,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
     ]
    },
    "name": "WASHER RIGHT z252.4",
@@ -7461,21 +7566,21 @@
    "include_in_bom": true
   },
   {
-   "id": 240,
+   "id": 242,
    "definition_key": "mcmaster/91292A115",
-   "parent_instance": 0,
+   "parent_instance": 109,
    "collection": 2,
    "pose": {
     "origin": [
-     284.9,
-     136.949997,
-     252.4
+     99.999993947,
+     -0.999999999,
+     0.0
     ],
     "orientation_wxyz": [
-     0.5,
-     -0.5,
-     -0.5,
-     -0.5
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
     ]
    },
    "name": "M3x16 RIGHT z252.4",
@@ -7486,15 +7591,15 @@
    "include_in_bom": true
   },
   {
-   "id": 242,
+   "id": 244,
    "definition_key": "adafruit/5778",
-   "parent_instance": 0,
+   "parent_instance": 134,
    "collection": 3,
    "pose": {
     "origin": [
-     202.749994,
-     135.659997,
-     66.175006
+     50.35,
+     4.71,
+     -22.225
     ],
     "orientation_wxyz": [
      0.707106781,
@@ -7511,9 +7616,9 @@
    "include_in_bom": true
   },
   {
-   "id": 243,
+   "id": 245,
    "definition_key": "adafruit/1439",
-   "parent_instance": 0,
+   "parent_instance": 10,
    "collection": 3,
    "pose": {
     "origin": [
@@ -7536,7 +7641,7 @@
    "include_in_bom": true
   },
   {
-   "id": 244,
+   "id": 246,
    "definition_key": "adafruit/4298",
    "parent_instance": 0,
    "collection": 4,
@@ -7563,15 +7668,15 @@
  ],
  "mates": [
   {
-   "id": 12,
+   "id": 14,
    "name": "SCREW BOTTOM-LEFT y170 down: through the bracket into the bottom plate",
    "kind": "fastened",
    "a": {
-    "instance": 11,
+    "instance": 13,
     "port": "thread"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F2-C1"
    },
    "offset_mm": 0.0,
@@ -7580,15 +7685,15 @@
    "seated": true
   },
   {
-   "id": 14,
+   "id": 16,
    "name": "SCREW BOTTOM-LEFT y170 side: through the bracket into the left plate",
    "kind": "fastened",
    "a": {
-    "instance": 13,
+    "instance": 15,
     "port": "thread"
    },
    "b": {
-    "instance": 6,
+    "instance": 8,
     "port": "F6-C1"
    },
    "offset_mm": 0.0,
@@ -7597,15 +7702,15 @@
    "seated": true
   },
   {
-   "id": 17,
+   "id": 19,
    "name": "SCREW BOTTOM-LEFT y225 down: through the bracket into the bottom plate",
    "kind": "fastened",
    "a": {
-    "instance": 16,
+    "instance": 18,
     "port": "thread"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F2-C2"
    },
    "offset_mm": 0.0,
@@ -7614,15 +7719,15 @@
    "seated": true
   },
   {
-   "id": 19,
+   "id": 21,
    "name": "SCREW BOTTOM-LEFT y225 side: through the bracket into the left plate",
    "kind": "fastened",
    "a": {
-    "instance": 18,
+    "instance": 20,
     "port": "thread"
    },
    "b": {
-    "instance": 6,
+    "instance": 8,
     "port": "F6-C2"
    },
    "offset_mm": 0.0,
@@ -7631,15 +7736,15 @@
    "seated": true
   },
   {
-   "id": 22,
+   "id": 24,
    "name": "SCREW BOTTOM-LEFT y280 down: through the bracket into the bottom plate",
    "kind": "fastened",
    "a": {
-    "instance": 21,
+    "instance": 23,
     "port": "thread"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F2-C3"
    },
    "offset_mm": 0.0,
@@ -7648,15 +7753,15 @@
    "seated": true
   },
   {
-   "id": 24,
+   "id": 26,
    "name": "SCREW BOTTOM-LEFT y280 side: through the bracket into the left plate",
    "kind": "fastened",
    "a": {
-    "instance": 23,
+    "instance": 25,
     "port": "thread"
    },
    "b": {
-    "instance": 6,
+    "instance": 8,
     "port": "F6-C3"
    },
    "offset_mm": 0.0,
@@ -7665,15 +7770,15 @@
    "seated": true
   },
   {
-   "id": 27,
+   "id": 29,
    "name": "SCREW BOTTOM-RIGHT y170 down: through the bracket into the bottom plate",
    "kind": "fastened",
    "a": {
-    "instance": 26,
+    "instance": 28,
     "port": "thread"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F2-C4"
    },
    "offset_mm": 0.0,
@@ -7682,15 +7787,15 @@
    "seated": true
   },
   {
-   "id": 29,
+   "id": 31,
    "name": "SCREW BOTTOM-RIGHT y170 side: through the bracket into the right plate",
    "kind": "fastened",
    "a": {
-    "instance": 28,
+    "instance": 30,
     "port": "thread"
    },
    "b": {
-    "instance": 7,
+    "instance": 9,
     "port": "F10-C1"
    },
    "offset_mm": 0.0,
@@ -7699,15 +7804,15 @@
    "seated": true
   },
   {
-   "id": 32,
+   "id": 34,
    "name": "SCREW BOTTOM-RIGHT y225 down: through the bracket into the bottom plate",
    "kind": "fastened",
    "a": {
-    "instance": 31,
+    "instance": 33,
     "port": "thread"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F2-C5"
    },
    "offset_mm": 0.0,
@@ -7716,15 +7821,15 @@
    "seated": true
   },
   {
-   "id": 34,
+   "id": 36,
    "name": "SCREW BOTTOM-RIGHT y225 side: through the bracket into the right plate",
    "kind": "fastened",
    "a": {
-    "instance": 33,
+    "instance": 35,
     "port": "thread"
    },
    "b": {
-    "instance": 7,
+    "instance": 9,
     "port": "F10-C2"
    },
    "offset_mm": 0.0,
@@ -7733,15 +7838,15 @@
    "seated": true
   },
   {
-   "id": 37,
+   "id": 39,
    "name": "SCREW BOTTOM-RIGHT y280 down: through the bracket into the bottom plate",
    "kind": "fastened",
    "a": {
-    "instance": 36,
+    "instance": 38,
     "port": "thread"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F2-C6"
    },
    "offset_mm": 0.0,
@@ -7750,15 +7855,15 @@
    "seated": true
   },
   {
-   "id": 39,
+   "id": 41,
    "name": "SCREW BOTTOM-RIGHT y280 side: through the bracket into the right plate",
    "kind": "fastened",
    "a": {
-    "instance": 38,
+    "instance": 40,
     "port": "thread"
    },
    "b": {
-    "instance": 7,
+    "instance": 9,
     "port": "F10-C3"
    },
    "offset_mm": 0.0,
@@ -7767,15 +7872,15 @@
    "seated": true
   },
   {
-   "id": 42,
+   "id": 44,
    "name": "SCREW TOP-LEFT y170 up: through the bracket into the top plate",
    "kind": "fastened",
    "a": {
-    "instance": 41,
+    "instance": 43,
     "port": "thread"
    },
    "b": {
-    "instance": 8,
+    "instance": 10,
     "port": "F14-C1"
    },
    "offset_mm": 0.0,
@@ -7784,15 +7889,15 @@
    "seated": true
   },
   {
-   "id": 44,
+   "id": 46,
    "name": "SCREW TOP-LEFT y170 side: through the bracket into the left plate",
    "kind": "fastened",
    "a": {
-    "instance": 43,
+    "instance": 45,
     "port": "thread"
    },
    "b": {
-    "instance": 6,
+    "instance": 8,
     "port": "F6-C4"
    },
    "offset_mm": 0.0,
@@ -7801,15 +7906,15 @@
    "seated": true
   },
   {
-   "id": 47,
+   "id": 49,
    "name": "SCREW TOP-LEFT y225 up: through the bracket into the top plate",
    "kind": "fastened",
    "a": {
-    "instance": 46,
+    "instance": 48,
     "port": "thread"
    },
    "b": {
-    "instance": 8,
+    "instance": 10,
     "port": "F14-C2"
    },
    "offset_mm": 0.0,
@@ -7818,15 +7923,15 @@
    "seated": true
   },
   {
-   "id": 49,
+   "id": 51,
    "name": "SCREW TOP-LEFT y225 side: through the bracket into the left plate",
    "kind": "fastened",
    "a": {
-    "instance": 48,
+    "instance": 50,
     "port": "thread"
    },
    "b": {
-    "instance": 6,
+    "instance": 8,
     "port": "F6-C5"
    },
    "offset_mm": 0.0,
@@ -7835,15 +7940,15 @@
    "seated": true
   },
   {
-   "id": 52,
+   "id": 54,
    "name": "SCREW TOP-LEFT y280 up: through the bracket into the top plate",
    "kind": "fastened",
    "a": {
-    "instance": 51,
+    "instance": 53,
     "port": "thread"
    },
    "b": {
-    "instance": 8,
+    "instance": 10,
     "port": "F14-C3"
    },
    "offset_mm": 0.0,
@@ -7852,15 +7957,15 @@
    "seated": true
   },
   {
-   "id": 54,
+   "id": 56,
    "name": "SCREW TOP-LEFT y280 side: through the bracket into the left plate",
    "kind": "fastened",
    "a": {
-    "instance": 53,
+    "instance": 55,
     "port": "thread"
    },
    "b": {
-    "instance": 6,
+    "instance": 8,
     "port": "F6-C6"
    },
    "offset_mm": 0.0,
@@ -7869,15 +7974,15 @@
    "seated": true
   },
   {
-   "id": 57,
+   "id": 59,
    "name": "SCREW TOP-RIGHT y170 up: through the bracket into the top plate",
    "kind": "fastened",
    "a": {
-    "instance": 56,
+    "instance": 58,
     "port": "thread"
    },
    "b": {
-    "instance": 8,
+    "instance": 10,
     "port": "F14-C4"
    },
    "offset_mm": 0.0,
@@ -7886,15 +7991,15 @@
    "seated": true
   },
   {
-   "id": 59,
+   "id": 61,
    "name": "SCREW TOP-RIGHT y170 side: through the bracket into the right plate",
    "kind": "fastened",
    "a": {
-    "instance": 58,
+    "instance": 60,
     "port": "thread"
    },
    "b": {
-    "instance": 7,
+    "instance": 9,
     "port": "F10-C4"
    },
    "offset_mm": 0.0,
@@ -7903,15 +8008,15 @@
    "seated": true
   },
   {
-   "id": 62,
+   "id": 64,
    "name": "SCREW TOP-RIGHT y225 up: through the bracket into the top plate",
    "kind": "fastened",
    "a": {
-    "instance": 61,
+    "instance": 63,
     "port": "thread"
    },
    "b": {
-    "instance": 8,
+    "instance": 10,
     "port": "F14-C5"
    },
    "offset_mm": 0.0,
@@ -7920,15 +8025,15 @@
    "seated": true
   },
   {
-   "id": 64,
+   "id": 66,
    "name": "SCREW TOP-RIGHT y225 side: through the bracket into the right plate",
    "kind": "fastened",
    "a": {
-    "instance": 63,
+    "instance": 65,
     "port": "thread"
    },
    "b": {
-    "instance": 7,
+    "instance": 9,
     "port": "F10-C5"
    },
    "offset_mm": 0.0,
@@ -7937,15 +8042,15 @@
    "seated": true
   },
   {
-   "id": 67,
+   "id": 69,
    "name": "SCREW TOP-RIGHT y280 up: through the bracket into the top plate",
    "kind": "fastened",
    "a": {
-    "instance": 66,
+    "instance": 68,
     "port": "thread"
    },
    "b": {
-    "instance": 8,
+    "instance": 10,
     "port": "F14-C6"
    },
    "offset_mm": 0.0,
@@ -7954,15 +8059,15 @@
    "seated": true
   },
   {
-   "id": 69,
+   "id": 71,
    "name": "SCREW TOP-RIGHT y280 side: through the bracket into the right plate",
    "kind": "fastened",
    "a": {
-    "instance": 68,
+    "instance": 70,
     "port": "thread"
    },
    "b": {
-    "instance": 7,
+    "instance": 9,
     "port": "F10-C6"
    },
    "offset_mm": 0.0,
@@ -7971,15 +8076,15 @@
    "seated": true
   },
   {
-   "id": 71,
+   "id": 73,
    "name": "DOWEL LEFT BOTTOM y25.4: pressed into the side plate's edge",
    "kind": "insert",
    "a": {
-    "instance": 70,
+    "instance": 72,
     "port": "pin"
    },
    "b": {
-    "instance": 6,
+    "instance": 8,
     "port": "F8-C1"
    },
    "offset_mm": 0.0,
@@ -7988,15 +8093,15 @@
    "seated": true
   },
   {
-   "id": 72,
+   "id": 74,
    "name": "DOWEL LEFT BOTTOM y25.4: slip fit in the bottom plate",
    "kind": "insert",
    "a": {
-    "instance": 70,
+    "instance": 72,
     "port": "pin"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F3-C1"
    },
    "offset_mm": 0.0,
@@ -8005,15 +8110,15 @@
    "seated": true
   },
   {
-   "id": 74,
+   "id": 76,
    "name": "DOWEL LEFT BOTTOM y76.2: pressed into the side plate's edge",
    "kind": "insert",
    "a": {
-    "instance": 73,
+    "instance": 75,
     "port": "pin"
    },
    "b": {
-    "instance": 6,
+    "instance": 8,
     "port": "F8-C2"
    },
    "offset_mm": 0.0,
@@ -8022,15 +8127,15 @@
    "seated": true
   },
   {
-   "id": 75,
+   "id": 77,
    "name": "DOWEL LEFT BOTTOM y76.2: slip fit in the bottom plate",
    "kind": "insert",
    "a": {
-    "instance": 73,
+    "instance": 75,
     "port": "pin"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F3-C2"
    },
    "offset_mm": 0.0,
@@ -8039,15 +8144,15 @@
    "seated": true
   },
   {
-   "id": 77,
+   "id": 79,
    "name": "DOWEL LEFT TOP y25.4: pressed into the side plate's edge",
    "kind": "insert",
    "a": {
-    "instance": 76,
+    "instance": 78,
     "port": "pin"
    },
    "b": {
-    "instance": 6,
+    "instance": 8,
     "port": "F7-C1"
    },
    "offset_mm": 0.0,
@@ -8056,15 +8161,15 @@
    "seated": true
   },
   {
-   "id": 78,
+   "id": 80,
    "name": "DOWEL LEFT TOP y25.4: slip fit in the top plate",
    "kind": "insert",
    "a": {
-    "instance": 76,
+    "instance": 78,
     "port": "pin"
    },
    "b": {
-    "instance": 8,
+    "instance": 10,
     "port": "F15-C1"
    },
    "offset_mm": 0.0,
@@ -8073,15 +8178,15 @@
    "seated": true
   },
   {
-   "id": 80,
+   "id": 82,
    "name": "DOWEL LEFT TOP y76.2: pressed into the side plate's edge",
    "kind": "insert",
    "a": {
-    "instance": 79,
+    "instance": 81,
     "port": "pin"
    },
    "b": {
-    "instance": 6,
+    "instance": 8,
     "port": "F7-C2"
    },
    "offset_mm": 0.0,
@@ -8090,15 +8195,15 @@
    "seated": true
   },
   {
-   "id": 81,
+   "id": 83,
    "name": "DOWEL LEFT TOP y76.2: slip fit in the top plate",
    "kind": "insert",
    "a": {
-    "instance": 79,
+    "instance": 81,
     "port": "pin"
    },
    "b": {
-    "instance": 8,
+    "instance": 10,
     "port": "F15-C2"
    },
    "offset_mm": 0.0,
@@ -8107,15 +8212,15 @@
    "seated": true
   },
   {
-   "id": 83,
+   "id": 85,
    "name": "DOWEL RIGHT BOTTOM y25.4: pressed into the side plate's edge",
    "kind": "insert",
    "a": {
-    "instance": 82,
+    "instance": 84,
     "port": "pin"
    },
    "b": {
-    "instance": 7,
+    "instance": 9,
     "port": "F12-C1"
    },
    "offset_mm": 0.0,
@@ -8124,15 +8229,15 @@
    "seated": true
   },
   {
-   "id": 84,
+   "id": 86,
    "name": "DOWEL RIGHT BOTTOM y25.4: slip fit in the bottom plate",
    "kind": "insert",
    "a": {
-    "instance": 82,
+    "instance": 84,
     "port": "pin"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F3-C3"
    },
    "offset_mm": 0.0,
@@ -8141,15 +8246,15 @@
    "seated": true
   },
   {
-   "id": 86,
+   "id": 88,
    "name": "DOWEL RIGHT BOTTOM y76.2: pressed into the side plate's edge",
    "kind": "insert",
    "a": {
-    "instance": 85,
+    "instance": 87,
     "port": "pin"
    },
    "b": {
-    "instance": 7,
+    "instance": 9,
     "port": "F12-C2"
    },
    "offset_mm": 0.0,
@@ -8158,15 +8263,15 @@
    "seated": true
   },
   {
-   "id": 87,
+   "id": 89,
    "name": "DOWEL RIGHT BOTTOM y76.2: slip fit in the bottom plate",
    "kind": "insert",
    "a": {
-    "instance": 85,
+    "instance": 87,
     "port": "pin"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F3-C4"
    },
    "offset_mm": 0.0,
@@ -8175,15 +8280,15 @@
    "seated": true
   },
   {
-   "id": 89,
+   "id": 91,
    "name": "DOWEL RIGHT TOP y25.4: pressed into the side plate's edge",
    "kind": "insert",
    "a": {
-    "instance": 88,
+    "instance": 90,
     "port": "pin"
    },
    "b": {
-    "instance": 7,
+    "instance": 9,
     "port": "F11-C1"
    },
    "offset_mm": 0.0,
@@ -8192,15 +8297,15 @@
    "seated": true
   },
   {
-   "id": 90,
+   "id": 92,
    "name": "DOWEL RIGHT TOP y25.4: slip fit in the top plate",
    "kind": "insert",
    "a": {
-    "instance": 88,
+    "instance": 90,
     "port": "pin"
    },
    "b": {
-    "instance": 8,
+    "instance": 10,
     "port": "F15-C3"
    },
    "offset_mm": 0.0,
@@ -8209,15 +8314,15 @@
    "seated": true
   },
   {
-   "id": 92,
+   "id": 94,
    "name": "DOWEL RIGHT TOP y76.2: pressed into the side plate's edge",
    "kind": "insert",
    "a": {
-    "instance": 91,
+    "instance": 93,
     "port": "pin"
    },
    "b": {
-    "instance": 7,
+    "instance": 9,
     "port": "F11-C2"
    },
    "offset_mm": 0.0,
@@ -8226,15 +8331,15 @@
    "seated": true
   },
   {
-   "id": 93,
+   "id": 95,
    "name": "DOWEL RIGHT TOP y76.2: slip fit in the top plate",
    "kind": "insert",
    "a": {
-    "instance": 91,
+    "instance": 93,
     "port": "pin"
    },
    "b": {
-    "instance": 8,
+    "instance": 10,
     "port": "F15-C4"
    },
    "offset_mm": 0.0,
@@ -8243,15 +8348,15 @@
    "seated": true
   },
   {
-   "id": 96,
+   "id": 98,
    "name": "FOOT SCREW 1: through the bumper into the bottom plate",
    "kind": "fastened",
    "a": {
-    "instance": 95,
+    "instance": 97,
     "port": "thread"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F4-C1"
    },
    "offset_mm": 0.0,
@@ -8260,15 +8365,15 @@
    "seated": true
   },
   {
-   "id": 99,
+   "id": 101,
    "name": "FOOT SCREW 2: through the bumper into the bottom plate",
    "kind": "fastened",
    "a": {
-    "instance": 98,
+    "instance": 100,
     "port": "thread"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F4-C2"
    },
    "offset_mm": 0.0,
@@ -8277,15 +8382,15 @@
    "seated": true
   },
   {
-   "id": 102,
+   "id": 104,
    "name": "FOOT SCREW 3: through the bumper into the bottom plate",
    "kind": "fastened",
    "a": {
-    "instance": 101,
+    "instance": 103,
     "port": "thread"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F4-C3"
    },
    "offset_mm": 0.0,
@@ -8294,15 +8399,15 @@
    "seated": true
   },
   {
-   "id": 105,
+   "id": 107,
    "name": "FOOT SCREW 4: through the bumper into the bottom plate",
    "kind": "fastened",
    "a": {
-    "instance": 104,
+    "instance": 106,
     "port": "thread"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F4-C4"
    },
    "offset_mm": 0.0,
@@ -8311,15 +8416,15 @@
    "seated": true
   },
   {
-   "id": 110,
+   "id": 112,
    "name": "SCREW UPRIGHT LEFT BOTTOM: through the bracket into the bottom plate",
    "kind": "fastened",
    "a": {
-    "instance": 109,
+    "instance": 111,
     "port": "thread"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F2-C7"
    },
    "offset_mm": 0.0,
@@ -8328,15 +8433,15 @@
    "seated": true
   },
   {
-   "id": 113,
+   "id": 115,
    "name": "SLOT SCREW UPRIGHT LEFT BOTTOM: through the bracket into the nut in the upright's slot",
    "kind": "fastened",
    "a": {
-    "instance": 111,
+    "instance": 113,
     "port": "thread"
    },
    "b": {
-    "instance": 112,
+    "instance": 114,
     "port": "thread"
    },
    "offset_mm": 0.0,
@@ -8345,15 +8450,15 @@
    "seated": true
   },
   {
-   "id": 116,
+   "id": 118,
    "name": "SCREW UPRIGHT RIGHT BOTTOM: through the bracket into the bottom plate",
    "kind": "fastened",
    "a": {
-    "instance": 115,
+    "instance": 117,
     "port": "thread"
    },
    "b": {
-    "instance": 5,
+    "instance": 7,
     "port": "F2-C8"
    },
    "offset_mm": 0.0,
@@ -8362,15 +8467,15 @@
    "seated": true
   },
   {
-   "id": 119,
+   "id": 121,
    "name": "SLOT SCREW UPRIGHT RIGHT BOTTOM: through the bracket into the nut in the upright's slot",
    "kind": "fastened",
    "a": {
-    "instance": 117,
+    "instance": 119,
     "port": "thread"
    },
    "b": {
-    "instance": 118,
+    "instance": 120,
     "port": "thread"
    },
    "offset_mm": 0.0,
@@ -8379,15 +8484,15 @@
    "seated": true
   },
   {
-   "id": 122,
+   "id": 124,
    "name": "SCREW UPRIGHT LEFT TOP: through the bracket into the top plate",
    "kind": "fastened",
    "a": {
-    "instance": 121,
+    "instance": 123,
     "port": "thread"
    },
    "b": {
-    "instance": 8,
+    "instance": 10,
     "port": "F14-C7"
    },
    "offset_mm": 0.0,
@@ -8396,15 +8501,15 @@
    "seated": true
   },
   {
-   "id": 125,
+   "id": 127,
    "name": "SLOT SCREW UPRIGHT LEFT TOP: through the bracket into the nut in the upright's slot",
    "kind": "fastened",
    "a": {
-    "instance": 123,
+    "instance": 125,
     "port": "thread"
    },
    "b": {
-    "instance": 124,
+    "instance": 126,
     "port": "thread"
    },
    "offset_mm": 0.0,
@@ -8413,15 +8518,15 @@
    "seated": true
   },
   {
-   "id": 128,
+   "id": 130,
    "name": "SCREW UPRIGHT RIGHT TOP: through the bracket into the top plate",
    "kind": "fastened",
    "a": {
-    "instance": 127,
+    "instance": 129,
     "port": "thread"
    },
    "b": {
-    "instance": 8,
+    "instance": 10,
     "port": "F14-C8"
    },
    "offset_mm": 0.0,
@@ -8430,33 +8535,16 @@
    "seated": true
   },
   {
-   "id": 131,
+   "id": 133,
    "name": "SLOT SCREW UPRIGHT RIGHT TOP: through the bracket into the nut in the upright's slot",
    "kind": "fastened",
    "a": {
-    "instance": 129,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 130,
-    "port": "thread"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 135,
-   "name": "SCREW PANEL LOWER LEFT LOW: through the bracket into the panel's boss",
-   "kind": "fastened",
-   "a": {
-    "instance": 134,
+    "instance": 131,
     "port": "thread"
    },
    "b": {
     "instance": 132,
-    "port": "boss-1-1"
+    "port": "thread"
    },
    "offset_mm": 0.0,
    "angle_deg": 0.0,
@@ -8464,134 +8552,15 @@
    "seated": true
   },
   {
-   "id": 138,
-   "name": "SLOT SCREW PANEL LOWER LEFT LOW: through the bracket into the nut in the upright's slot",
+   "id": 137,
+   "name": "SCREW PANEL LOWER LEFT LOW: through the bracket into the panel's boss",
    "kind": "fastened",
    "a": {
     "instance": 136,
     "port": "thread"
    },
    "b": {
-    "instance": 137,
-    "port": "thread"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 141,
-   "name": "SCREW PANEL LOWER LEFT HIGH: through the bracket into the panel's boss",
-   "kind": "fastened",
-   "a": {
-    "instance": 140,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 132,
-    "port": "boss-1+1"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 144,
-   "name": "SLOT SCREW PANEL LOWER LEFT HIGH: through the bracket into the nut in the upright's slot",
-   "kind": "fastened",
-   "a": {
-    "instance": 142,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 143,
-    "port": "thread"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 147,
-   "name": "SCREW PANEL LOWER RIGHT LOW: through the bracket into the panel's boss",
-   "kind": "fastened",
-   "a": {
-    "instance": 146,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 132,
-    "port": "boss+1-1"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 150,
-   "name": "SLOT SCREW PANEL LOWER RIGHT LOW: through the bracket into the nut in the upright's slot",
-   "kind": "fastened",
-   "a": {
-    "instance": 148,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 149,
-    "port": "thread"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 153,
-   "name": "SCREW PANEL LOWER RIGHT HIGH: through the bracket into the panel's boss",
-   "kind": "fastened",
-   "a": {
-    "instance": 152,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 132,
-    "port": "boss+1+1"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 156,
-   "name": "SLOT SCREW PANEL LOWER RIGHT HIGH: through the bracket into the nut in the upright's slot",
-   "kind": "fastened",
-   "a": {
-    "instance": 154,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 155,
-    "port": "thread"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 160,
-   "name": "SCREW PANEL UPPER LEFT LOW: through the bracket into the panel's boss",
-   "kind": "fastened",
-   "a": {
-    "instance": 159,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 157,
+    "instance": 134,
     "port": "boss-1-1"
    },
    "offset_mm": 0.0,
@@ -8600,15 +8569,15 @@
    "seated": true
   },
   {
-   "id": 163,
-   "name": "SLOT SCREW PANEL UPPER LEFT LOW: through the bracket into the nut in the upright's slot",
+   "id": 140,
+   "name": "SLOT SCREW PANEL LOWER LEFT LOW: through the bracket into the nut in the upright's slot",
    "kind": "fastened",
    "a": {
-    "instance": 161,
+    "instance": 138,
     "port": "thread"
    },
    "b": {
-    "instance": 162,
+    "instance": 139,
     "port": "thread"
    },
    "offset_mm": 0.0,
@@ -8617,15 +8586,15 @@
    "seated": true
   },
   {
-   "id": 166,
-   "name": "SCREW PANEL UPPER LEFT HIGH: through the bracket into the panel's boss",
+   "id": 143,
+   "name": "SCREW PANEL LOWER LEFT HIGH: through the bracket into the panel's boss",
    "kind": "fastened",
    "a": {
-    "instance": 165,
+    "instance": 142,
     "port": "thread"
    },
    "b": {
-    "instance": 157,
+    "instance": 134,
     "port": "boss-1+1"
    },
    "offset_mm": 0.0,
@@ -8634,15 +8603,15 @@
    "seated": true
   },
   {
-   "id": 169,
-   "name": "SLOT SCREW PANEL UPPER LEFT HIGH: through the bracket into the nut in the upright's slot",
+   "id": 146,
+   "name": "SLOT SCREW PANEL LOWER LEFT HIGH: through the bracket into the nut in the upright's slot",
    "kind": "fastened",
    "a": {
-    "instance": 167,
+    "instance": 144,
     "port": "thread"
    },
    "b": {
-    "instance": 168,
+    "instance": 145,
     "port": "thread"
    },
    "offset_mm": 0.0,
@@ -8651,15 +8620,15 @@
    "seated": true
   },
   {
-   "id": 172,
-   "name": "SCREW PANEL UPPER RIGHT LOW: through the bracket into the panel's boss",
+   "id": 149,
+   "name": "SCREW PANEL LOWER RIGHT LOW: through the bracket into the panel's boss",
    "kind": "fastened",
    "a": {
-    "instance": 171,
+    "instance": 148,
     "port": "thread"
    },
    "b": {
-    "instance": 157,
+    "instance": 134,
     "port": "boss+1-1"
    },
    "offset_mm": 0.0,
@@ -8668,15 +8637,15 @@
    "seated": true
   },
   {
-   "id": 175,
-   "name": "SLOT SCREW PANEL UPPER RIGHT LOW: through the bracket into the nut in the upright's slot",
+   "id": 152,
+   "name": "SLOT SCREW PANEL LOWER RIGHT LOW: through the bracket into the nut in the upright's slot",
    "kind": "fastened",
    "a": {
-    "instance": 173,
+    "instance": 150,
     "port": "thread"
    },
    "b": {
-    "instance": 174,
+    "instance": 151,
     "port": "thread"
    },
    "offset_mm": 0.0,
@@ -8685,15 +8654,15 @@
    "seated": true
   },
   {
-   "id": 178,
-   "name": "SCREW PANEL UPPER RIGHT HIGH: through the bracket into the panel's boss",
+   "id": 155,
+   "name": "SCREW PANEL LOWER RIGHT HIGH: through the bracket into the panel's boss",
    "kind": "fastened",
    "a": {
-    "instance": 177,
+    "instance": 154,
     "port": "thread"
    },
    "b": {
-    "instance": 157,
+    "instance": 134,
     "port": "boss+1+1"
    },
    "offset_mm": 0.0,
@@ -8702,16 +8671,135 @@
    "seated": true
   },
   {
-   "id": 181,
-   "name": "SLOT SCREW PANEL UPPER RIGHT HIGH: through the bracket into the nut in the upright's slot",
+   "id": 158,
+   "name": "SLOT SCREW PANEL LOWER RIGHT HIGH: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 156,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 157,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 162,
+   "name": "SCREW PANEL UPPER LEFT LOW: through the bracket into the panel's boss",
+   "kind": "fastened",
+   "a": {
+    "instance": 161,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 159,
+    "port": "boss-1-1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 165,
+   "name": "SLOT SCREW PANEL UPPER LEFT LOW: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 163,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 164,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 168,
+   "name": "SCREW PANEL UPPER LEFT HIGH: through the bracket into the panel's boss",
+   "kind": "fastened",
+   "a": {
+    "instance": 167,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 159,
+    "port": "boss-1+1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 171,
+   "name": "SLOT SCREW PANEL UPPER LEFT HIGH: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 169,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 170,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 174,
+   "name": "SCREW PANEL UPPER RIGHT LOW: through the bracket into the panel's boss",
+   "kind": "fastened",
+   "a": {
+    "instance": 173,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 159,
+    "port": "boss+1-1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 177,
+   "name": "SLOT SCREW PANEL UPPER RIGHT LOW: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 175,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 176,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 180,
+   "name": "SCREW PANEL UPPER RIGHT HIGH: through the bracket into the panel's boss",
    "kind": "fastened",
    "a": {
     "instance": 179,
     "port": "thread"
    },
    "b": {
-    "instance": 180,
-    "port": "thread"
+    "instance": 159,
+    "port": "boss+1+1"
    },
    "offset_mm": 0.0,
    "angle_deg": 0.0,
@@ -8720,15 +8808,15 @@
   },
   {
    "id": 183,
-   "name": "INSERT LEFT z52.4: heat-set flush in the diffuser's back face",
-   "kind": "insert",
+   "name": "SLOT SCREW PANEL UPPER RIGHT HIGH: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
    "a": {
-    "instance": 182,
-    "port": "body"
+    "instance": 181,
+    "port": "thread"
    },
    "b": {
-    "instance": 9,
-    "port": "F19-C1"
+    "instance": 182,
+    "port": "thread"
    },
    "offset_mm": 0.0,
    "angle_deg": 0.0,
@@ -8737,15 +8825,15 @@
   },
   {
    "id": 185,
-   "name": "SET SCREW LEFT z52.4: half in the insert",
-   "kind": "fastened",
+   "name": "INSERT LEFT z52.4: heat-set flush in the diffuser's back face",
+   "kind": "insert",
    "a": {
     "instance": 184,
-    "port": "thread"
+    "port": "body"
    },
    "b": {
-    "instance": 182,
-    "port": "thread"
+    "instance": 11,
+    "port": "F19-C1"
    },
    "offset_mm": 0.0,
    "angle_deg": 0.0,
@@ -8754,15 +8842,15 @@
   },
   {
    "id": 187,
-   "name": "SET SCREW LEFT z52.4: half in the standoff",
+   "name": "SET SCREW LEFT z52.4: half in the insert",
    "kind": "fastened",
    "a": {
-    "instance": 184,
+    "instance": 186,
     "port": "thread"
    },
    "b": {
-    "instance": 186,
-    "port": "end-a"
+    "instance": 184,
+    "port": "thread"
    },
    "offset_mm": 0.0,
    "angle_deg": 0.0,
@@ -8771,15 +8859,15 @@
   },
   {
    "id": 189,
-   "name": "WASHER LEFT z52.4: on the upright's back face",
-   "kind": "concentric",
+   "name": "SET SCREW LEFT z52.4: half in the standoff",
+   "kind": "fastened",
    "a": {
-    "instance": 188,
-    "port": "bore"
+    "instance": 186,
+    "port": "thread"
    },
    "b": {
-    "instance": 106,
-    "port": "cross-100"
+    "instance": 188,
+    "port": "end-a"
    },
    "offset_mm": 0.0,
    "angle_deg": 0.0,
@@ -8788,252 +8876,14 @@
   },
   {
    "id": 191,
-   "name": "M3x16 LEFT z52.4: through the upright into the standoff",
-   "kind": "fastened",
+   "name": "WASHER LEFT z52.4: on the upright's back face",
+   "kind": "concentric",
    "a": {
     "instance": 190,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 186,
-    "port": "end-b"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 193,
-   "name": "INSERT LEFT z152.4: heat-set flush in the diffuser's back face",
-   "kind": "insert",
-   "a": {
-    "instance": 192,
-    "port": "body"
-   },
-   "b": {
-    "instance": 9,
-    "port": "F19-C2"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 195,
-   "name": "SET SCREW LEFT z152.4: half in the insert",
-   "kind": "fastened",
-   "a": {
-    "instance": 194,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 192,
-    "port": "thread"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 197,
-   "name": "SET SCREW LEFT z152.4: half in the standoff",
-   "kind": "fastened",
-   "a": {
-    "instance": 194,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 196,
-    "port": "end-a"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 199,
-   "name": "WASHER LEFT z152.4: on the upright's back face",
-   "kind": "concentric",
-   "a": {
-    "instance": 198,
     "port": "bore"
    },
    "b": {
-    "instance": 106,
-    "port": "cross+0"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 201,
-   "name": "M3x16 LEFT z152.4: through the upright into the standoff",
-   "kind": "fastened",
-   "a": {
-    "instance": 200,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 196,
-    "port": "end-b"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 203,
-   "name": "INSERT LEFT z252.4: heat-set flush in the diffuser's back face",
-   "kind": "insert",
-   "a": {
-    "instance": 202,
-    "port": "body"
-   },
-   "b": {
-    "instance": 9,
-    "port": "F19-C3"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 205,
-   "name": "SET SCREW LEFT z252.4: half in the insert",
-   "kind": "fastened",
-   "a": {
-    "instance": 204,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 202,
-    "port": "thread"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 207,
-   "name": "SET SCREW LEFT z252.4: half in the standoff",
-   "kind": "fastened",
-   "a": {
-    "instance": 204,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 206,
-    "port": "end-a"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 209,
-   "name": "WASHER LEFT z252.4: on the upright's back face",
-   "kind": "concentric",
-   "a": {
-    "instance": 208,
-    "port": "bore"
-   },
-   "b": {
-    "instance": 106,
-    "port": "cross+100"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 211,
-   "name": "M3x16 LEFT z252.4: through the upright into the standoff",
-   "kind": "fastened",
-   "a": {
-    "instance": 210,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 206,
-    "port": "end-b"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 213,
-   "name": "INSERT RIGHT z52.4: heat-set flush in the diffuser's back face",
-   "kind": "insert",
-   "a": {
-    "instance": 212,
-    "port": "body"
-   },
-   "b": {
-    "instance": 9,
-    "port": "F19-C4"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 215,
-   "name": "SET SCREW RIGHT z52.4: half in the insert",
-   "kind": "fastened",
-   "a": {
-    "instance": 214,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 212,
-    "port": "thread"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 217,
-   "name": "SET SCREW RIGHT z52.4: half in the standoff",
-   "kind": "fastened",
-   "a": {
-    "instance": 214,
-    "port": "thread"
-   },
-   "b": {
-    "instance": 216,
-    "port": "end-a"
-   },
-   "offset_mm": 0.0,
-   "angle_deg": 0.0,
-   "flip": false,
-   "seated": true
-  },
-  {
-   "id": 219,
-   "name": "WASHER RIGHT z52.4: on the upright's back face",
-   "kind": "concentric",
-   "a": {
-    "instance": 218,
-    "port": "bore"
-   },
-   "b": {
-    "instance": 107,
+    "instance": 108,
     "port": "cross-100"
    },
    "offset_mm": 0.0,
@@ -9042,15 +8892,15 @@
    "seated": true
   },
   {
-   "id": 221,
-   "name": "M3x16 RIGHT z52.4: through the upright into the standoff",
+   "id": 193,
+   "name": "M3x16 LEFT z52.4: through the upright into the standoff",
    "kind": "fastened",
    "a": {
-    "instance": 220,
+    "instance": 192,
     "port": "thread"
    },
    "b": {
-    "instance": 216,
+    "instance": 188,
     "port": "end-b"
    },
    "offset_mm": 0.0,
@@ -9059,16 +8909,16 @@
    "seated": true
   },
   {
-   "id": 223,
-   "name": "INSERT RIGHT z152.4: heat-set flush in the diffuser's back face",
+   "id": 195,
+   "name": "INSERT LEFT z152.4: heat-set flush in the diffuser's back face",
    "kind": "insert",
    "a": {
-    "instance": 222,
+    "instance": 194,
     "port": "body"
    },
    "b": {
-    "instance": 9,
-    "port": "F19-C5"
+    "instance": 11,
+    "port": "F19-C2"
    },
    "offset_mm": 0.0,
    "angle_deg": 0.0,
@@ -9076,15 +8926,15 @@
    "seated": true
   },
   {
-   "id": 225,
-   "name": "SET SCREW RIGHT z152.4: half in the insert",
+   "id": 197,
+   "name": "SET SCREW LEFT z152.4: half in the insert",
    "kind": "fastened",
    "a": {
-    "instance": 224,
+    "instance": 196,
     "port": "thread"
    },
    "b": {
-    "instance": 222,
+    "instance": 194,
     "port": "thread"
    },
    "offset_mm": 0.0,
@@ -9093,15 +8943,15 @@
    "seated": true
   },
   {
-   "id": 227,
-   "name": "SET SCREW RIGHT z152.4: half in the standoff",
+   "id": 199,
+   "name": "SET SCREW LEFT z152.4: half in the standoff",
    "kind": "fastened",
    "a": {
-    "instance": 224,
+    "instance": 196,
     "port": "thread"
    },
    "b": {
-    "instance": 226,
+    "instance": 198,
     "port": "end-a"
    },
    "offset_mm": 0.0,
@@ -9110,15 +8960,15 @@
    "seated": true
   },
   {
-   "id": 229,
-   "name": "WASHER RIGHT z152.4: on the upright's back face",
+   "id": 201,
+   "name": "WASHER LEFT z152.4: on the upright's back face",
    "kind": "concentric",
    "a": {
-    "instance": 228,
+    "instance": 200,
     "port": "bore"
    },
    "b": {
-    "instance": 107,
+    "instance": 108,
     "port": "cross+0"
    },
    "offset_mm": 0.0,
@@ -9127,15 +8977,15 @@
    "seated": true
   },
   {
-   "id": 231,
-   "name": "M3x16 RIGHT z152.4: through the upright into the standoff",
+   "id": 203,
+   "name": "M3x16 LEFT z152.4: through the upright into the standoff",
    "kind": "fastened",
    "a": {
-    "instance": 230,
+    "instance": 202,
     "port": "thread"
    },
    "b": {
-    "instance": 226,
+    "instance": 198,
     "port": "end-b"
    },
    "offset_mm": 0.0,
@@ -9144,16 +8994,16 @@
    "seated": true
   },
   {
-   "id": 233,
-   "name": "INSERT RIGHT z252.4: heat-set flush in the diffuser's back face",
+   "id": 205,
+   "name": "INSERT LEFT z252.4: heat-set flush in the diffuser's back face",
    "kind": "insert",
    "a": {
-    "instance": 232,
+    "instance": 204,
     "port": "body"
    },
    "b": {
-    "instance": 9,
-    "port": "F19-C6"
+    "instance": 11,
+    "port": "F19-C3"
    },
    "offset_mm": 0.0,
    "angle_deg": 0.0,
@@ -9161,15 +9011,15 @@
    "seated": true
   },
   {
-   "id": 235,
-   "name": "SET SCREW RIGHT z252.4: half in the insert",
+   "id": 207,
+   "name": "SET SCREW LEFT z252.4: half in the insert",
    "kind": "fastened",
    "a": {
-    "instance": 234,
+    "instance": 206,
     "port": "thread"
    },
    "b": {
-    "instance": 232,
+    "instance": 204,
     "port": "thread"
    },
    "offset_mm": 0.0,
@@ -9178,15 +9028,15 @@
    "seated": true
   },
   {
-   "id": 237,
-   "name": "SET SCREW RIGHT z252.4: half in the standoff",
+   "id": 209,
+   "name": "SET SCREW LEFT z252.4: half in the standoff",
    "kind": "fastened",
    "a": {
-    "instance": 234,
+    "instance": 206,
     "port": "thread"
    },
    "b": {
-    "instance": 236,
+    "instance": 208,
     "port": "end-a"
    },
    "offset_mm": 0.0,
@@ -9195,15 +9045,15 @@
    "seated": true
   },
   {
-   "id": 239,
-   "name": "WASHER RIGHT z252.4: on the upright's back face",
+   "id": 211,
+   "name": "WASHER LEFT z252.4: on the upright's back face",
    "kind": "concentric",
    "a": {
-    "instance": 238,
+    "instance": 210,
     "port": "bore"
    },
    "b": {
-    "instance": 107,
+    "instance": 108,
     "port": "cross+100"
    },
    "offset_mm": 0.0,
@@ -9212,15 +9062,270 @@
    "seated": true
   },
   {
-   "id": 241,
-   "name": "M3x16 RIGHT z252.4: through the upright into the standoff",
+   "id": 213,
+   "name": "M3x16 LEFT z252.4: through the upright into the standoff",
    "kind": "fastened",
    "a": {
-    "instance": 240,
+    "instance": 212,
     "port": "thread"
    },
    "b": {
+    "instance": 208,
+    "port": "end-b"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 215,
+   "name": "INSERT RIGHT z52.4: heat-set flush in the diffuser's back face",
+   "kind": "insert",
+   "a": {
+    "instance": 214,
+    "port": "body"
+   },
+   "b": {
+    "instance": 11,
+    "port": "F19-C4"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 217,
+   "name": "SET SCREW RIGHT z52.4: half in the insert",
+   "kind": "fastened",
+   "a": {
+    "instance": 216,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 214,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 219,
+   "name": "SET SCREW RIGHT z52.4: half in the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 216,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 218,
+    "port": "end-a"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 221,
+   "name": "WASHER RIGHT z52.4: on the upright's back face",
+   "kind": "concentric",
+   "a": {
+    "instance": 220,
+    "port": "bore"
+   },
+   "b": {
+    "instance": 109,
+    "port": "cross-100"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 223,
+   "name": "M3x16 RIGHT z52.4: through the upright into the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 222,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 218,
+    "port": "end-b"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 225,
+   "name": "INSERT RIGHT z152.4: heat-set flush in the diffuser's back face",
+   "kind": "insert",
+   "a": {
+    "instance": 224,
+    "port": "body"
+   },
+   "b": {
+    "instance": 11,
+    "port": "F19-C5"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 227,
+   "name": "SET SCREW RIGHT z152.4: half in the insert",
+   "kind": "fastened",
+   "a": {
+    "instance": 226,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 224,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 229,
+   "name": "SET SCREW RIGHT z152.4: half in the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 226,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 228,
+    "port": "end-a"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 231,
+   "name": "WASHER RIGHT z152.4: on the upright's back face",
+   "kind": "concentric",
+   "a": {
+    "instance": 230,
+    "port": "bore"
+   },
+   "b": {
+    "instance": 109,
+    "port": "cross+0"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 233,
+   "name": "M3x16 RIGHT z152.4: through the upright into the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 232,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 228,
+    "port": "end-b"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 235,
+   "name": "INSERT RIGHT z252.4: heat-set flush in the diffuser's back face",
+   "kind": "insert",
+   "a": {
+    "instance": 234,
+    "port": "body"
+   },
+   "b": {
+    "instance": 11,
+    "port": "F19-C6"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 237,
+   "name": "SET SCREW RIGHT z252.4: half in the insert",
+   "kind": "fastened",
+   "a": {
     "instance": 236,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 234,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 239,
+   "name": "SET SCREW RIGHT z252.4: half in the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 236,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 238,
+    "port": "end-a"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 241,
+   "name": "WASHER RIGHT z252.4: on the upright's back face",
+   "kind": "concentric",
+   "a": {
+    "instance": 240,
+    "port": "bore"
+   },
+   "b": {
+    "instance": 109,
+    "port": "cross+100"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 243,
+   "name": "M3x16 RIGHT z252.4: through the upright into the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 242,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 238,
     "port": "end-b"
    },
    "offset_mm": 0.0,

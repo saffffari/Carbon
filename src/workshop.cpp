@@ -91,6 +91,28 @@ void Workshop::invalidate_viewport() {
     light_update_ = false;
 }
 
+void Workshop::commit_tree(rechner::AssemblyDocument document) {
+    document_ = std::move(document);
+    report_ = rechner::audit_workshop(document_);
+    ++record_revision_;
+    // The window's own record undo would step across this edit without
+    // moving the geometry; the app's undo owns tree edits.
+    record_undo_.clear();
+    record_redo_.clear();
+    light_update_ = true;
+}
+
+void Workshop::restore_binding(const Binding& binding) {
+    document_ = binding.document;
+    report_ = rechner::audit_workshop(document_);
+    viewport_owners_ = binding.owners;
+    ++record_revision_;
+    record_undo_.clear();
+    record_redo_.clear();
+    loaded_ = true;
+    light_update_ = true;
+}
+
 void Workshop::set_output_path(const std::string& path) {
     std::snprintf(output_path_.data(), output_path_.size(), "%s", path.c_str());
 }

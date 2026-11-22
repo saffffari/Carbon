@@ -40,6 +40,9 @@ enum class ComponentKind {
     Rod,
     Purchased,
     Custom,
+    // A group of components: it carries its children and has no geometry,
+    // supplier or price of its own (DESIGN.md "One tree").
+    Assembly,
 };
 
 enum class PurchaseUnit { Each, Set, Millimeter, Meter };
@@ -215,18 +218,38 @@ struct Collection {
     bool locked = false;
 };
 
+// How a component is held inside its parent (DESIGN.md "One tree"). The tree
+// is a kinematic tree: one parent, one typed link, nothing to solve.
+enum class HoldKind { Rigid, Revolute, Slider };
+
+struct Hold {
+    HoldKind kind = HoldKind::Rigid;
+    // Revolute and Slider only. `origin` and `axis` are in the PARENT's
+    // coordinates and stay put when the component moves; `position` is
+    // degrees or millimetres from where the link was declared. The instance
+    // pose always holds the current placement, so nothing else has to know.
+    glm::dvec3 origin{0.0};
+    glm::dvec3 axis{0.0, 0.0, 1.0};
+    double position = 0.0;
+    bool limited = false;
+    double lower = 0.0;
+    double upper = 0.0;
+};
+
 struct ComponentInstance {
     Id id = kInvalidId;
     std::string definition_key;
-    Id parent_instance = kInvalidId;  // lightweight assembly hierarchy
+    Id parent_instance = kInvalidId;  // the component tree: carried by this one
     Id collection = kInvalidId;       // orthogonal semantic organization
-    Pose pose;
+    Pose pose;                        // local to the parent
     std::string name;
     std::vector<Attribute> configuration;
     double quantity = 1.0;
     double cut_length_mm = 0.0;       // profiles/cut stock; 0 = not applicable
     bool enabled = true;
     bool include_in_bom = true;
+    Hold hold;                        // how it may move inside the parent
+                                      // (last: older code fills the rest by position)
 };
 
 struct PortRef {
@@ -369,6 +392,7 @@ struct ProcurementRecord {
 
 // Enum names are stable on-disk values, not localized display strings.
 const char* to_string(ComponentKind value);
+const char* to_string(HoldKind value);
 const char* to_string(PurchaseUnit value);
 const char* to_string(PortKind value);
 const char* to_string(PortGender value);
@@ -380,6 +404,7 @@ const char* to_string(RouteKind value);
 const char* to_string(ProcurementStatus value);
 
 bool parse_component_kind(const std::string& text, ComponentKind* out);
+bool parse_hold_kind(const std::string& text, HoldKind* out);
 bool parse_purchase_unit(const std::string& text, PurchaseUnit* out);
 bool parse_port_kind(const std::string& text, PortKind* out);
 bool parse_port_gender(const std::string& text, PortGender* out);

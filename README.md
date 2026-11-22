@@ -132,6 +132,19 @@ not a feature tree, and the direct tools have no history.
   freely placed imported geometry in project-owned mesh snapshots, and a live
   rail-record BOM with vendor article
   numbers exported as quick-order CSV + cut-list Markdown.
+- **Component tree (first slice).** When a Workshop assembly is shown in the
+  viewport the sidebar lists it as one tree of components. Nesting means
+  "carried by"; each part is held `RIGID`, `REVOLUTE` or `SLIDER` inside its
+  parent, and that is the whole relationship model. One component is active:
+  a click selects among its children, a second click or `Enter` goes in,
+  `Esc` comes back out, and everything outside it is a ghost that clicks
+  pass through. `J` holds a part: a flat face on the part that moves, then
+  what holds it, then the word. A part that can move is moved by typing a
+  value; limits refuse instead of clamping. Alike siblings stack into one row
+  with a count, and a made part lists its sketch features while it is
+  active. Records and geometry share one undo step and the view stays bound.
+  Not included: dragging parts, joint axes from anything but a flat face,
+  closed loops, more joint kinds. See [DESIGN.md](DESIGN.md) "One tree".
 - **Workshop** (`F8`, [docs/WORKSHOP.md](docs/WORKSHOP.md)): richer component
   records, pins, nets, routes, sourced BOMs and evidence checks. Explicit
   background materialization links selectable viewport solids to components;
@@ -294,6 +307,7 @@ editable shortcut reference; this table lists defaults.
 | In a sketch, resting on an entity | `H` `V` `P` `N` `=` `C` `D` `X` `Y` `A` apply the relation shown; a typed number + `Enter` sets its dimension |
 | `Alt+O` / `Alt+T` | Offset profile / trim (last loop cuts the others) |
 | `E` | Extrude profile (+add / −cut; `Tab` cycles NEW BODY / ADD / CUT / INTERSECT); with no profile, PushPull |
+| In a shown assembly | Click selects a component; click again or `Enter` goes in; `Esc` comes out; `J` holds a part (face, holder, `Tab` for the word, `Enter`); a typed number + `Enter` turns or slides the selected part |
 | `D` | Hole: click center, type diameter, depth or through |
 | `I` | Inset face: width + depth (+boss / −pocket) |
 | `X` | Chamfer selected edges by typed distance |
@@ -379,6 +393,7 @@ python3 tools/carbon_review_session.py --scenario gap --out /tmp/review
 python3 tools/carbon_review_session.py --scenario cockpit --out /tmp/review
 python3 tools/carbon_review_session.py --scenario sketch --out /tmp/review
 python3 tools/carbon_review_session.py --scenario boxlight --out /tmp/review
+python3 tools/carbon_review_session.py --scenario components --out /tmp/review
 ```
 
 The `sketch` scenario walks the parametric loop (plane, rectangle, hover
@@ -386,7 +401,12 @@ relations, typed rows, extrude, sketch on the new face, cut, retype a
 dimension, undo, save and reopen). The `boxlight` scenario draws the four
 plates and the diffuser of the 2P box light with the same pointer and keys
 and saves `2p-box-light.carbon-part`; `data/box-light/` holds that output and
-[docs/box-light/README.md](docs/box-light/README.md) the product record.
+[docs/box-light/README.md](docs/box-light/README.md) the product record. The
+`components` scenario shows that assembly and works its tree: into a
+component and back out, sliding the light engine by typing, a refused value,
+undo, the `J` hold tool on the diffuser, limits, hide and show, and the
+saved records (it needs the vendor CAD listed in
+`data/box-light/CAD-SOURCES.md`).
 
 The `cockpit` scenario lays a complete deployed sim-rig base (two 40×80 side
 rails set 520 mm apart with GAP, three cross members with brackets, braced

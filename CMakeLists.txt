@@ -331,6 +331,17 @@ target_compile_definitions(rechner_materialize_test PRIVATE
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
 target_link_libraries(rechner_materialize_test PRIVATE glm::glm)
 
+# Headless component tree: nesting, stacks, typed links (rigid / revolute /
+# slider) evaluated as a kinematic tree, reparenting and the record round trip.
+add_executable(rechner_tree_test tools/rechner_tree_test.cpp
+  src/rechner/tree.cpp src/rechner/materialize.cpp src/rechner/model.cpp
+  src/rechner/document.cpp src/rechner/serialization.cpp src/alu/jsonio.cpp
+  src/edit_mesh.cpp)
+target_include_directories(rechner_tree_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(rechner_tree_test PRIVATE
+  GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
+target_link_libraries(rechner_tree_test PRIVATE glm::glm)
+
 # Headless electrical connectivity rules and deterministic ideal-DC runtime.
 add_executable(rechner_electrical_test tools/rechner_electrical_test.cpp
   src/rechner/electrical.cpp src/rechner/model.cpp src/rechner/document.cpp)

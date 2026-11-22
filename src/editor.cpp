@@ -203,7 +203,11 @@ int App::pick(EditMode mode) const {
         glm::vec3 ro, rd;
         cursor_ray(&ro, &rd);
         EditMesh::RayHit rh;
-        if (!emesh_.raycast(ro, rd, &rh)) return -1;
+        // In a bound assembly a ray passes through hidden parts and through
+        // everything outside the active component: context is not in the way.
+        const std::vector<uint8_t>* skip =
+            workshop_bound_ && tree_skip_.size() == emesh_.solid_count ? &tree_skip_ : nullptr;
+        if (!emesh_.raycast(ro, rd, &rh, skip)) return -1;
         uint32_t face = emesh_.tri_face[rh.tri];
         uint32_t solid = emesh_.faces[face].solid;
         if (solid < solid_hidden_.size() && (solid_hidden_[solid] || solid_locked_[solid]))
@@ -310,6 +314,12 @@ void App::push_undo() {
     if (part_undo_.size() > kUndoCap) part_undo_.erase(part_undo_.begin());
     part_redo_.clear();
     if (!part_publishing_ && !part_.empty() && !part_detached_) part_detached_ = true;
+    // A bound assembly's records ride along too, so undoing a tree edit puts
+    // parts and records back together, and undoing a direct edit that
+    // detached the view re-binds it.
+    ws_undo_.push_back(tree_snapshot());
+    if (ws_undo_.size() > kUndoCap) ws_undo_.erase(ws_undo_.begin());
+    ws_redo_.clear();
     nurbs_capture_undo();
 }
 
@@ -371,6 +381,12 @@ void App::undo() {
         part_undo_.pop_back();
         sketch_clear(); // a sketch pinned to the newer revision is meaningless
     }
+    WsRev ws_rev;
+    if (!ws_undo_.empty()) { // lockstep with the mesh revision
+        ws_redo_.push_back(tree_snapshot());
+        ws_rev = ws_undo_.back();
+        ws_undo_.pop_back();
+    }
     sel_.clear();
     hover_ = -1;
     dirty_ = true;
@@ -378,6 +394,7 @@ void App::undo() {
     camera_.set_scene_scale(scene_radius_);
     rebuild_grid();
     rebuild_render_data();
+    tree_restore(ws_rev); // records back with their parts, still bound
     nurbs_finish_restore();
     hint_ = "UNDO";
 }
@@ -404,6 +421,12 @@ void App::redo() {
         part_redo_.pop_back();
         sketch_clear();
     }
+    WsRev ws_rev;
+    if (!ws_redo_.empty()) {
+        ws_undo_.push_back(tree_snapshot());
+        ws_rev = ws_redo_.back();
+        ws_redo_.pop_back();
+    }
     sel_.clear();
     hover_ = -1;
     dirty_ = true;
@@ -411,6 +434,7 @@ void App::redo() {
     camera_.set_scene_scale(scene_radius_);
     rebuild_grid();
     rebuild_render_data();
+    tree_restore(ws_rev);
     nurbs_finish_restore();
     hint_ = "REDO";
 }
@@ -1007,7 +1031,9 @@ glm::vec3 axis_dir(int a) {
 void App::update_gumball() {
     // Centroid of the selection (preview-space while dragging).
     gum_valid_ = false;
-    if (!show_gumball_ || emesh_.empty() || sel_.empty() || cmd_ != Cmd::None) {
+    // Parts of a bound assembly are placed by how they are held, not dragged:
+    // the gumball would turn a stray drag into a direct edit that detaches it.
+    if (!show_gumball_ || workshop_bound_ || emesh_.empty() || sel_.empty() || cmd_ != Cmd::None) {
         if (gum_.kind == 0) {
             gum_try_ = false;
             return;
@@ -1519,6 +1545,10 @@ void App::update_editor(int fb_w, int fb_h) {
             advance_command();
         } else {
             if (edit_mode_ == EditMode::Point && pick_nurbs_control()) return;
+            // A bound assembly is clicked as components, not as loose bodies.
+            if (workshop_bound_ && (edit_mode_ == EditMode::Object || tree_tool_ != TreeTool::None) &&
+                tree_click(click_shift_))
+                return;
             int id = pick(edit_mode_);
             if (click_ctrl_ && edit_mode_ == EditMode::Edge && sel_kind_ == EditMode::Edge && !sel_.empty() && id >= 0) {
                 auto loop = edge_loop_between(emesh_, sel_.back(), uint32_t(id));
@@ -1616,7 +1646,30 @@ void App::draw_editor_overlay() {
             }
         }
     };
-    if (sel_kind_ == EditMode::Object)
+    if (sel_kind_ == EditMode::Object && sel_.size() > 4) {
+        // Many bodies at once (a component of an assembly): one pass over the
+        // edges instead of one per body, and thread-sized edges are left out,
+        // so a few hundred selected parts cost about what one does.
+        std::vector<uint8_t> chosen(emesh_.solid_count, 0);
+        for (uint32_t s : sel_)
+            if (s < chosen.size()) chosen[s] = 1;
+        const ImU32 dim = (sel_line & 0x00FFFFFFu) | 0x38000000u;
+        const bool thin_out = sel_.size() > 16;
+        for (const auto& e : emesh_.edges) {
+            if (!e.feature) continue;
+            const uint32_t t = (e.t0 != EditMesh::kNone) ? e.t0 : e.t1;
+            if (t == EditMesh::kNone || t >= emesh_.tri_solid.size()) continue;
+            const uint32_t s = emesh_.tri_solid[t];
+            if (s >= chosen.size() || !chosen[s]) continue;
+            glm::vec2 a, b;
+            if (!world_px(vert_pos(e.v0), &a) || !world_px(vert_pos(e.v1), &b)) continue;
+            if (thin_out && glm::dot(a - b, a - b) < 16.0f) continue;
+            const bool hidden = e.v0 < vert_occluded_.size() && e.v1 < vert_occluded_.size() &&
+                                vert_occluded_[e.v0] && vert_occluded_[e.v1];
+            if (hidden && !show_hidden_) continue;
+            dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), hidden ? dim : sel_line, 2.0f);
+        }
+    } else if (sel_kind_ == EditMode::Object)
         for (uint32_t s : sel_) solid_outline(s, sel_line);
     else if (sel_kind_ == EditMode::Face)
         for (uint32_t f : sel_) fill_face(f, sel_fill);
@@ -1807,7 +1860,7 @@ void App::on_char(GLFWwindow* w, unsigned int codepoint) {
     const bool sketch_target = app->sketch_idle() &&
                                (app->sk_hot_.valid() || !app->sk_sel_.empty() ||
                                 app->sk_sel_relation_ != 0 || app->sk_hot_relation_ != 0);
-    if (app->cmd_ == Cmd::None && !sketch_target) return;
+    if (app->cmd_ == Cmd::None && !sketch_target && !app->tree_value_target()) return;
     char ch = (char)codepoint;
     if ((ch >= '0' && ch <= '9') || ch == '.' || ch == '-') app->numbuf_.push_back(ch);
 }

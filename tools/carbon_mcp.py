@@ -162,6 +162,19 @@ TOOLS = [
     tool("carbon_catalog", "Search the local catalog browser; return definition IDs, part numbers, names and ready asset counts. "
          "This changes the browser filter and does not fetch or invent current online prices.",
          {"query": string(), **PAGING}, idempotent=True),
+    tool("carbon_tree", "The component tree of the assembly shown in the viewport (one tree: a child is carried by its parent; "
+         "each component is held rigid, revolute or slider inside its parent). status returns the rows, the active component, "
+         "the selection and this frame's click targets in window pixels for carbon_input. activate makes a component the one "
+         "being worked on (instance 0 is the assembly); hold declares how a component is held, where it is now, optionally "
+         "moving it under another holder; value turns or slides it (refused outside its limits); reparent never moves anything.",
+         {"action": string(enum=["status", "activate", "select", "open", "visible", "hold", "value", "limit", "reparent"]),
+          "instance": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+          "holder": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+          "kind": string(enum=["rigid", "revolute", "slider"]),
+          "origin": POINT, "axis": POINT, "value": number("Degrees or millimetres from where the link was declared"),
+          "lower": number(), "upper": number(), "add": BOOL, "open": BOOL, "visible": BOOL,
+          "stack": string("A stack row's key, to open or close it", maxLength=256),
+          "expected_revision": REVISION}, ("action",)),
     tool("carbon_part", "Sketch features through the same functions as the SKETCH / FEATURES panel: status returns the open "
          "sketch (entities, relation rows, degrees of freedom), the feature list, and this frame's click targets (plane squares, "
          "chips, rows) in window pixels for carbon_input. sketch pins a work plane; relation adds one row in the panel's grammar; "

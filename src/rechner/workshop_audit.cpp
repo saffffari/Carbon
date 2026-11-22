@@ -59,6 +59,7 @@ WorkshopReport audit_workshop(const AssemblyDocument& doc) {
     for (const auto& instance : doc.instances) used.insert(instance.definition_key);
     for (const auto& d : doc.definitions) {
         if (!used.contains(d.key)) continue;
+        if (d.kind == ComponentKind::Assembly) continue; // a group: nothing to buy or draw
         if (d.purchasable && !http_url(d.supplier_part.product_url))
             issue(IssueSeverity::Warning, "PURCHASE_LINK_MISSING", d.key,
                   "Record a direct product purchase page.");

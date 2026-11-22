@@ -50,6 +50,11 @@ vec3 grade(vec3 c) {
 
 void main() {
     if (v_clip > 0.5) discard; // ceiling clip
+    // FOCUS (one component is active): v_color.b marks everything outside it.
+    // Mode 2 draws only the active component, mode 3 only the rest, which the
+    // caller sends through the ghost pipeline.
+    if (pc.eye_mode.w > 1.5 && pc.eye_mode.w < 2.5 && v_color.b > 0.5) discard;
+    if (pc.eye_mode.w > 2.5 && v_color.b < 0.5) discard;
 
     // Guard a zero/denormal vertex normal: file-supplied normals aren't sanitized
     // on load, and normalize(vec3(0)) is NaN — which would poison bloom + the accum.
@@ -58,7 +63,7 @@ void main() {
 
     // CONTOUR mode (wireframe view of smooth surfaces): ink only where the
     // surface grazes the view direction — a view-dependent silhouette band.
-    if (pc.eye_mode.w > 0.5) {
+    if (pc.eye_mode.w > 0.5 && pc.eye_mode.w < 1.5) {
         if (v_color.g < 0.5) discard; // flat faces: feature edges outline them
         vec3 V = normalize(pc.eye_mode.xyz - v_world);
         float ndv = abs(dot(N, V));

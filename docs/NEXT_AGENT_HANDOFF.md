@@ -1,5 +1,46 @@
 # Carbon continuation handoff
 
+## 2026-11-21 (later): one component tree, activation, typed links
+
+Alex: "lets build the fusion based component organization tree, activation,
+relationships and joints, and try and make it easier to follow. dont need
+tons of capability need simple but good. look into CWT CADGANG". The answer
+is deliberately smaller than Fusion: one tree where nesting means "carried
+by", one word per part for how it is held (rigid, revolute, slider), one
+active component. Read "One tree" in DESIGN.md and "Component tree" in
+docs/WORKSHOP.md first.
+
+- Records: `ComponentInstance.hold`, `ComponentKind::Assembly` (a group),
+  `src/rechner/tree.*`, `rechner_tree_test` (57 checks). `hold` sits last in
+  the struct because a test fills instances by position.
+- App: `src/editor_tree.cpp`. The sidebar slot is `SidebarState::tree_panel`;
+  the strip at the top of the viewport is the path plus how the selected part
+  is held. `carbon_tree` drives the same functions; scenario `components`.
+- The view stays bound through tree edits because `tree_edit` moves the baked
+  vertices by each component's pose difference and re-syncs
+  `workshop_geometry_revision_`. Any other `rebuild_render_data()` while bound
+  still detaches (now with a status line), and undo re-binds through
+  `ws_undo_`.
+- Things found on the way that are worth knowing: nothing in the app had ever
+  called `rechner/organization`, `kinematics` or `placement` (they still are
+  not called; the tree has its own small rules); a hidden body used to block
+  picks behind it (rays now skip hidden and context bodies in a bound
+  assembly only); the selection outline was one pass over all edges per
+  selected body, which took 0.3 s a frame with 249 bodies selected (now one
+  pass in total for more than four bodies, without thread-sized edges).
+- CADgang (github.com/cheewee2000/cadgang, CW&T, built with Claude Code) is a
+  viewer: bodies tree in assembly folders, click a name to solo, joints by
+  two face clicks, "a joint's parent carries it". What was taken and what was
+  not is at the end of "One tree".
+
+Left for the next pass: placing a rigid part with the move tool (today the
+gumball is off in a bound assembly); a link's axis from a hole or an edge;
+editing a made part's features in place (today they are listed, and edited
+by opening the part; the assembly records the part's hash, so
+`data/box-light/build_assembly.py` has to be run after such an edit);
+saving over the assembly's own file (there is only SAVE COPY); drag handles
+on links; the six `KinematicJoint` kinds stay records only.
+
 ## 2026-11-21: parametric sketch features, and the 2P box light modelled with them
 
 Alex asked for "a proper axis selected plane for drawing sketch like fusion.

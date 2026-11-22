@@ -785,9 +785,267 @@ def scenario_boxlight(s):
     check(os.path.getsize(path) > 2000, "written as 2p-box-light.carbon-part")
 
 
+def scenario_components(s):
+    """The component tree on the 2P box light (DESIGN.md "One tree"): read the
+    tree, go into a component and back out, slide the light engine by typing,
+    be refused past its limit, undo, hold the diffuser as a slider with the J
+    tool, limit it, hide and show, save and read the records back.
+
+    The assembly is loaded through the Workshop API; everything after that is a
+    real pointer or keyboard event, and carbon_tree status is only read to aim
+    at rows and to check what happened. Needs the vendor CAD in
+    data/box-light/cad (see data/box-light/CAD-SOURCES.md)."""
+    import json
+    c = s.c
+    repo = Path(__file__).resolve().parent.parent
+    assembly = repo / "data" / "box-light" / "2p-box-light.carbon-assembly"
+    if not (repo / "data" / "box-light" / "cad" / "mcmaster").is_dir():
+        raise RuntimeError("data/box-light/cad is missing: fetch the files listed in CAD-SOURCES.md")
+
+    def check(cond, what):
+        line = ("ok   " if cond else "FAIL ") + what
+        s.notes.append(line)
+        print(line, flush=True)
+        if not cond:
+            raise RuntimeError(what)
+
+    def tree():
+        return c.call("carbon_tree")["tree"]
+
+    def row(label):
+        for r in tree()["rows"]:
+            if r["label"] == label:
+                return r
+        raise RuntimeError(f"no row {label!r}; rows are {[r['label'] for r in tree()['rows']]}")
+
+    def click_target(name, twice=False):
+        targets = tree()["targets"]
+        if name not in targets:
+            raise RuntimeError(f"no click target {name!r}; this frame has {sorted(targets)}")
+        c.click(*targets[name])
+        if twice:
+            # The second press follows at once, as a hand does it; c.click's
+            # own pauses add up to more than a double click allows.
+            c.button(0, True, *targets[name])
+            c.button(0, False, *targets[name])
+        c.frames(8)
+
+    def pixel(xyz):
+        c.world_move(xyz)
+        c.frames(1, 0.45)  # the camera may still be easing
+        return c.world_move(xyz)["cursor"]
+
+    def hint():
+        return c.status()["hint"]
+
+    def selection_min_y():
+        return c.call("carbon_measure")["bounds_min_mm"][1]
+
+    c.call("carbon_cancel")
+    st = c.status()
+    w = c.call("carbon_workshop", action="report")
+    r = c.call("carbon_workshop", action="load", path=str(assembly),
+               expected_revision=st["revision"], expected_record_revision=w["record_revision"])
+    c.call("carbon_workshop", action="show_in_viewport", expected_revision=st["revision"],
+           expected_record_revision=r["record_revision"])
+    for _ in range(240):
+        time.sleep(0.5)
+        w = c.call("carbon_workshop", action="report")
+        if not w["viewport_pending"]:
+            break
+    check(w["viewport_bound"], "the assembly is shown and bound to its records")
+    c.call("carbon_view", preset="iso", snap=False)
+    c.move(1500, 940)
+    time.sleep(1.5)
+
+    # --- 1. the tree ----------------------------------------------------------------
+    t = tree()
+    check([(x["label"], x["hold"]) for x in t["rows"]] ==
+          [("SHELL", "rigid"), ("LIGHT ENGINE", "slider"), ("WALL SUPPLY", "rigid")],
+          "the tree opens on three rows: the shell, the light engine (a slider), the wall supply")
+    check(t["active"] == 0 and not t["focus"], "the assembly itself is active: nothing is ghosted")
+    shell, engine = row("SHELL")["instance"], row("LIGHT ENGINE")["instance"]
+    s.shot("tree", "COMPONENTS replaces the flat object list: one row per thing, nesting means carried by")
+
+    click_target(f"tree:open:{shell}")
+    labels = [x["label"] for x in tree()["rows"]]
+    check(labels[:6] == ["SHELL", "BOTTOM PLATE", "LEFT PLATE", "RIGHT PLATE", "TOP PLATE", "SEAM BRACKET x 12"],
+          "opening SHELL lists the four plates and one stack of twelve seam brackets")
+    stack = row("SEAM BRACKET x 12")
+    check(stack["stack"] and len(stack["members"]) == 12, "the stack row stands for all twelve brackets")
+    s.shot("shell-open", "the arrow opens a row; alike siblings collapse into a stack with a count")
+    click_target(f"tree:open:{stack['instance']}:stack")
+    check(sum(1 for x in tree()["rows"] if x["label"].startswith("SEAM BRACKET ")) == 13,
+          "opening the stack lists the twelve brackets under it")
+    click_target(f"tree:open:{stack['instance']}:stack")
+    click_target(f"tree:open:{shell}")
+
+    # --- 2. click selects at the active level; double click goes in; Esc comes out ------
+    top_plate = pixel([100.0, 60.0, 304.8])
+    c.click(*top_plate)
+    c.frames(8)
+    check(tree()["selected"] == [shell] and "RIGID IN 2P BOX LIGHT" in hint(),
+          "a click on the top plate selects SHELL: the active component's own child")
+    s.shot("shell-selected", "one click: the whole shell, and the status line says how it is held")
+    c.move(1500, 940)
+    time.sleep(0.6)
+    c.click(*top_plate)
+    c.button(0, True, *top_plate)
+    c.button(0, False, *top_plate)
+    c.frames(10)
+    t = tree()
+    check(t["active"] == shell and t["path"] == ["SHELL"] and t["focus"],
+          "a double click goes into SHELL: it is active and the rest is ghosted context")
+    s.shot("shell-active", "inside SHELL: the light engine is a ghost and cannot be picked; the path reads 2P BOX LIGHT > SHELL")
+    c.move(1500, 940)
+    time.sleep(0.6)
+    c.click(*top_plate)
+    c.frames(8)
+    t = tree()
+    check(t["selected"] == [row("TOP PLATE")["instance"]], "the same click now selects TOP PLATE, one level down")
+    c.key("escape")
+    c.frames(6)
+    check(tree()["selected"] == [] and tree()["active"] == shell, "Esc lets go of the selection first")
+    c.key("escape")
+    c.frames(10)
+    t = tree()
+    check(t["active"] == 0 and t["selected"] == [shell] and not t["focus"],
+          "Esc again comes back out, with SHELL left selected")
+    c.key("escape")
+    c.frames(6)
+
+    # --- 3. a slider is moved by pointing and typing ----------------------------------
+    click_target(f"tree:{engine}")
+    check(tree()["selected"] == [engine] and "SLIDER IN 2P BOX LIGHT AT 0 MM" in hint(),
+          "clicking the LIGHT ENGINE row selects it and says it is a slider at 0 mm")
+    rest_y = selection_min_y()
+    c.type_text("40")
+    c.frames(6)
+    s.shot("typing", "a typed number shows in the strip before Enter")
+    c.key("enter")
+    c.frames(20)
+    check(abs(row("LIGHT ENGINE")["position"] - 40.0) < 1e-9 and abs(selection_min_y() - (rest_y - 40.0)) < 1e-3,
+          "40, Enter: the light engine and everything it carries slide 40 mm out through the front")
+    check(tree()["bound"], "the view is still the assembly: records and parts moved together")
+    s.shot("engine-out", "the engine 40 mm out of the tube; the row reads SLIDE 40")
+    c.type_text("200")
+    c.key("enter")
+    c.frames(12)
+    check("LIMITS 0 TO 160" in hint() and abs(row("LIGHT ENGINE")["position"] - 40.0) < 1e-9,
+          "200 is past its limit: refused, and it stays at 40")
+    c.key("z", mods=2)
+    c.frames(25)
+    t = tree()
+    check(t["bound"] and abs(row("LIGHT ENGINE")["position"]) < 1e-9, "Ctrl+Z puts it back and the tree stays")
+
+    # --- 4. hold a part: the diffuser slides inside the engine --------------------------
+    click_target(f"tree:{engine}", twice=True)
+    t = tree()
+    check(t["active"] == engine and t["path"] == ["LIGHT ENGINE"], "a double click on the row goes into LIGHT ENGINE")
+    diffuser = row("DIFFUSER")["instance"]
+    c.key("j")
+    c.frames(6)
+    check(tree()["tool"] == "hold_part" and "FLAT FACE" in hint(), "J asks for a flat face on the part that moves")
+    face = pixel([152.4, 101.6, 152.4])
+    c.click(*face)
+    c.frames(8)
+    t = tree()
+    check(t["tool"] == "hold_holder" and t["selected"] == [diffuser],
+          "a click on the diffuser's front face takes the diffuser; the shell in front of it is not in the way")
+    s.shot("hold-axis", "the face centre and normal are drawn as the link's origin and axis")
+    c.click(1480, 930)
+    c.frames(8)
+    check(tree()["tool"] == "hold_kind", "a click on empty space means: held by the active component")
+    click_target("hold:slider")
+    s.shot("hold-words", "three words: RIGID, REVOLUTE, SLIDER")
+    c.key("enter")
+    c.frames(20)
+    d = row("DIFFUSER")
+    check(d["hold"] == "slider" and d["position"] == 0.0 and tree()["tool"] == "none",
+          "SLIDER, Enter: the diffuser is a slider in LIGHT ENGINE and has not moved")
+    rest_y = selection_min_y()
+    c.type_text("5")
+    c.key("enter")
+    c.frames(20)
+    check(abs(row("DIFFUSER")["position"] - 5.0) < 1e-9 and abs(selection_min_y() - (rest_y - 5.0)) < 1e-3,
+          "5, Enter: the diffuser moves 5 mm along its own face normal, away from the LEDs")
+    s.shot("diffuser-5", "the gap between diffuser and LEDs is now a number that can be typed")
+
+    click_target("link:lower")
+    c.type_text("-5")
+    click_target("link:upper")
+    c.type_text("10")
+    c.key("enter")
+    c.frames(12)
+    d = row("DIFFUSER")
+    check(d["limited"] and d["lower"] == -5.0 and d["upper"] == 10.0, "FROM -5 TO 10: limits are two typed numbers")
+    c.click(1480, 930)  # leave the text cell; the diffuser stays selected only via its row
+    click_target(f"tree:{diffuser}")
+    c.type_text("20")
+    c.key("enter")
+    c.frames(12)
+    check("LIMITS -5 TO 10" in hint() and abs(row("DIFFUSER")["position"] - 5.0) < 1e-9,
+          "20 is outside those limits: refused")
+
+    # --- 5. hide, show, and the records --------------------------------------------------
+    c.key("escape")
+    c.key("escape")
+    c.frames(10)
+    check(tree()["active"] == 0, "Esc comes back out to the assembly")
+    click_target(f"tree:eye:{shell}")
+    t = tree()
+    check(not row("SHELL")["visible"] and t["bound"],
+          f"the eye hides the shell and the assembly stays bound (visible {row('SHELL')['visible']}, bound {t['bound']}, hint {hint()!r})")
+    s.shot("shell-hidden", "the shell hidden: the light engine with the diffuser 5 mm forward")
+    click_target(f"tree:eye:{shell}")
+    if not row("SHELL")["visible"]:
+        # Seen twice in eight runs on a loaded machine and never in isolation:
+        # an injected click on this small button that did not register. Say
+        # so in the notes and click once more, rather than hide it.
+        line = "note an eye click did not register on the first try; clicked again"
+        s.notes.append(line)
+        print(line, flush=True)
+        click_target(f"tree:eye:{shell}")
+    check(row("SHELL")["visible"], "the eye shows it again")
+
+    # --- 6. a made part shows how it was made ------------------------------------------
+    if not row("SHELL")["open"]:
+        click_target(f"tree:open:{shell}")
+    top = row("TOP PLATE")["instance"]
+    click_target(f"tree:{top}", twice=True)
+    t = tree()
+    check(t["active"] == top and t["path"] == ["SHELL", "TOP PLATE"], "a double click on TOP PLATE goes in two levels")
+    made = t.get("made", {})
+    check(made.get("part") == "2p-box-light.carbon-part" and
+          [f["name"] for f in made.get("features", [])] ==
+          ["TOP PLATE", "TOP M3 TAP DRILL", "TOP DOWEL SLIP HOLES", "BUTTON HOLE", "BUTTON RECESS"],
+          "the active plate lists the five sketch features it was made with")
+    s.shot("made-part", "TOP PLATE active: its features from the .carbon-part under it, the push button it carries, the rest ghosted")
+    c.key("escape")
+    c.key("escape")
+    c.key("escape")
+    c.frames(10)
+    check(tree()["active"] == 0, "Esc comes back out")
+
+    saved = s.out / "box-light-tree.carbon-assembly"
+    st = c.status()
+    w = c.call("carbon_workshop", action="report")
+    c.call("carbon_workshop", action="save_copy", path=str(saved), expected_revision=st["revision"],
+           expected_record_revision=w["record_revision"])
+    records = json.loads(saved.read_text())
+    holds = {i["name"]: i["hold"] for i in records["instances"] if "hold" in i}
+    check(set(holds) == {"LIGHT ENGINE", "DIFFUSER"} and holds["DIFFUSER"]["kind"] == "slider" and
+          holds["DIFFUSER"]["position"] == 5.0 and holds["DIFFUSER"]["lower"] == -5.0 and
+          holds["DIFFUSER"]["upper"] == 10.0 and holds["DIFFUSER"]["axis"] == [0.0, -1.0, 0.0],
+          "the saved copy holds both links: kind, axis, position and limits")
+    parents = {i["id"]: i["parent_instance"] for i in records["instances"]}
+    check(parents[diffuser] == engine, "the diffuser is still carried by LIGHT ENGINE in the records")
+
+
 SCENARIOS = {"select": ("data/cube.stl", scenario_select), "rails": ("", scenario_rails),
              "gap": ("", scenario_gap), "cockpit": ("", scenario_cockpit),
-             "sketch": ("", scenario_sketch), "boxlight": ("", scenario_boxlight)}
+             "sketch": ("", scenario_sketch), "boxlight": ("", scenario_boxlight),
+             "components": ("", scenario_components)}
 
 
 def main():

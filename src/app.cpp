@@ -561,6 +561,16 @@ void App::rebuild_render_data() {
             vert_solid_[emesh_.tris[t].z] = f.solid;
         }
     mesh_ = emesh_.to_render_mesh(&render_tri_src_, &vert_src_, &solid_hidden_);
+    // Everything outside the active component carries a flag in the spare
+    // colour channel; the shaded pass draws it as a ghost (mesh.frag).
+    const bool focus = tree_focus_ && tree_outside_.size() == emesh_.solid_count;
+    if (focus) {
+        for (size_t i = 0; i < mesh_.verts.size(); ++i) {
+            const uint32_t src = vert_src_[i];
+            const uint32_t s = src < vert_solid_.size() ? vert_solid_[src] : 0;
+            if (s < tree_outside_.size() && tree_outside_[s]) mesh_.verts[i].color.b = 255;
+        }
+    }
     if (preview_active_) {
         for (size_t i = 0; i < mesh_.verts.size(); ++i) {
             uint32_t src = vert_src_[i];
@@ -569,8 +579,15 @@ void App::rebuild_render_data() {
         }
     }
     mesh_renderer_.upload(ctx_, mesh_);
+    // Context keeps its ghosted surface and gives up its edge ink.
+    std::vector<uint8_t> unlined;
+    if (focus) {
+        unlined = tree_outside_;
+        for (size_t s = 0; s < unlined.size() && s < solid_hidden_.size(); ++s)
+            if (solid_hidden_[s]) unlined[s] = 1;
+    }
     lines_.upload(ctx_, emesh_.feature_edge_lines(preview_active_ ? &moving_flags_ : nullptr,
-                                                   &solid_hidden_));
+                                                   focus ? &unlined : &solid_hidden_));
     feature_verts_ = emesh_.feature_verts();
     // Edge ink must CONTRAST the fill: white-ish parts get dark technical
     // lines, dark parts get white ones (wireframe on the void stays white).
@@ -1431,6 +1448,8 @@ void App::main_loop() {
         agent_bridge_.poll([this](const alu::JValue& request) { return agent_request(request); });
         if (workshop_bound_ && workshop_geometry_revision_ != geometry_rev_) {
             workshop_.invalidate_viewport(); workshop_bound_ = false;
+            tree_unbind();
+            hint_ = "DIRECT EDIT \xC2\xB7 THE VIEW IS NO LONGER THE ASSEMBLY \xC2\xB7 CTRL+Z BRINGS IT BACK";
         }
         rechner::FlattenedAssembly workshop_view;
         if (!transform_active() && !pending_step_.active() && workshop_.take_viewport(&workshop_view)) {
@@ -1446,6 +1465,7 @@ void App::main_loop() {
             rebuild_render_data(); rebuild_grid(); refit(); dirty_ = true;
             workshop_base_materials_ = emesh_.tri_material;
             workshop_bound_ = true; workshop_geometry_revision_ = geometry_rev_;
+            tree_bind();
         }
         if (workshop_bound_) {
             std::vector<glm::vec3> emission;
@@ -1634,6 +1654,22 @@ void App::main_loop() {
             }
             sb.inspection = &inspection_;
             if (workshop_bound_) sb.component_inspector = [this](uint32_t solid) { workshop_.draw_instance_inspector(solid); };
+            if (workshop_bound_ && !tree_sel_.empty()) {
+                // The selection is a component, not a pile of bodies.
+                const rechner::AssemblyDocument& doc = workshop_.document();
+                sb.selection_title = tree_sel_.size() == 1
+                                         ? rechner::tree_label(doc, tree_sel_[0])
+                                         : std::to_string(tree_sel_.size()) + " COMPONENTS";
+                size_t parts = 0;
+                for (const rechner::Id id : tree_sel_) parts += rechner::tree_subtree(doc, id).size();
+                sb.selection_note = parts > tree_sel_.size()
+                                        ? std::to_string(parts - tree_sel_.size()) + " PARTS CARRIED"
+                                        : std::string();
+            }
+            if (workshop_bound_) {
+                sb.tree_panel = [this] { draw_tree_panel(); };
+                sb.tree_rows = (int)rechner::tree_rows(workshop_.document(), tree_view_).size() + 1;
+            }
             sb.snap_on = &snap_on_;
             sb.gumball_on = &show_gumball_;
             sb.hdri = &hdri_;
@@ -1752,12 +1788,13 @@ void App::main_loop() {
             sb.exit_prompt = exit_prompt_;
             exit_prompt_ = false; // one-shot: the popup owns itself after open
             ui_.main_menu(sb, &show_ui_);
+            ui_targets_.clear(); // this frame's click targets: tree rows, chips, panel cells
             ui_.sidebar(sb, &show_ui_, &sidebar_w_px_);
             ui_.viewport_overlays(sb);
             ui_.environment_drawer(sb);
-            ui_targets_.clear();
             draw_sketch_chips(); // what can be said about the entity under the cursor
             draw_part_panel();   // the same sketch and the feature list as text
+            draw_tree_overlay(); // where you are in the assembly, and how the selected part is held
             if (sb.sketch_plane >= 0 && !transform_active()) sketch_set_plane(sb.sketch_plane);
             if (sb.set_function >= 0)
                 set_frame_function(sb.set_function_solid,
@@ -2218,7 +2255,19 @@ void App::main_loop() {
                 }
                 case DisplayMode::Shaded:
                 case DisplayMode::PathTraced: // placeholder until the RT pass lands
-                    mesh_renderer_.draw(frame.cmd, push_v, MeshRenderer::Pipe::Lit);
+                    if (tree_focus_) {
+                        // One component is active: it is drawn solid, the
+                        // rest of the assembly as a faint ghost around it.
+                        MeshPush solid = push_v;
+                        solid.eye_mode.w = 2.0f;
+                        mesh_renderer_.draw(frame.cmd, solid, MeshRenderer::Pipe::Lit);
+                        MeshPush ghost = push_v;
+                        ghost.eye_mode.w = 3.0f;
+                        ghost.params.w = 0.10f;
+                        mesh_renderer_.draw(frame.cmd, ghost, MeshRenderer::Pipe::Ghost);
+                    } else {
+                        mesh_renderer_.draw(frame.cmd, push_v, MeshRenderer::Pipe::Lit);
+                    }
                     want_ssao = true;
                     break;
             }
@@ -2493,6 +2542,10 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
     if (action == GLFW_PRESS && (mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SUPER)) == 0 &&
         app->sketch_idle_key(key))
         return;
+    // In a bound assembly J holds a part, and Tab cycles the hold words.
+    if (action == GLFW_PRESS && (mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SUPER)) == 0 &&
+        app->tree_key(key, mods))
+        return;
     // Resolve a user chord exactly once. An overridden default no longer fires.
     if (key != GLFW_KEY_ENTER && key != GLFW_KEY_KP_ENTER &&
         key != GLFW_KEY_BACKSPACE && key != GLFW_KEY_ESCAPE) {
@@ -2673,6 +2726,8 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
                 else if (app->preview_active_) app->advance_command();
             } else if (app->sketch_idle()) {
                 app->sketch_idle_enter(); // a number typed onto the hot entity
+            } else {
+                app->tree_enter(); // commit a hold, set a typed value, or go into a part
             }
             break;
         case GLFW_KEY_BACKSPACE:
@@ -2719,6 +2774,8 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
                     app->sketch_clear();
                     app->hint_ = "SKETCH DISCARDED";
                 }
+            } else if (app->tree_escape()) {
+                // typed value, hold tool, selection, then one level back out
             } else {
                 app->sel_.clear();
                 app->hint_.clear();
@@ -2754,8 +2811,8 @@ void App::on_mouse_button(GLFWwindow* w, int button, int action, int mods) {
                 // Arm a gumball probe only when one can actually exist. This
                 // keeps an empty-scene or gumball-off click from becoming a
                 // permanent "active transform" that blocks Open/Add.
-                app->gum_try_ = !app->click_ctrl_ && app->show_gumball_ && !app->emesh_.empty() &&
-                                !app->sel_.empty();
+                app->gum_try_ = !app->click_ctrl_ && app->show_gumball_ && !app->workshop_bound_ &&
+                                !app->emesh_.empty() && !app->sel_.empty();
                 app->marquee_ = false;
                 app->marquee_a_ = app->marquee_b_ = glm::vec2((float)mx, (float)my);
             }
