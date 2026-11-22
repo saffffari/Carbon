@@ -231,7 +231,14 @@ std::size_t RenderPlan::renderable_instance_count() const {
 
 std::string stable_geometry_asset_key(const GeometryAsset& asset) {
     const std::string hash = trim_lower(asset.sha256);
-    if (!hash.empty()) return "sha256:" + hash;
+    // One file can hold several bodies: "part.carbon-part#F5" names one of
+    // them. The hash is the file's, so the fragment is part of the identity;
+    // without it every body of a part would share the first one's mesh.
+    if (!hash.empty()) {
+        const std::size_t fragment = asset.uri.rfind('#');
+        return "sha256:" + hash +
+               (fragment == std::string::npos ? std::string() : asset.uri.substr(fragment));
+    }
     if (asset.uri.empty()) return {};
     return "uri:" + asset.uri + "\x1f" "format:" + trim_lower(asset.format);
 }
@@ -318,7 +325,12 @@ RenderPlan build_render_plan(const AssemblyDocument& document, const GeometryLoa
         } else {
             item.asset_key = stable_geometry_asset_key(definition->geometry);
             if (item.asset_key.empty()) {
-                item.state = InstanceRenderState::MissingAsset;
+                // A part that would not be shown anyway (disabled, or in a
+                // hidden collection: a wall supply kept for the BOM) does not
+                // need geometry and must not hold back the parts that have it.
+                item.state = !item.effective_enabled ? InstanceRenderState::Disabled
+                             : !item.collection_visible ? InstanceRenderState::Hidden
+                             : InstanceRenderState::MissingAsset;
                 item.diagnostic = "definition has no geometry URI or content hash";
                 const auto severity = item.effective_enabled && item.collection_visible
                                           ? RenderDiagnosticSeverity::Error

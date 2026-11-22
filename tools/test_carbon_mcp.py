@@ -59,7 +59,7 @@ class ProtocolTests(unittest.TestCase):
     def test_tools_list_and_invalid_cursor(self):
         initialize(self.server)
         tools = self.server.dispatch(request("tools/list"))["result"]["tools"]
-        self.assertEqual(len(tools), 22)
+        self.assertEqual(len(tools), 23)
         self.assertEqual(len({t["name"] for t in tools}), len(tools))
         for tool in tools:
             self.assertEqual(tool["inputSchema"]["type"], "object")

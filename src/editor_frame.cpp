@@ -1270,6 +1270,7 @@ void App::alu_open(const std::string& path) {
     }
 
     sketch_clear();
+    part_clear();
     sel_.clear();
     hover_ = -1;
     reset_transform_state();

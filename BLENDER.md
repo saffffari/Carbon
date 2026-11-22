@@ -23,6 +23,11 @@ tessellation.
 blender --python /path/to/document-blender/import_carbon.py
 ```
 
+A Workshop view belongs to its assembly: the package is written beside the
+`.carbon-assembly` it was published from and takes its name. Automation can
+name the destination itself with `carbon_save_copy` and a new directory whose
+name ends in `-blender`; an existing directory is refused, never replaced.
+
 The script creates a clean new `CARBON | <document>` Blender scene containing
 a same-named collection. Re-running it creates another scene and does not
 delete or reset an earlier import or existing Blender work.
@@ -44,6 +49,9 @@ document-blender/
   share one geometry payload and one Blender Mesh datablock.
 - Persistent Carbon solid ids, Aluframe entity ids, kind, supplier, catalog
   key, article number, verification state, and mounted-part source path.
+- For a Workshop view: each solid's component name, kind, supplier and
+  supplier number, definition key and verification state, so the Blender
+  Outliner groups a sourced assembly by supplier and kind like a Frame.
 - Every Carbon material preset in sRGB plus metallic, roughness, and
   imperfection strength.
 - The topology and render-finishing decisions for each geometry.

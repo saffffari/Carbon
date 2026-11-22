@@ -223,6 +223,33 @@ target_compile_definitions(geom_test PRIVATE
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
 target_link_libraries(geom_test PRIVATE glm::glm manifold::manifold)
 
+# Headless self-tests of the parametric sketch core and the sketch-feature
+# replay (GEOMETRY.md "Parametric sketch features"). The solver itself has no
+# kernel dependency; it links the profile layer for circle/slot tessellation.
+file(GLOB SIXP_SKETCH_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/sketch/*.cpp)
+add_executable(sketch_test tools/sketch_test.cpp src/sketch/sketch.cpp
+  src/geom/profile.cpp src/edit_mesh.cpp)
+target_include_directories(sketch_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(sketch_test PRIVATE
+  GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
+target_link_libraries(sketch_test PRIVATE glm::glm manifold::manifold)
+
+add_executable(part_test tools/part_test.cpp ${SIXP_SKETCH_SOURCES} ${SIXP_GEOM_SOURCES}
+  src/alu/jsonio.cpp src/edit_mesh.cpp src/primitives.cpp)
+target_include_directories(part_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(part_test PRIVATE
+  GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
+target_link_libraries(part_test PRIVATE glm::glm manifold::manifold)
+
+# Headless reader of a .carbon-part: replays it and prints the feature and
+# hole table (text or --json).
+add_executable(part_check tools/part_check.cpp ${SIXP_SKETCH_SOURCES} ${SIXP_GEOM_SOURCES}
+  src/alu/jsonio.cpp src/edit_mesh.cpp src/primitives.cpp)
+target_include_directories(part_check PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(part_check PRIVATE
+  GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
+target_link_libraries(part_check PRIVATE glm::glm manifold::manifold)
+
 add_executable(operation_json_test tools/operation_json_test.cpp src/operation_json.cpp
   src/alu/jsonio.cpp ${SIXP_GEOM_SOURCES} src/edit_mesh.cpp src/primitives.cpp)
 target_include_directories(operation_json_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -352,6 +379,16 @@ add_executable(item_catalog_test tools/item_catalog_test.cpp
 target_include_directories(item_catalog_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(item_catalog_test PRIVATE SQLite3::SQLite3)
 
+# Headless Workshop document check: validation, audit and sourced BOM without
+# a window (no Vulkan, no GLFW). Not a test target; a small command-line tool.
+add_executable(workshop_check tools/workshop_check.cpp src/rechner/workshop_audit.cpp
+  src/rechner/bom.cpp src/rechner/electrical.cpp src/rechner/document.cpp
+  src/rechner/model.cpp src/rechner/serialization.cpp src/alu/jsonio.cpp)
+target_include_directories(workshop_check PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(workshop_check PRIVATE
+  GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
+target_link_libraries(workshop_check PRIVATE glm::glm)
+
 # Headless self-test of the Carbon -> Blender package and instance bridge.
 add_executable(blender_export_test tools/blender_export_test.cpp
   src/blender_export.cpp src/edit_mesh.cpp src/primitives.cpp)
@@ -443,3 +480,13 @@ foreach(CARBON_TEST_TARGET IN LISTS CARBON_LOCAL_TARGETS)
       WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
   endif()
 endforeach()
+
+# The committed 2P box light records must keep loading: the part replays and
+# every sketch stays fully defined; the assembly stays structurally valid.
+# Neither check needs the untracked vendor CAD.
+add_test(NAME box_light_part COMMAND $<TARGET_FILE:part_check>
+  data/box-light/2p-box-light.carbon-part --require-defined)
+add_test(NAME box_light_assembly COMMAND $<TARGET_FILE:workshop_check>
+  data/box-light/2p-box-light.carbon-assembly)
+set_tests_properties(box_light_part box_light_assembly PROPERTIES
+  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

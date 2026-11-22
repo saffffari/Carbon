@@ -35,6 +35,7 @@ enum class OpStatus : uint32_t {
     NonManifoldResult = 8,  // output failed mandatory solid validation
     EmptyResult = 9,        // operation removed the entire body
     Cancelled = 10,
+    NoEffect = 11,          // the operation would change nothing (a cut that misses)
 };
 
 // Short all-caps status text for the command line (DESIGN.md failure language).

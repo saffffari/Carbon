@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1224.0pt" height="792.0pt" viewBox="0 0 1224.0 792.0">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="24.0" y="55.0" font-family="NeueHaasGroteskDisp Pro Md" font-size="40" fill="#000000">2P BOX LIGHT / ASSEMBLY</text>
+<text x="24.0" y="101.0" font-family="NeueHaasGroteskDisp Pro Thin" font-size="40" fill="#000000">Build notes</text>
+<text x="24.0" y="768.0" font-family="NeueHaasGroteskDisp Pro Md" font-size="12" fill="#000000">2PHOTON</text>
+<text x="884.0" y="768.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="10" fill="#000000">02 / 11 x 17 in / mm / 2026-11-21 / REV A</text>
+<text x="38.0" y="155.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">MODEL AND MANUFACTURING REVIEW</text>
+<text x="38.0" y="170.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000"></text>
+<text x="38.0" y="185.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Source: workshop-view.stl</text>
+<text x="38.0" y="200.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Mesh: 51,781 vertices / 103,692 triangles.</text>
+<text x="38.0" y="215.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Geometry and dimensions are derived from the committed triangle mesh in millimeters.</text>
+<text x="38.0" y="230.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Dimensions show overall extents, not nominal tolerances, hole fits or manufacturing acceptance.</text>
+<text x="38.0" y="245.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Confirm source CAD, units, material, stock, finish, tolerances and fastening requirements before manufacture.</text>
+<text x="38.0" y="260.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Visibility uses continuous projected edge/triangle clipping; surfaces are treated as opaque.</text>
+<text x="38.0" y="275.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">No hidden-edge layer, invented machining dimensions, fabricated stamp or approval is included.</text>
+<text x="38.0" y="290.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Cast shadows are omitted in orthographic sheets; this exporter has no verified receiver-shadow pass.</text>
+<text x="38.0" y="305.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000"></text>
+<text x="38.0" y="320.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">PROJECT NOTES</text>
+<text x="38.0" y="335.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">2P BOX LIGHT, 304.8 mm cube, open front and back. Millimetres; X width, Y depth (front y = 0), Z up.</text>
+<text x="38.0" y="350.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">SHELL: four plates of 6061-T651, 6.35 thick, mill finish, cut square (butt joints, no mitres), every edge broken 0.3 x</text>
+<text x="38.0" y="365.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">45 deg. Top and bottom run full width; the sides stand between them. No fastener shows outside: everything screws from</text>
+<text x="38.0" y="380.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">inside into blind M3 holes (tap drill 2.5 x 5.0, thread 4.0). The only outside hole is the 16.2 mm button hole in the</text>
+<text x="38.0" y="395.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">top plate.</text>
+<text x="38.0" y="410.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">SEAMS: 12 corner brackets 5969N42 behind the diffuser at y = 170, 225, 280, held by their own M3 x 5 flat head screws;</text>
+<text x="38.0" y="425.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">2 mm dowel pins at y = 25.4 and 76.2 locate the front of each seam (pressed in the side plates&#x27; edges, slip fit in top</text>
+<text x="38.0" y="440.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">and bottom).</text>
+<text x="38.0" y="455.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">LIGHT ENGINE: diffuser 286.1 x 286.1 x 6.35 white light-diffusing acrylic, matte both faces, polished edges, front</text>
+<text x="38.0" y="470.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">face at y = 101.6, 3.0 reveal. Six M3 heat-set inserts, set screws and 25 mm standoffs carry it from two 10 mm rails</text>
+<text x="38.0" y="485.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">(5969N14 cut to 291.7) that stand between top and bottom on four more corner brackets. Two 64 x 32 LED matrices</text>
+<text x="38.0" y="500.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">(Adafruit 2278) hang on the rails by eight surface brackets 5969N36; LED face 9.5 behind the diffuser.</text>
+<text x="38.0" y="515.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">CONTROL: Matrix Portal S3 on the lower panel, exposed at the open back; one red 16 mm push button in the top plate; 2P</text>
+<text x="38.0" y="530.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">seal beside it, matte, not red. Mains stays off the object (5 V USB-C wall supply).</text>
+<text x="38.0" y="545.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">ASSEMBLY ORDER: inserts into diffuser; nuts into rails; brackets to panels, panels to rails; standoffs; rails to</text>
+<text x="38.0" y="560.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">bottom plate; side plates on their dowels; top plate; seam brackets last, from the open back.</text>
+<text x="38.0" y="575.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">NOT DRAWN ON THIS SHEET, but in its bill of materials and in the model: screws, slot nuts, washers, set screws,</text>
+<text x="38.0" y="590.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">inserts, dowels, standoffs and the controller.</text>
+<text x="38.0" y="605.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">NOT VERIFIED: panel size and HUB75 position (CAD vs product page differ), button cut-out and panel thickness, bracket</text>
+<text x="38.0" y="620.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">countersinks, two panels on a 3 A supply, heat-set inserts in cast acrylic, diffuser supplier and transmission.</text>
+<text x="38.0" y="635.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Overall dimensions on this sheet are mesh extents including feet and button; they are not tolerances.</text>
+<text x="38.0" y="650.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000"></text>
+<text x="38.0" y="665.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">COMPONENTS / BILL OF MATERIALS</text>
+</svg>

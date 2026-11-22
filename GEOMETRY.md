@@ -30,6 +30,26 @@ constraint solver, arbitrary trimmed-surface B-rep solid editing or CAM.
 The parametric timeline is a separate follow-up branch after consolidation.
 Current implementation and remaining limits are distinguished below.
 
+### November 2026 approved extension: parametric sketch features
+
+Alex explicitly asked (2026-11-21) for a Fusion-style loop: pick a work plane,
+draw a sketch, constrain it, extrude it, sketch on the result, repeat, with
+every committed feature's parameters re-editable. This authorizes one bounded
+addition and nothing wider:
+
+- A first-party 2D sketch with entities (line, circle, slot) and solved
+  relations between them: coincident, horizontal, vertical, parallel,
+  perpendicular, equal, distance, angle, diameter and radius.
+- An ordered list of sketch features (sketch + work-plane reference + extrude
+  Add/Cut/Intersect) that replays from the document seed when a parameter
+  changes.
+
+It does not authorize arcs/tangency/splines in the solver, an assembly
+solver, a reorderable or branching feature tree, general topological naming,
+or re-editable history for the direct tools (hole, chamfer, booleans,
+patterns, transforms). The normative contract is
+[Parametric sketch features](#parametric-sketch-features) below.
+
 ### Required operation set
 
 - Transform, copy, and delete bodies and supported sub-objects.
@@ -53,7 +73,7 @@ operation types in the operation model; none requires new architecture.
 
 | Group | Tools |
 |---|---|
-| Sketch | Line/Polyline, Rectangle, Circle, Arc, Slot, Offset profile, Trim |
+| Sketch | Work plane (XY/XZ/YZ, planar face, offset), Line/Polyline, Rectangle, Circle, Arc, Slot, Constraints, Offset profile, Trim |
 | Create | Extrude (Add/Cut/Intersect), Hole, Pocket, Slot, Boss, primitives (CURRENT) |
 | Modify | PushPull face, Offset face, Chamfer, Boolean, Split body, Delete face, Inset face |
 | Transform | Move/Rotate/Scale/Copy (CURRENT), Mirror, Linear pattern, Circular pattern |
@@ -100,8 +120,10 @@ Committed operations remain editable: select a feature, retype its typed
 parameters (diameter, depth, pitch, count, distance), and the document
 replays from that operation forward with entity-map reconciliation. This is
 the flat `.6p` operation list plus a replay path — explicitly **not** a
-constraint solver, dependency graph, or reorderable feature tree. Sketch
-profiles stay ephemeral; the committed operation is the editable artifact.
+dependency graph or reorderable feature tree. For the direct tools this stays
+TARGET. Sketch features are the first replayable records and follow their own
+contract ([Parametric sketch features](#parametric-sketch-features)): they
+keep their sketch, so a dimension or a depth can be retyped later.
 
 ### TARGET: derived modifier pass
 
@@ -156,8 +178,11 @@ import; it never silently alters a committed document.
 - Arbitrary trimmed NURBS solid construction or continuity-controlled surfacing;
   a bounded native untrimmed patch authoring module is now approved.
 - General loft, sweep, shell, draft, or variable-radius blend support.
-- Deep parametric feature history and dependency solving.
-- A general geometric constraint solver.
+- Deep parametric feature history and dependency solving. The approved
+  sketch-feature list is flat, ordered and replayed whole.
+- A general geometric constraint solver. The approved solver covers one 2D
+  sketch of lines, circles and slots with ten relation kinds; arcs, tangency,
+  splines, symmetry, patterns and 3D/assembly constraints are not in it.
 - A reorderable, user-extensible modifier or node system.
 - Sheet-metal unfolding.
 - A general assembly constraint solver, simulation or CAM toolpaths in this
@@ -166,10 +191,13 @@ import; it never silently alters a committed document.
 - Claiming arbitrary edited STEP round-tripping before it is independently
   validated.
 
-The parametric boundary, stated once: editable typed parameters on committed
-operations are in scope (see editable operations above); constraint-solved
-sketches and cascading feature dependencies are not, and stay in Fusion-class
-tools.
+The parametric boundary, stated once: a sketch may carry solved relations,
+and a sketch feature may be retyped and replayed in order. The only link
+between features is the work plane a sketch sits on (an origin plane, a cap
+or side face of an earlier sketch feature, or a fixed plane) and the body an
+extrusion joins, cuts or intersects. Anything deeper (cascading references to
+arbitrary faces and edges, reordering, branching, suppression trees) stays in
+Fusion-class tools.
 
 ## Status map
 
@@ -195,11 +223,14 @@ tools.
 | Analytic surface metadata | TARGET | Plane/cylinder/cone and line/circle data retained where available |
 | Sketch intersection and orthogonal helpers | CURRENT | Finite 2D segment intersections, plane-local snap coordinates and exact length/orthogonal helpers; full tangent/constraint solving remains TARGET |
 | Construction sketch entities | CURRENT | Reference-only paths are excluded from closed profile extrusion; plane-local intersections and orthogonal helpers are available |
-| General tangent snap and constraints | TARGET | No general tangent relationship or sketch constraint solver |
+| Parametric sketch (entities, relations, solver) | CURRENT (first slice) | Lines, circles and slots with coincident, horizontal, vertical, parallel, perpendicular, equal, distance, signed X/Y offset, angle, diameter and radius relations; deterministic least-change solve; degrees of freedom reported; conflicting and redundant dimensions refused |
+| Sketch features and replay | CURRENT (first slice) | Ordered sketch + plane reference + extrude New body/Add/Cut/Intersect records; retype a dimension or depth and the list replays from the seed as one undo step; a failed replay publishes nothing. Flat list, no reordering, replay on the interaction thread |
+| `.carbon-part` persistence | CURRENT (first slice) | Native JSON of the sketch-feature list in millimetres; validated load and replay; `#F<id>` body references for Workshop; not for parts that start from an imported body |
+| Tangent snap, arcs and tangency in the solver | TARGET | No tangent relationship; arcs stay tessellated polyline segments outside the solver |
 | Thread table and tapped holes | TARGET | One ISO 261/68-1/273 table; `Hole` tap parameters; modeled internal threads |
 | Tap existing hole | TARGET | Measure cylindrical face, suggest nearest standard tap, typed op |
 | Fastener placement | TARGET | `PlaceFastener` threaded screw solids as separate bodies |
-| Editable committed operations | TARGET | Select feature → retype parameters → replay from `.6p` history |
+| Editable committed operations (direct tools) | TARGET | Select feature → retype parameters → replay from `.6p` history; sketch features are covered by their own rows above |
 | Derived modifier pass (Bevel, Subdivide) | TARGET | Fixed per-body stack on derived geometry; crease-preserving subdivision |
 | Mesh measurements | CURRENT | Object/selection inspector dimensions are derived from the actual editable mesh |
 | Remaining inspection instruments | TARGET | General measure workflow, mass properties, section view and revision compare |
@@ -321,6 +352,128 @@ An operation result contains:
 - Validation and timing diagnostics.
 
 Failure never partially mutates the committed document.
+
+## Parametric sketch features
+
+**CURRENT first slice (2026-11-21).** This section is the contract for the
+one parametric path Carbon has. Code lives in `src/sketch/` (pure, headless,
+double precision) and is driven by `src/editor_sketch.cpp` and
+`src/editor_part.cpp`. `sketch_test` and `part_test` cover the solver, the
+text grammar, replay, plane references and the file format; the `sketch` and
+`boxlight` scenarios of `tools/carbon_review_session.py` drive the same path
+with real pointer and keyboard events.
+
+Known limits of this slice, each one visible in the UI rather than hidden:
+
+- No arcs, tangency, symmetry, splines or patterns in the solver. A polyline
+  with an arc, and every Offset or Trim result, extrudes as a fixed loop.
+- One sketch is open at a time and is extruded straight along its normal: no
+  draft, revolve, sweep or loft.
+- The feature list is flat and ordered. A feature cannot be reordered, and it
+  cannot be removed while a later one sketches on it or targets its body.
+- Fillets, chamfers, holes and patterns from the direct tools are not
+  features: using one detaches the list (see below).
+- Features drawn on an imported body replay in the session but cannot be
+  saved as `.carbon-part` yet.
+- Replay runs on the interaction thread; a long list blocks for its duration.
+
+### Sketch
+
+A sketch lives on one work plane in plane-local millimetres.
+
+- **Points** carry the only free coordinates. The plane origin `O` is a fixed
+  point every sketch has.
+- **Entities:** line (two points), circle (centre point, radius), slot (two
+  centre points, width). An entity may be construction-only: it takes part in
+  relations and snapping and never in a profile. Arcs are not entities; a
+  polyline that contains an arc, and every Offset/Trim result, is kept as a
+  fixed loop beside the entities.
+- **Relations:** coincident (point–point, point–line), horizontal and
+  vertical (a line or two points), parallel, perpendicular, equal (two lines
+  or two circles), distance (line length, point–point, point–line, and the
+  signed X or Y offset between two points), angle (two lines), diameter and
+  radius (circle; slot width). Dimensions are driving: the typed value is the
+  geometry.
+- **Solve:** damped least squares on the residuals with a minimum-norm step,
+  so geometry that is not constrained stays where it was drawn. The solve is
+  deterministic for the same sketch. Convergence means every residual is
+  below `1e-9 × max(1 mm, sketch extent)`. Degrees of freedom are the unknown
+  count minus the Jacobian rank and are reported, never hidden.
+- **Refusal:** a relation that the solver cannot satisfy together with the
+  existing ones is not added; the sketch keeps its previous state and the
+  status line says so. A solved sketch is never left partly updated.
+- **Profile:** closed chains of non-construction lines (every joint shared by
+  exactly two lines), circles and slots become loops; nesting and winding are
+  normalized by the existing profile code. Open chains are reported and left
+  out. Circles and slots are tessellated to the profile chord tolerance at
+  evaluation time; the committed solid is a mesh, not an analytic B-rep.
+
+### Work plane
+
+A sketch is pinned to its plane when the plane is picked and stays there
+until the sketch is finished or discarded. A plane reference is one of:
+
+- an origin plane (XY, XZ or YZ);
+- the start or end cap of an earlier sketch feature;
+- the side face swept from one line of an earlier sketch feature;
+- a fixed plane (any other planar face: the frame is captured as numbers and
+  does not follow later edits; the UI labels it FIXED);
+
+each with a typed offset along the plane normal. Cap and side references are
+resolved from the earlier feature's own sketch and depth at replay, so a
+sketch on the top of a block follows the block when its height is retyped.
+Picking a face never guesses: a face that does not coincide with a cap or
+side of a sketch feature becomes a fixed plane. A face is named after the
+feature that made it: only a new body owns the face on its own sketch plane
+(an add or a cut starts on a face an earlier feature made), and a through cut
+has no end cap.
+
+### Feature
+
+```text
+SketchFeature(id, name, plane, sketch, fixed_loops,
+              distance | Through, Add|Cut|Intersect|NewBody, targets, material)
+```
+
+A feature lowers to one `ExtrudeProfile` operation. Targets are recorded as
+the feature that created the body (or a seed body id), never as a raw id of a
+body another feature made. `Through` (Cut and Intersect) spans the targets
+completely along the plane normal, both ways, and is resolved at replay from
+their bounds, so it stays through when a target grows. A cut that removes
+nothing is refused (`NoEffect`), so a hole that misses after an upstream edit
+is reported instead of silently vanishing.
+
+### Replay and publication
+
+Replay evaluates every feature in order from the document seed (the mesh that
+existed before the first feature; empty for a document that started from a
+sketch) through `geom::evaluate`. Editing a dimension, a depth or a mode
+builds a candidate list, replays it, and publishes mesh and list together as
+one undo entry. A solver refusal, an open profile, a missing target or an
+evaluator failure publishes nothing and names the feature. Replay currently
+runs on the interaction thread (see off-thread commits in the status map).
+
+A committed edit that does not come from the feature list (a direct tool, a
+transform, a delete) detaches the list: the mesh stays, the features stop
+being editable, and the UI says so. Undo restores the attached state. The
+exception is a material assigned to a body a feature created, which is stored
+on that feature.
+
+### Persistence
+
+`.carbon-part` is JSON: schema `2photon.carbon-part/v1`, units `mm`, the
+feature list with sketches, relations, plane references and extrude
+parameters. Save As refuses an existing path; Save rewrites the document's own
+file by writing beside it and renaming over it. The file is validated
+completely on load and replayed before anything is published. It stores no
+mesh. A part that has no name takes the name of the file it is first saved
+as. A document whose seed is not empty cannot be saved as `.carbon-part` in
+this slice.
+
+One body of a part can be read elsewhere as `file.carbon-part#F<id>`, where
+`<id>` is the feature that created the body: Workshop components use this as
+their geometry (docs/WORKSHOP.md). `part_check file.carbon-part [--json]`
+replays a part headless and prints its feature and hole table.
 
 ## Backend boundary
 

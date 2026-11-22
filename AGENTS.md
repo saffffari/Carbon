@@ -30,6 +30,13 @@ general NURBS surfacing, arbitrary loft/shell/fillet systems, or a constraint
 solver without an explicit user decision. Do not make Parasolid, OpenCASCADE,
 or any other external kernel define the product interaction model.
 
+Explicit decisions on record: September 2026 (static sourced assemblies,
+electronics, drawings, bounded NURBS) and 2026-11-21 (a bounded 2D sketch
+solver and a flat list of replayable sketch features; see "Parametric sketch
+features" in `GEOMETRY.md`). Neither one opens the neighbouring ground:
+arcs/tangency in the solver, a feature tree, or history for the direct tools
+still need their own decision.
+
 ## Geometry rules
 
 - UI and command code submit typed operations through the Photon Geometry
@@ -75,6 +82,20 @@ or any other external kernel define the product interaction model.
   mirror, split, patterns) and `src/editor_sketch.cpp` (work-plane profile
   sketching + extrude) lower user input to `geom::evaluate` via
   `App::commit_geom_op`. `tools/geom_test.cpp` is the headless op-layer test.
+- `src/sketch/` is the parametric path, pure and headless: `sketch.*` (points,
+  lines/circles/slots, relations, the first-party least-squares solver and the
+  text grammar), `part.*` (the flat feature list, plane references, replay
+  through `geom::evaluate`) and `part_json.*` (`.carbon-part`). The app side
+  is `src/editor_sketch.cpp` (plane picker, entities, hover card, extrude)
+  and `src/editor_part.cpp` (publication as one undo step, the SKETCH /
+  FEATURES panel, save/open). Tests: `sketch_test`, `part_test`; on screen:
+  `tools/carbon_review_session.py --scenario sketch|boxlight`. `part_check`
+  prints a part's feature and hole table without a window.
+- A direct edit detaches the feature list (`part_detached_`); `push_undo`
+  carries the part state in lockstep with the mesh, like `alu_undo_`.
+- `data/box-light/` is the first product modelled this way: a `.carbon-part`
+  for the made parts, a generated `.carbon-assembly` with sourced hardware,
+  and `docs/box-light/` for the fabrication record.
 - `src/step_loader.*` tessellates STEP/IGES with OpenCASCADE and retains source
   face/solid identity; it does not retain an editable exact B-rep document.
 - PushPull previews with `EditMesh::pushpull_prepare()` (mesh cap-and-sidewall)

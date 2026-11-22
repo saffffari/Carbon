@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1224.0pt" height="792.0pt" viewBox="0 0 1224.0 792.0">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="24.0" y="55.0" font-family="NeueHaasGroteskDisp Pro Md" font-size="40" fill="#000000">2P BOX LIGHT / ASSEMBLY</text>
+<text x="24.0" y="101.0" font-family="NeueHaasGroteskDisp Pro Thin" font-size="40" fill="#000000">Build notes</text>
+<text x="24.0" y="768.0" font-family="NeueHaasGroteskDisp Pro Md" font-size="12" fill="#000000">2PHOTON</text>
+<text x="884.0" y="768.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="10" fill="#000000">03 / 11 x 17 in / mm / 2026-11-21 / REV A</text>
+<text x="38.0" y="155.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">1 x DIFFUSER | QUOTE REQUIRED | VERIFY SOURCE</text>
+<text x="38.0" y="170.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">1 x PUSH BUTTON 16 mm, RED, MOMENTARY, ILLUMINATED | adafruit 1439 | https://www.adafruit.com/product/1439</text>
+<text x="38.0" y="185.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">2 x RGB LED MATRIX 64 x 32, 4 mm PITCH | adafruit 2278 | https://www.adafruit.com/product/2278</text>
+<text x="38.0" y="200.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">1 x USB-C POWER SUPPLY 5.1 V 3 A | adafruit 4298 | https://www.adafruit.com/product/4298</text>
+<text x="38.0" y="215.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">1 x MATRIX PORTAL S3 CONTROLLER | adafruit 5778 | https://www.adafruit.com/product/5778</text>
+<text x="38.0" y="230.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">2 x UPRIGHT: 10 mm RAIL CUT TO 291.7, 3 CROSS HOLES | mcmaster 5969N14 | cut 291.7 mm |</text>
+<text x="38.0" y="245.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">https://www.mcmaster.com/5969N1-5969N14/</text>
+<text x="38.0" y="260.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">8 x EXTENDED SURFACE BRACKET 40 x 10 x 2, M3 | mcmaster 5969N36 | https://www.mcmaster.com/5969N36/</text>
+<text x="38.0" y="275.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">16 x CORNER BRACKET 12 x 12 x 10, M3 | mcmaster 5969N42 | https://www.mcmaster.com/5969N42/</text>
+<text x="38.0" y="290.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">1 x TOP PLATE | mcmaster 89015K324 | https://www.mcmaster.com/89015K324/</text>
+<text x="38.0" y="305.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">1 x RIGHT PLATE | mcmaster 89015K324 | https://www.mcmaster.com/89015K324/</text>
+<text x="38.0" y="320.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">1 x LEFT PLATE | mcmaster 89015K324 | https://www.mcmaster.com/89015K324/</text>
+<text x="38.0" y="335.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">1 x BOTTOM PLATE | mcmaster 89015K324 | https://www.mcmaster.com/89015K324/</text>
+<text x="38.0" y="350.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">6 x SOCKET HEAD SCREW M3 x 16, 18-8 | mcmaster 91292A115 | https://www.mcmaster.com/91292A115/</text>
+<text x="38.0" y="365.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">8 x DOWEL PIN 2 x 8, 18-8 | mcmaster 91585A214 | https://www.mcmaster.com/91585A214/</text>
+<text x="38.0" y="380.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">6 x SET SCREW M3 x 8, CUP POINT, 18-8 | mcmaster 92015A105 | https://www.mcmaster.com/92015A105/</text>
+<text x="38.0" y="395.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">4 x LOW-PROFILE SOCKET SCREW M3 x 8, 18-8 | mcmaster 92855A309 | https://www.mcmaster.com/92855A309/</text>
+<text x="38.0" y="410.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">6 x WASHER M3, 18-8 | mcmaster 93475A210 | https://www.mcmaster.com/93475A210/</text>
+<text x="38.0" y="425.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">6 x HEAT-SET INSERT M3, BRASS, TAPERED | mcmaster 94180A331 | https://www.mcmaster.com/94180A331/</text>
+<text x="38.0" y="440.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">4 x RUBBER BUMPER 1/2 in x 11/32 in, RECESSED | mcmaster 9540K702 | https://www.mcmaster.com/9540K702/</text>
+<text x="38.0" y="455.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">6 x HEX STANDOFF M3 x 25, FEMALE-FEMALE, ALUMINIUM | mcmaster 95947A018 | https://www.mcmaster.com/95947A018/</text>
+</svg>

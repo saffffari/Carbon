@@ -1,4 +1,7 @@
 #include "vk_context.hpp"
+
+#include <stdexcept>
+#include <string>
 #include "vk_util.hpp"
 
 #define GLFW_INCLUDE_VULKAN
@@ -150,7 +153,15 @@ void VkContext::init(GLFWwindow* window, bool prefer_integrated) {
     }
 
     vkb::DeviceBuilder db{vkb_phys};
-    vkb_device_ = db.build().value();
+    auto built_device = db.build();
+    if (!built_device) {
+        // Seen when other processes have exhausted the GPU: say so instead of
+        // dying on the empty result.
+        throw std::runtime_error("Vulkan device creation failed: " +
+                                 built_device.error().message() + " (" +
+                                 std::to_string((int)built_device.vk_result()) + ")");
+    }
+    vkb_device_ = built_device.value();
     device_ = vkb_device_.device;
     graphics_queue_ = vkb_device_.get_queue(vkb::QueueType::graphics).value();
     graphics_qf_ = vkb_device_.get_queue_index(vkb::QueueType::graphics).value();

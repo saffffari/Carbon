@@ -210,7 +210,10 @@ bool write_rfq_csv(const std::string& path, const BomReport& report,
                      line.piece_quantity);
         if (line.cut_length_mm > 0.0) std::fprintf(file, "%.3f", line.cut_length_mm);
         std::fprintf(file, ";%.3f;", line.required_length_mm);
+        // An unknown price is a request for a quote, never an empty cell that
+        // a spreadsheet would sum as zero.
         if (line.price_known) std::fprintf(file, "%.6g", line.unit_price);
+        else std::fprintf(file, "QUOTE REQUIRED");
         std::fprintf(file, ";%s;%s;%s;%.6g;%.6g;%s;%s\n", csv_field(line.currency).c_str(),
                      captured.c_str(), line.verified ? "yes" : "NO", line.ordered_quantity,
                      line.delivered_quantity, expected.c_str(), url.c_str());

@@ -48,7 +48,8 @@ enum class SidebarAction {
     ItemRefresh, ItemPrevious, ItemNext, ItemInsert, ItemDrop,
     // FRAME (aluframe) actions
     FrRail, FrBracket, FrMount, FrExportBom, FrCycleProfile, FrConnect, FrGap, Workshop, Shortcuts, DrawingExport,
-    ExportObj, ExportOff, ExportGlb, Export3mf, Nurbs
+    ExportObj, ExportOff, ExportGlb, Export3mf, Nurbs,
+    SkPlane
 };
 
 // One object-tree row.
@@ -114,6 +115,9 @@ struct SidebarState {
     const Inspection* inspection = nullptr;
     bool* sketch_construction = nullptr;
     int sketch_plane = -1; // out: 0 XY,1 XZ,2 YZ
+    int sketch_plane_active = -1; // in: origin plane the open sketch is pinned to
+    bool sketch_open = false;     // in: a sketch is pinned (any plane)
+    bool sketch_picking = false;  // in: waiting for the plane click
     std::function<void(uint32_t)> component_inspector;
     bool* show_grid = nullptr;
     int view_layout = 1; // display only; switching goes through actions

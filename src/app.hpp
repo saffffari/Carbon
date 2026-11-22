@@ -17,6 +17,7 @@
 #include "post.hpp"
 #include "snap.hpp"
 #include "ssao.hpp"
+#include "sketch/part.hpp"
 #include "step_import_job.hpp"
 #include "ui.hpp"
 #include "workshop.hpp"
@@ -28,6 +29,7 @@
 
 #include <atomic>
 #include <array>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -47,6 +49,8 @@ namespace photon {
 // plane pinned from a planar face (or the world grid): L line/polyline,
 // B rectangle, K circle, T slot, A arc (continues the polyline), alt+O
 // offset profile, alt+T trim (last loop cuts the others), E extrude.
+// Q asks for the work plane first (an origin plane or a flat face, with an
+// optional typed offset) and pins it for the whole sketch.
 // Frame commands (editor_frame.cpp, ALUFRAME.md) build aluminum-profile
 // constructions: W rail (click-drag along a snapped axis; on a selected rail:
 // retype length), J angle bracket on an open butt joint, N mount a part's
@@ -56,7 +60,8 @@ enum class Cmd {
     Chamfer, Hole, Inset, Union, Subtract, Intersect, Mirror, Split,
     LinPattern, CircPattern,
     SkLine, SkRect, SkCircle, SkSlot, SkArc, SkOffset, SkTrim, Extrude,
-    FrRail, FrBracket, FrMount, FrConnect, FrGap
+    FrRail, FrBracket, FrMount, FrConnect, FrGap,
+    SkPlane
 };
 
 // The Carbon application: one window, the Vulkan context, a mesh renderer, an
@@ -144,7 +149,9 @@ private:
     // opens a native save dialog (kdialog/zenity, same worker thread as Open).
     void save_document(bool save_as);
     void export_dialog(bool ply);
-    void export_blender_package();
+    // `directory` (optional) is the new package directory to write; without it
+    // the package lands beside the document as <document>-blender.
+    bool export_blender_package(const std::string& directory = {});
     void init_item_catalog();
     void apply_item_catalog_filters();
     void insert_selected_item(bool begin_move = false);
@@ -408,6 +415,123 @@ private:
     glm::dvec2 sketch_cursor() const;  // cursor snapped + projected to the plane
     void draw_sketch_overlay(struct ImDrawList* dl);
     double extrude_drag_value() const; // cursor distance along the plane normal
+
+    // --- parametric sketch (GEOMETRY.md "Parametric sketch features") ----------
+    // sk_ holds the entities and solved relations of the sketch being drawn;
+    // sketch_loops_ above keeps loops the solver does not own (arc polylines,
+    // Offset/Trim results). sk_plane_ says WHAT the pinned plane is (an origin
+    // plane, a cap or side of an earlier feature, or fixed numbers), so the
+    // feature made from this sketch can follow its parent on replay.
+    sketch::Sketch sk_;
+    sketch::PlaneRef sk_plane_;
+    std::vector<sketch::Sketch> sk_undo_;    // sketch-local undo while it is open
+    std::vector<sketch::Ref> sk_sel_;        // clicked entities / points
+    sketch::Ref sk_hot_;                     // what the cursor rests on
+    glm::vec2 sk_hot_px_{0.0f};              // where the chips anchor
+    uint32_t sk_hot_relation_ = 0;           // relation under the cursor or its row
+    uint32_t sk_sel_relation_ = 0;           // clicked relation (retype / delete)
+    // The dimension a key or chip just applied, and what it was applied to: a
+    // number typed next, with the pointer still there, retypes that dimension.
+    uint32_t sk_fresh_relation_ = 0;
+    sketch::Ref sk_fresh_a_, sk_fresh_b_;
+    struct SkGlyph { uint32_t relation; glm::vec4 rect; }; // x0, y0, x1, y1 in window px
+    std::vector<SkGlyph> sk_glyphs_;         // where last frame drew each relation
+    double sk_escape_armed_ = -1e9;          // time of an Escape that asked to confirm
+    sketch::SolveReport sk_report_;          // degrees of freedom of the open sketch
+    uint64_t sk_report_stamp_ = ~0ull;       // sk_ edit counter the report belongs to
+    uint64_t sk_stamp_ = 0;                  // bumps on every sketch change
+    uint32_t sk_edit_feature_ = 0;           // feature whose sketch is open (0: new)
+    // Polyline bookkeeping until the path is finished: which clicks landed on
+    // an existing sketch point, which segments were typed or ortho-locked.
+    std::vector<uint32_t> sketch_pts_snap_;  // per vertex: existing point id or kNone
+    std::vector<double> sketch_pts_len_;     // per segment: typed length or 0
+    std::vector<uint8_t> sketch_pts_ortho_;  // per segment: 0 free, 1 horizontal, 2 vertical
+    bool sketch_pts_arc_ = false;            // an arc was inserted: finish as a fixed loop
+    uint32_t sketch_snap_point_ = sketch::kNone; // sketch point under the last sketch_cursor()
+    sketch::FeatureMode extrude_mode_ = sketch::FeatureMode::NewBody;
+    bool extrude_mode_explicit_ = false;     // the user picked the mode (Tab / chip)
+    bool extrude_through_ = false;
+    int plane_hover_axis_ = -1;              // SkPlane: origin plane under the cursor
+    int plane_hover_face_ = -1;              // SkPlane: flat face under the cursor
+    bool sketch_begin(const sketch::PlaneRef& plane, uint32_t body);
+    void sketch_finish();                    // close the sketch, keep nothing uncommitted
+    bool sketch_has_content() const;
+    void sk_push_undo();
+    bool sk_undo();
+    sketch::Ref sk_pick(glm::vec2 cursor, uint32_t* relation = nullptr) const;
+    bool sk_apply(const sketch::Relation& relation);     // add + solve, hint on refusal
+    bool sk_apply_text(const std::string& row);
+    bool sk_set_value(uint32_t relation, double value_mm_or_deg);
+    void sk_delete_selected();
+    bool sk_world(const glm::dvec2& p, glm::vec2* px) const;
+    bool sk_anchor(sketch::Ref ref, glm::vec2* px) const; // where its chips and marks sit
+    uint32_t sk_point_at(const glm::dvec2& p) const;      // existing sketch point there, or kNone
+    const sketch::SolveReport& sk_report();
+    void sk_bake_to_loops();                 // entities -> fixed loops (Offset / Trim)
+    geom::Profile sketch_profile(int* open_paths = nullptr) const; // entities + fixed loops
+    bool sketch_idle() const { return sketch_active_ && cmd_ == Cmd::None; }
+    bool sketch_idle_click();                // true when the click was consumed
+    bool sketch_idle_enter();                // typed number onto the hot entity
+    bool sketch_idle_key(int key);           // one-key relation onto the hot entity / pair
+    // The entity (or pair) relations are offered for: the clicked ones, the
+    // second of a pair may be the one under the pointer.
+    void sketch_context(sketch::Ref* a, sketch::Ref* b) const;
+    void sketch_update_hover();
+    void draw_sketch_entities(struct ImDrawList* dl);
+    void draw_plane_picker(struct ImDrawList* dl);
+    void draw_sketch_chips();                // ImGui: relation chips, extrude chips
+    void plane_pick_click();
+    void plane_pick_hover();
+    void extrude_commit(double distance);
+
+    // --- sketch features (editor_part.cpp) -------------------------------------
+    // part_ is the ordered feature list; part_seed_ the mesh that existed
+    // before the first feature. Both ride the undo stack in lockstep with the
+    // mesh revision. A committed edit that does not come from the list
+    // detaches it (part_detached_): the mesh stays, the features stop being
+    // editable until that edit is undone.
+    sketch::Part part_;
+    std::shared_ptr<const EditMesh> part_seed_; // null = an empty seed
+    std::vector<sketch::FeatureState> part_states_;
+    bool part_detached_ = false;
+    bool part_publishing_ = false;           // push_undo comes from the feature path
+    bool part_open_ = true;                  // FEATURES / SKETCH panel visible
+    uint32_t part_hot_feature_ = 0;
+    std::array<char, 160> sk_row_{};         // "add a relation" text row
+    std::string part_path_;                  // .carbon-part this list was opened from / saved to
+    struct PartRev {
+        sketch::Part part;
+        std::shared_ptr<const EditMesh> seed;
+        std::vector<sketch::FeatureState> states;
+        bool detached = false;
+    };
+    // Named click targets of this frame's sketch chips and panel rows, in
+    // window pixels, so a scripted session can aim real pointer events at
+    // them (carbon_part status).
+    std::vector<std::pair<std::string, glm::vec2>> ui_targets_;
+    void ui_target(const std::string& name);  // records the last ImGui item
+    std::vector<PartRev> part_undo_, part_redo_;
+    void part_clear();
+    // Replay `candidate` from the seed and publish mesh + list as one undo
+    // step; on refusal nothing changes and the hint names the feature.
+    // `reseed` makes the current mesh the seed (first feature of a list).
+    bool part_publish(sketch::Part candidate, const std::string& ok_hint, bool reseed = false);
+    const EditMesh& part_seed_mesh() const;
+    bool part_editable() const { return !part_.empty() && !part_detached_; }
+    bool part_owns(const std::vector<uint32_t>& solids) const;
+    bool part_rename(uint32_t feature, const std::string& name);
+    bool part_apply_sketch();                // write the open sketch back to its feature
+    alu::JValue part_status_json();          // agent: sketch, features, click targets
+    bool part_set_depth(uint32_t feature, double distance, bool through);
+    bool part_set_mode(uint32_t feature, sketch::FeatureMode mode);
+    bool part_set_dimension(uint32_t feature, uint32_t relation, double value);
+    bool part_remove_feature(uint32_t feature);
+    bool part_edit_sketch(uint32_t feature); // reopen a feature's sketch
+    bool part_save(const std::string& path, bool replace);
+    bool part_open(const std::string& path);
+    void part_note_material(const std::vector<uint32_t>& solids, uint8_t material);
+    sketch::PlaneRef part_plane_for_face(uint32_t face) const;
+    void draw_part_panel();
     glm::mat4 preview_{1.0f};
     bool preview_active_ = false;
     std::vector<uint32_t> cmd_verts_;

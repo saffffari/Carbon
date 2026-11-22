@@ -20,6 +20,23 @@ then the app restores only its validated mesh cache. A supplied geometry hash
 must match. Relative CAD paths resolve against the saved document directory.
 Missing assets prevent publication of an incomplete assembly.
 
+**CURRENT:** A component can take its geometry from a sketch-feature document:
+`part.carbon-part#F5` is the body feature 5 of that part creates, replayed at
+load, with no mesh stored in between. The fragment is part of the asset's
+identity, so several bodies of one part are several assets even though they
+share the file's hash. A component that is not shown anyway (a disabled
+instance, or one in a hidden collection such as a wall supply kept only for
+the BOM) does not need geometry and does not hold back the rest; the audit
+still reports that it has none.
+
+**CURRENT:** A BOM line without a price snapshot is written as `QUOTE REQUIRED`
+in the RFQ CSV and the build review, never as an empty cell a spreadsheet
+would sum as zero. `build/workshop_check assembly.carbon-assembly [--bom
+new.csv] [--review new.md]` runs the validation, the audit and the BOM
+without a window. Prices are per piece: a pack price is recorded as its
+per-piece value with the pack size as `minimum_quantity`, and the line total
+does not round up to whole packs.
+
 **CURRENT:** Recorded routes also produce derived round tubes at their actual
 outer diameter. World-space routes and component-local routes share the same
 millimeter convention as pin poses. Circular bends use the recorded centerline

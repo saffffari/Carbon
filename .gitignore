@@ -7,3 +7,10 @@ __pycache__/
 *.pyc
 progress/*.png
 output/
+# Vendor CAD is fetched, not redistributed (data/box-light/CAD-SOURCES.md);
+# the Blender package is generated from it.
+data/box-light/cad/
+data/box-light/*-blender*/
+# Drawing requests that embed meshes of vendor CAD.
+docs/box-light/drawings/assembly/request.json
+docs/box-light/drawings/upright/request.json

@@ -1,0 +1,35 @@
+{
+  "page_size_pt": [
+    1224.0,
+    792.0
+  ],
+  "pages": 2,
+  "scale": "SCALE 1:1",
+  "stroke_weights_pt": [
+    0.1,
+    0.18,
+    0.35,
+    0.55,
+    0.8,
+    1.0
+  ],
+  "stroke_color": "#000000",
+  "visible_geometry_only": true,
+  "basis": "committed mesh in millimeters",
+  "studio_canvas": [
+    5120,
+    2880
+  ],
+  "technical_views": [
+    "technical-studio-5k.svg",
+    "technical-front-5k.svg",
+    "technical-top-5k.svg",
+    "technical-right-5k.svg"
+  ],
+  "source": "/home/alex/elements/carbon/data/box-light/cad/derived/5969N14-upright-291.7.step",
+  "limitations": [
+    "Mesh-based dimensions",
+    "No fabrication acceptance",
+    "No receiver shadows"
+  ]
+}

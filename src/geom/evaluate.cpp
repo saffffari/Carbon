@@ -996,6 +996,7 @@ const char* status_label(OpStatus s) {
             return "RESULT WOULD BE NON-MANIFOLD — NOT COMMITTED";
         case OpStatus::EmptyResult: return "RESULT WOULD BE EMPTY — NOT COMMITTED";
         case OpStatus::Cancelled: return "CANCELLED";
+        case OpStatus::NoEffect: return "IT WOULD CHANGE NOTHING";
     }
     return "UNKNOWN";
 }

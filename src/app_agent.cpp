@@ -99,7 +99,7 @@ void parameters(const std::string& method, const J& p) {
         {"carbon_status",{}}, {"carbon_entities",{"kind","offset","limit"}},
         {"carbon_ui",{"visible","shortcuts","material_drawer","workshop","drawings","nurbs","gizmo_space"}},
         {"carbon_select",{"kind","ids","expected_revision"}},
-        {"carbon_view",{"preset","display","frame","ortho","grid","layout"}},
+        {"carbon_view",{"preset","display","frame","ortho","grid","layout","snap"}},
         {"carbon_environment",{"rotation","strength","saturation","fill","backdrop","floor_size","dome_height","floor_level","ground","denoise","hdri"}},
         {"carbon_open",{"path","expected_revision"}}, {"carbon_save_copy",{"path","expected_revision"}},
         {"carbon_primitive",{"kind","dimensions","units","expected_revision"}},
@@ -111,11 +111,12 @@ void parameters(const std::string& method, const J& p) {
         {"carbon_drawing",{"action","output_directory","title","client","studio","revision_label","stamp_path","notes","png","expected_revision"}},
         {"carbon_nurbs",{"action","path","width","height","units","index","position","weight","new_surface","offset","limit","expected_revision"}},
         {"carbon_material",{"ids","preset","expected_revision"}},
-        {"carbon_workshop",{"action","path","expected_revision","expected_record_revision","document","instance","enabled","source_solid"}}, {"carbon_catalog",{"query","offset","limit"}}
+        {"carbon_workshop",{"action","path","expected_revision","expected_record_revision","document","instance","enabled","source_solid"}}, {"carbon_catalog",{"query","offset","limit"}},
+        {"carbon_part",{"action","plane","face","offset","units","row","feature","relation","value","distance","through","mode","path","name","expected_revision"}}
     };
     const auto found=allowed.find(method);
     if(found==allowed.end())throw std::runtime_error("Unknown Carbon tool");
-    static const std::set<std::string> strings={"kind","display","frame","path","units","name","number","action","query","output_directory","title","client","studio","revision_label","stamp_path","notes","key","text"};
+    static const std::set<std::string> strings={"kind","display","frame","path","units","name","number","action","query","output_directory","title","client","studio","revision_label","stamp_path","notes","key","text","plane","row","mode"};
     for(size_t i=0;i<p.keys.size();++i){
         const auto& key=p.keys[i];const auto& value=p.array[i];
         if(!found->second.count(key))throw std::runtime_error("Unknown parameter: "+key);
@@ -204,6 +205,15 @@ alu::JValue App::agent_request(const J& request) {
             auto operations=J::make_array();
             for(const char* operation:{"transform","delete","offset_face","chamfer","boolean","hole","pocket","extrude","split","mirror","linear_pattern","circular_pattern"})operations.push(J::of(operation));
             capabilities.set("typed_operations",std::move(operations));
+            capabilities.set("sketch_features",J::of("lines, circles and slots with solved relations; a flat list of sketch+extrude features replayed from the seed; arcs and tangency are not solved; replay is synchronous"));
+            {
+                auto part=J::make_object();
+                part.set("sketch_open",J::of(sketch_active_));
+                part.set("features",J::of(double(part_.features.size())));
+                part.set("detached",J::of(part_detached_));
+                part.set("path",J::of(part_path_));
+                result.set("part",std::move(part));
+            }
             result.set("capabilities",std::move(capabilities));
             auto materials=J::make_array();
             for(int i=0;i<kMaterialCount;++i){auto row=J::make_object();row.set("id",J::of(double(i)));row.set("name",J::of(kMaterials[i].name));materials.push(std::move(row));}
@@ -260,7 +270,7 @@ alu::JValue App::agent_request(const J& request) {
             const std::vector<std::string> modes={"wireframe","ghosted","shaded","rendered"};
             auto display_it=std::find(modes.begin(),modes.end(),display);
             if(!display.empty()&&display_it==modes.end())throw std::runtime_error("Unknown display mode");
-            const bool ortho=boolean(p,"ortho"),grid=boolean(p,"grid");
+            const bool ortho=boolean(p,"ortho"),grid=boolean(p,"grid"),snap=boolean(p,"snap",snap_on_);
             const auto layout=uint(p,"layout",1);
             if(layout!=1&&layout!=2&&layout!=4)throw std::runtime_error("Layout must be 1, 2, or 4");
             const auto frame=p.str("frame");
@@ -270,6 +280,8 @@ alu::JValue App::agent_request(const J& request) {
             if(!display.empty())display_=DisplayMode(display_it-modes.begin());
             if(p.get("ortho"))camera_.set_ortho(ortho);
             if(p.get("grid"))show_grid_=grid;
+            if(p.get("snap"))snap_on_=snap; // VIEW > SNAP
+            result.set("snap",J::of(snap_on_));
             if(p.get("layout"))set_view_layout(int(layout));
             if(frame=="all")refit();else if(frame=="selection")refit_selection();
         } else if(method=="carbon_ui") {
@@ -306,7 +318,14 @@ alu::JValue App::agent_request(const J& request) {
         } else if(method=="carbon_save_copy") {
             check_revision();idle();auto path=p.str("path");auto ext=std::filesystem::path(path).extension().string();
             if(!std::filesystem::path(path).is_absolute()||std::filesystem::symlink_status(path).type()!=std::filesystem::file_type::not_found)throw std::runtime_error("Choose a new absolute output path without an existing file or symlink");
-            if(ext!=".stl"&&ext!=".ply"&&ext!=".aluframe"&&ext!=".obj"&&ext!=".off"&&ext!=".glb"&&ext!=".3mf")throw std::runtime_error("Supported output extensions: .stl .ply .aluframe .obj .off .glb .3mf");
+            // "<name>-blender" with no extension is the rendering hand-off
+            // package (BLENDER.md), written as a new directory.
+            if(ext.empty()&&std::filesystem::path(path).filename().string().ends_with("-blender")){
+                if(!export_blender_package(path))throw std::runtime_error(hint_);
+                result.set("path",J::of(path));result.set("package",J::of("2photon.carbon-blender/v1"));
+                result.set("ok",J::of(true));result.set("revision",J::of(double(geometry_rev_)));return result;
+            }
+            if(ext!=".stl"&&ext!=".ply"&&ext!=".aluframe"&&ext!=".obj"&&ext!=".off"&&ext!=".glb"&&ext!=".3mf"&&ext!=".carbon-part")throw std::runtime_error("Supported output extensions: .stl .ply .aluframe .obj .off .glb .3mf .carbon-part");
             // The shared save implementation updates frame asset references and
             // dirty state. Save Copy must preserve the live source binding and
             // its document records, including relative source asset paths.
@@ -350,7 +369,7 @@ alu::JValue App::agent_request(const J& request) {
             const std::vector<std::pair<std::string,Cmd>> commands={
                 {"move",Cmd::Move},{"copy",Cmd::Copy},{"rotate",Cmd::Rotate},{"rotate3d",Cmd::Rotate3D},{"scale",Cmd::Scale},{"scale1d",Cmd::Scale1D},
                 {"pushpull",Cmd::PushPull},{"hole",Cmd::Hole},{"pocket",Cmd::Inset},{"chamfer",Cmd::Chamfer},{"union",Cmd::Union},{"subtract",Cmd::Subtract},{"intersect",Cmd::Intersect},{"split",Cmd::Split},{"mirror",Cmd::Mirror},{"linear_pattern",Cmd::LinPattern},{"circular_pattern",Cmd::CircPattern},
-                {"line",Cmd::SkLine},{"rectangle",Cmd::SkRect},{"circle",Cmd::SkCircle},{"slot",Cmd::SkSlot},{"arc",Cmd::SkArc},{"offset",Cmd::SkOffset},{"trim",Cmd::SkTrim},{"extrude",Cmd::Extrude},{"rail",Cmd::FrRail},{"bracket",Cmd::FrBracket},{"mount",Cmd::FrMount},{"gap",Cmd::FrGap}};
+                {"sketch",Cmd::SkPlane},{"line",Cmd::SkLine},{"rectangle",Cmd::SkRect},{"circle",Cmd::SkCircle},{"slot",Cmd::SkSlot},{"arc",Cmd::SkArc},{"offset",Cmd::SkOffset},{"trim",Cmd::SkTrim},{"extrude",Cmd::Extrude},{"rail",Cmd::FrRail},{"bracket",Cmd::FrBracket},{"mount",Cmd::FrMount},{"gap",Cmd::FrGap}};
             // Connector palette entries and the profile cycle are named too, so
             // a script can do what the sidebar buttons do.
             static const std::map<std::string,std::string> connectors={{"angle",std::string("angle-set")},{"cube",std::string("cube")},{"cap",std::string("cap")},{"foot",std::string("foot")}};
@@ -379,6 +398,7 @@ alu::JValue App::agent_request(const J& request) {
             if(value)numbuf_=value->string;
             if(enter){
                 if(is_sketch_cmd(cmd_))sketch_enter();else if(is_geom_cmd(cmd_))geom_enter();else if(is_frame_cmd(cmd_))frame_enter();else if(cmd_!=Cmd::None){if(!numbuf_.empty())apply_numeric();else if(preview_active_)advance_command();}
+                else if(sketch_idle())sketch_idle_enter();
             }
             result.set("hint",J::of(hint_));result.set("active",J::of(cmd_!=Cmd::None));
         } else if(method=="carbon_cancel") {
@@ -544,7 +564,11 @@ alu::JValue App::agent_request(const J& request) {
             }
         } else if(method=="carbon_material") {
             check_revision();idle();auto bodies=ids(p,"ids");auto preset=uint(p,"preset");if(preset>=kMaterialCount)throw std::runtime_error("Material preset unavailable");for(auto id:bodies)check_body(id);
-            backup_=emesh_;push_undo();emesh_.set_material_solids(bodies,uint8_t(preset));rebuild_render_data();dirty_=true;
+            // A material on bodies sketch features made is stored on those features.
+            const bool owned=part_owns(bodies);
+            backup_=emesh_;part_publishing_=owned;push_undo();part_publishing_=false;
+            if(owned)part_note_material(bodies,uint8_t(preset));
+            emesh_.set_material_solids(bodies,uint8_t(preset));rebuild_render_data();dirty_=true;
         } else if(method=="carbon_workshop") {
             auto action=p.str("action","show");std::string error;
             const bool mutating=action!="show"&&action!="report"&&action!="document";
@@ -581,6 +605,8 @@ alu::JValue App::agent_request(const J& request) {
             else if(action!="report"&&action!="document")throw std::runtime_error("Unknown workshop action");
             if(action=="document")result.set("document",workshop_.document_json());
             result.set("record_revision",J::of(double(workshop_.record_revision())));
+            result.set("status",J::of(workshop_.status()));result.set("viewport_pending",J::of(workshop_.viewport_pending()));
+            result.set("viewport_bound",J::of(workshop_bound_));
             result.set("report",J::of(rechner::workshop_report_markdown(workshop_.document(),workshop_.report())));
         } else if(method=="carbon_catalog") {
             auto query=p.str("query");if(query.size()>=item_query_.size())throw std::runtime_error("Query too long");
@@ -589,6 +615,92 @@ alu::JValue App::agent_request(const J& request) {
             const auto& items=item_browser_.rows();auto rows=J::make_array();
             for(size_t i=offset;i<items.size()&&i<size_t(offset)+limit;++i){const auto& item=items[i];auto row=J::make_object();row.set("definition_id",J::of(item.definition_id));row.set("part_number",J::of(item.part_number));row.set("name",J::of(item.name));row.set("ready_assets",J::of(double(item.importable_asset_count)));rows.push(std::move(row));}
             result.set("items",std::move(rows));result.set("total",J::of(double(items.size())));result.set("next_offset",J::of(double(std::min(items.size(),size_t(offset)+limit))));
+        } else if(method=="carbon_part") {
+            // Sketch features through the same App functions the panel and the
+            // pointer use. `status` also reports this frame's click targets so
+            // a scripted session can aim real pointer events at chips and rows.
+            const auto action=p.str("action","status");
+            const std::map<std::string,std::set<std::string>> action_fields={
+                {"status",{"action"}},
+                {"sketch",{"action","plane","face","offset","units","expected_revision"}},
+                {"relation",{"action","row","expected_revision"}},
+                {"discard",{"action","expected_revision"}},
+                {"apply",{"action","expected_revision"}},
+                {"edit_sketch",{"action","feature","expected_revision"}},
+                {"set",{"action","feature","relation","value","distance","through","mode","name","units","expected_revision"}},
+                {"remove",{"action","feature","expected_revision"}},
+                {"save",{"action","path","expected_revision"}},
+                {"open",{"action","path","expected_revision"}}};
+            const auto spec=action_fields.find(action);
+            if(spec==action_fields.end())throw std::runtime_error("Unknown part action");
+            for(const auto& key:p.keys)if(!spec->second.count(key))throw std::runtime_error("Parameter not supported for this part action: "+key);
+            if(action!="status")check_revision();
+            auto scale=[&](){return p.get("units")?unit(p):1.0;};
+            if(action=="sketch"){
+                idle();
+                if(sketch_has_content())throw std::runtime_error("A sketch is open; extrude or discard it first");
+                sketch::PlaneRef ref;uint32_t body=EditMesh::kNone;
+                if(p.get("face")){
+                    const auto face=uint(p,"face");
+                    if(face>=emesh_.faces.size()||!emesh_.faces[face].planar)throw std::runtime_error("face must be an existing planar face");
+                    check_body(emesh_.faces[face].solid);
+                    ref=part_plane_for_face(face);body=emesh_.faces[face].solid;
+                }else{
+                    const auto name=p.str("plane");
+                    if(name!="xy"&&name!="xz"&&name!="yz")throw std::runtime_error("plane must be xy, xz or yz (or pass face)");
+                    ref.kind=sketch::PlaneKind::Origin;ref.axis=name=="xy"?0:name=="xz"?1:2;
+                }
+                ref.offset=num(p,"offset",0.0)*scale();
+                if(!sketch_begin(ref,body))return fail("sketch_failed",hint_);
+            }else if(action=="relation"){
+                if(!sketch_idle())throw std::runtime_error("Open a sketch and finish the active tool first");
+                if(!sk_apply_text(p.str("row")))return fail("relation_refused",hint_);
+            }else if(action=="discard"){
+                if(transform_active())cancel_command(false);
+                sketch_clear();
+            }else if(action=="apply"){
+                idle();if(!part_apply_sketch())return fail("apply_refused",hint_);
+            }else if(action=="edit_sketch"){
+                idle();if(!part_edit_sketch(uint(p,"feature")))return fail("edit_refused",hint_);
+            }else if(action=="set"){
+                idle();
+                const auto feature=uint(p,"feature");
+                const sketch::Feature* f=part_.feature(feature);
+                if(!f)throw std::runtime_error("No such feature");
+                if(!part_editable())throw std::runtime_error("The feature list is detached by a direct edit; undo it first");
+                bool ok=true;
+                if(p.get("relation")){
+                    const auto relation=uint(p,"relation");const auto* r=f->sketch.relation(relation);
+                    if(!r||!sketch::is_dimension(r->kind)||!p.get("value"))throw std::runtime_error("relation must be a dimension of that feature and value is required");
+                    ok=part_set_dimension(feature,relation,r->kind==sketch::RelationKind::Angle?num(p,"value"):num(p,"value")*scale());
+                }else if(p.get("mode")){
+                    const std::vector<std::string> modes={"new","add","cut","intersect"};const auto it=std::find(modes.begin(),modes.end(),p.str("mode"));
+                    if(it==modes.end())throw std::runtime_error("mode must be new, add, cut or intersect");
+                    ok=part_set_mode(feature,sketch::FeatureMode(it-modes.begin()));
+                }else if(p.get("distance")||p.get("through")){
+                    ok=part_set_depth(feature,p.get("distance")?num(p,"distance")*scale():f->distance,boolean(p,"through",false));
+                }else if(p.get("name")){
+                    ok=part_rename(feature,p.str("name"));
+                }else throw std::runtime_error("set needs relation+value, distance, through, mode or name");
+                if(!ok)return fail("edit_refused",hint_);
+            }else if(action=="remove"){
+                idle();if(!part_remove_feature(uint(p,"feature")))return fail("remove_refused",hint_);
+            }else if(action=="save"){
+                idle();const auto path=p.str("path");
+                if(!std::filesystem::path(path).is_absolute()||std::filesystem::path(path).extension()!=".carbon-part"||
+                   std::filesystem::symlink_status(path).type()!=std::filesystem::file_type::not_found)
+                    throw std::runtime_error("Choose a new absolute .carbon-part path without an existing file or symlink");
+                if(!part_save(path,false))return fail("save_failed",hint_);
+                result.set("saved",J::of(path));
+            }else if(action=="open"){
+                idle();const auto path=p.str("path");
+                if(!std::filesystem::path(path).is_absolute()||!std::filesystem::is_regular_file(path))throw std::runtime_error("Existing absolute .carbon-part path required");
+                if(dirty_)throw std::runtime_error("Save the current document before replacing it");
+                if(!part_open(path))return fail("open_failed",hint_);
+            }
+            const auto status=part_status_json();
+            for(size_t i=0;i<status.keys.size();++i)result.set(status.keys[i],status.array[i]);
+            result.set("hint",J::of(hint_));
         } else return fail("method_not_found","Unknown Carbon tool");
         result.set("ok",J::of(true));result.set("revision",J::of(double(geometry_rev_)));return result;
     }catch(const std::exception& error){return fail("request_rejected",error.what());}

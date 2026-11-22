@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1224.0pt" height="792.0pt" viewBox="0 0 1224.0 792.0">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="24.0" y="55.0" font-family="NeueHaasGroteskDisp Pro Md" font-size="40" fill="#000000">2P BOX LIGHT / UPRIGHT (2 OFF)</text>
+<text x="24.0" y="101.0" font-family="NeueHaasGroteskDisp Pro Thin" font-size="40" fill="#000000">Build notes</text>
+<text x="24.0" y="768.0" font-family="NeueHaasGroteskDisp Pro Md" font-size="12" fill="#000000">2PHOTON</text>
+<text x="884.0" y="768.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="10" fill="#000000">02 / 11 x 17 in / mm / 2026-11-21 / REV A</text>
+<text x="38.0" y="155.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">MODEL AND MANUFACTURING REVIEW</text>
+<text x="38.0" y="170.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000"></text>
+<text x="38.0" y="185.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Source: /home/alex/elements/carbon/data/box-light/cad/derived/5969N14-upright-291.7.step</text>
+<text x="38.0" y="200.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Mesh: 1,836 vertices / 3,696 triangles.</text>
+<text x="38.0" y="215.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Geometry and dimensions are derived from the committed triangle mesh in millimeters.</text>
+<text x="38.0" y="230.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Dimensions show overall extents, not nominal tolerances, hole fits or manufacturing acceptance.</text>
+<text x="38.0" y="245.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Confirm source CAD, units, material, stock, finish, tolerances and fastening requirements before manufacture.</text>
+<text x="38.0" y="260.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Visibility uses continuous projected edge/triangle clipping; surfaces are treated as opaque.</text>
+<text x="38.0" y="275.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">No hidden-edge layer, invented machining dimensions, fabricated stamp or approval is included.</text>
+<text x="38.0" y="290.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Cast shadows are omitted in orthographic sheets; this exporter has no verified receiver-shadow pass.</text>
+<text x="38.0" y="305.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000"></text>
+<text x="38.0" y="320.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">PROJECT NOTES</text>
+<text x="38.0" y="335.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">UPRIGHT, 2 off: McMaster 5969N14 miniature T-slotted rail, 10 x 10 mm, four slots, 6063-T5 clear anodised, bought</text>
+<text x="38.0" y="350.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">304.8 long. Cut both ends square to 291.7, +0 / -0.3. Drill 3 x dia 3.2 through, front slot to back slot on the slot</text>
+<text x="38.0" y="365.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">centre line, at 45.85, 145.85 and 245.85 from one end. Deburr; cut ends stay bare. Feed the slot nuts in before the</text>
+<text x="38.0" y="380.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">ends are closed off: 1 in the back slot at each end (12.35 from the plate) and 4 in the front slot for the panel</text>
+<text x="38.0" y="395.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">brackets.</text>
+<text x="38.0" y="410.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">Geometry: McMaster&#x27;s STEP of the rail as sold, cut and drilled by data/box-light/derive_upright.py. Sheet dimensions</text>
+<text x="38.0" y="425.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">are overall extents, not tolerances.</text>
+<text x="38.0" y="440.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000"></text>
+<text x="38.0" y="455.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000">COMPONENTS / BILL OF MATERIALS</text>
+<text x="38.0" y="470.0" font-family="NeueHaasGroteskDisp Pro XLt" font-size="11" fill="#000000"></text>
+</svg>

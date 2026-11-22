@@ -60,8 +60,14 @@ sourced assemblies, electronics inspection and technical drawing hand-off.
 These serve smaller workshop jobs without introducing a general constraint
 solver, arbitrary trimmed-surface solid modeling, CAM or deep parametric
 history. Parasolid remains an optional backend; Carbon's interaction model
-does not depend on it. A parametric timeline is separate follow-up work after
-the consolidated baseline is verified.
+does not depend on it.
+
+On 2026-11-21 Alex asked for a Fusion-style loop (pick a plane, sketch,
+constrain, extrude, sketch on the result, repeat) and that one bounded
+parametric path now exists: a 2D sketch with solved relations and a flat list
+of replayable sketch features. It is described under "Working now" and
+specified in [GEOMETRY.md](GEOMETRY.md) "Parametric sketch features". It is
+not a feature tree, and the direct tools have no history.
 
 ## Status
 
@@ -87,6 +93,22 @@ the consolidated baseline is verified.
 - Work-plane profile sketching in the viewport: polyline, rectangle, circle,
   arc, slot, reference construction paths, plane-local intersections,
   orthogonal/numeric helpers, profile offset and trim (Clipper2), extruded as Add or Cut.
+- **Parametric sketch features (first slice).** `Q` asks for a plane: an
+  origin plane, a flat face, or either at a typed offset; it stays pinned for
+  the whole sketch. Lines, rectangles, circles and slots are entities with
+  names. Resting on one (or on a second after clicking a first) shows what
+  can be said about it and applies it with one key or a typed number;
+  every relation is also an editable text row (`distance L1 305`,
+  `dx O C1 12.35`, `equal L1 L3`) and a viewport glyph, kept in step both
+  ways, with the remaining degrees of freedom stated. `E` extrudes as NEW
+  BODY, ADD, CUT or INTERSECT to a typed depth or THROUGH. `Q` on a face of
+  the result starts the next sketch there, and the reference follows that
+  face when an earlier dimension is retyped. Every feature's depth, mode and
+  dimensions stay editable in the FEATURES list; retyping one replays the
+  list as a single undo step, or changes nothing and names the feature that
+  refused. `.carbon-part` saves the list. Not included: arcs and tangency in
+  the solver, reordering, features from the direct tools (using one detaches
+  the list and says so), and saving features drawn on an imported body.
 - F5 opens the bounded native NURBS control-net editor. Untrimmed rational
   surfaces retain double-precision control data and derive a display mesh;
   they are separate from imported STEP/IGES B-reps. Save surface copy requires
@@ -165,8 +187,9 @@ After the slice above, in order — the normative spec is
 6. Hand-off: DXF face outlines, text engraving, headless conversion, and an
    optional mesh-backed hollow.
 
-Carbon stays not-a-parametric-CAD: operation parameters are editable;
-constraint-solved sketches and dependency-driven feature trees stay out.
+Carbon stays not-a-parametric-CAD: beyond the one sketch-feature list above,
+operation parameters are editable and dependency-driven feature trees stay
+out.
 
 ## Build and run
 
@@ -266,9 +289,11 @@ editable shortcut reference; this table lists defaults.
 | `R` / `Alt+R` | Rotate / Rotate3D |
 | `S` / `Alt+S` | Scale / Scale1D |
 | `P` | PushPull the hovered or selected face |
+| `Q` | Sketch: pick the work plane (origin plane or flat face; type an offset first) |
 | `L` `B` `K` `T` `A` | Sketch polyline / rect / circle / slot / arc |
+| In a sketch, resting on an entity | `H` `V` `P` `N` `=` `C` `D` `X` `Y` `A` apply the relation shown; a typed number + `Enter` sets its dimension |
 | `Alt+O` / `Alt+T` | Offset profile / trim (last loop cuts the others) |
-| `E` | Extrude profile (+add / −cut); with no profile, PushPull |
+| `E` | Extrude profile (+add / −cut; `Tab` cycles NEW BODY / ADD / CUT / INTERSECT); with no profile, PushPull |
 | `D` | Hole: click center, type diameter, depth or through |
 | `I` | Inset face: width + depth (+boss / −pocket) |
 | `X` | Chamfer selected edges by typed distance |
@@ -352,7 +377,16 @@ python3 tools/carbon_review_session.py --scenario rails --out /tmp/review
 python3 tools/carbon_review_session.py --scenario select --out /tmp/review
 python3 tools/carbon_review_session.py --scenario gap --out /tmp/review
 python3 tools/carbon_review_session.py --scenario cockpit --out /tmp/review
+python3 tools/carbon_review_session.py --scenario sketch --out /tmp/review
+python3 tools/carbon_review_session.py --scenario boxlight --out /tmp/review
 ```
+
+The `sketch` scenario walks the parametric loop (plane, rectangle, hover
+relations, typed rows, extrude, sketch on the new face, cut, retype a
+dimension, undo, save and reopen). The `boxlight` scenario draws the four
+plates and the diffuser of the 2P box light with the same pointer and keys
+and saves `2p-box-light.carbon-part`; `data/box-light/` holds that output and
+[docs/box-light/README.md](docs/box-light/README.md) the product record.
 
 The `cockpit` scenario lays a complete deployed sim-rig base (two 40×80 side
 rails set 520 mm apart with GAP, three cross members with brackets, braced
@@ -370,3 +404,15 @@ app. `CARBON_WINDOW_SIZE=WxH` pins the logical window size and
 `CARBON_NO_FOCUS=1` keeps a review window from taking the keyboard; both are
 set by the harness. A passed scenario is evidence the path works, not a
 substitute for looking at the frames.
+
+Injected keys go to whichever window the compositor has focused. To keep a
+review from typing into your own work, run it on its own display, for example
+a nested `kwin_wayland --virtual --width 1600 --height 1000 --socket
+wayland-carbon` with `WAYLAND_DISPLAY=wayland-carbon` and `DISPLAY` unset for
+the harness. If the main GPU is saturated by other work and Carbon cannot
+create its Vulkan device, `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json`
+runs the review raster-only on the integrated GPU.
+
+Headless checks that need no window: `build/part_check part.carbon-part`
+prints a part's feature and hole table, and `build/workshop_check
+assembly.carbon-assembly` validates a Workshop document and prints its BOM.

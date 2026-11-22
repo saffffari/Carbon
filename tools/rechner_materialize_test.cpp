@@ -101,11 +101,14 @@ static AssemblyDocument fixture() {
     hidden_instance.collection = 101;
     ComponentInstance missing = instance(50, "part:no-geometry");
     missing.collection = 100;
+    // Kept for the BOM only: no geometry, in the hidden collection.
+    ComponentInstance unshown = instance(51, "part:no-geometry");
+    unshown.collection = 101;
     ComponentInstance failure = instance(60, "part:failure");
     failure.collection = 100;
 
     // Intentionally unordered: plan order must not depend on document vector order.
-    doc.instances = {failure, disabled_child, child, missing, hidden_instance,
+    doc.instances = {failure, disabled_child, child, missing, unshown, hidden_instance,
                      parent, disabled_parent};
     return doc;
 }
@@ -141,7 +144,7 @@ static void shared_plan_and_flatten_test() {
     };
     const RenderPlan plan = build_render_plan(doc, loader, options);
 
-    CHECK(plan.instances.size() == 7, "every component instance remains represented");
+    CHECK(plan.instances.size() == 8, "every component instance remains represented");
     for (std::size_t i = 1; i < plan.instances.size(); ++i)
         CHECK(plan.instances[i - 1].instance_id < plan.instances[i].instance_id,
               "instance plan order is ascending and deterministic");
@@ -187,9 +190,26 @@ static void shared_plan_and_flatten_test() {
           "loader failure is explicit on the instance");
     CHECK(has_diagnostic(plan.diagnostics, "GEOMETRY_ASSET_MISSING", 50),
           "missing geometry emits a stable diagnostic code");
+    CHECK(planned(plan, 51)->state == InstanceRenderState::Hidden &&
+              has_diagnostic(plan.diagnostics, "GEOMETRY_ASSET_MISSING", 51),
+          "a hidden part without geometry is reported but does not count as missing");
     CHECK(has_diagnostic(plan.diagnostics, "ASSET_UNREADY"),
           "unready loaded asset emits an asset diagnostic");
     CHECK(!plan.complete(), "active missing/failing geometry makes plan incomplete");
+
+    {
+        // Two bodies of one part file: same content hash, different fragment.
+        GeometryAsset first{"box.carbon-part#F1", "carbon-part", "ABCDEF", false};
+        GeometryAsset second{"box.carbon-part#F5", "carbon-part", "abcdef", false};
+        GeometryAsset again{"elsewhere/box.carbon-part#F5", "carbon-part", "abcdef", false};
+        GeometryAsset whole{"box.step", "step", "abcdef", true};
+        CHECK(stable_geometry_asset_key(first) != stable_geometry_asset_key(second),
+              "two bodies of one part file are two assets");
+        CHECK(stable_geometry_asset_key(second) == stable_geometry_asset_key(again),
+              "the same body of the same content is one asset wherever the file sits");
+        CHECK(stable_geometry_asset_key(whole) == "sha256:abcdef",
+              "a file without a fragment keeps its content-hash identity");
+    }
     CHECK(plan.renderable_instance_count() == 2,
           "only enabled, visible, ready instances are renderable");
 

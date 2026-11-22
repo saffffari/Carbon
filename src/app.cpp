@@ -431,6 +431,12 @@ void App::load_file(const std::string& path) {
             alu_open(path);
             return;
         }
+        // .carbon-part documents replay from their sketch features.
+        if (std::filesystem::path(lower).extension() == ".carbon-part") {
+            cancel_step_load();
+            part_open(path);
+            return;
+        }
     }
     const bool synchronous_automation =
         autoshot_ || mat_all_ >= 0 ||
@@ -504,6 +510,7 @@ void App::load_file(const std::string& path) {
     }
     sketch_clear(); // a work plane pinned to the old document is meaningless
     alu_clear();    // frame records belong to the old document too
+    part_clear();   // and so do its sketch features
     import_src_.clear();
     catalog_import_meta_.clear();
     sel_.clear();
@@ -763,6 +770,24 @@ bool App::write_mesh_file(const std::string& path, bool update_current) {
         quit_after_save_ = false;
         return ok;
     }
+    // .carbon-part saves the sketch-feature list, never a mesh.
+    if (lower_ext(path) == ".carbon-part") {
+        const bool ok = part_save(path, update_current && path == part_path_);
+        if (ok && update_current) {
+            part_path_ = path;
+            current_path_ = path;
+            std::string stem = std::filesystem::path(path).stem().string();
+            for (char& c : stem) c = (char)std::toupper((unsigned char)c);
+            file_name_ = stem;
+            dirty_ = false;
+        }
+        if (ok && quit_after_save_) {
+            quit_confirmed_ = true;
+            glfwSetWindowShouldClose(window_, GLFW_TRUE);
+        }
+        quit_after_save_ = false;
+        return ok;
+    }
     if (emesh_.empty()) return false;
     std::string err;
     bool ok = false;
@@ -827,7 +852,7 @@ void App::save_file_dialog(const std::string& suggest, int purpose) {
         const std::string cmd =
             have_kdialog
                 ? "kdialog --getsavefilename '" + q +
-                      "' 'Mesh (*.stl *.ply *.obj *.off *.glb *.3mf *.aluframe)' 2>/dev/null"
+                      "' 'Carbon (*.stl *.ply *.obj *.off *.glb *.3mf *.aluframe *.carbon-part)' 2>/dev/null"
                 : "zenity --file-selection --save --title='SAVE' --filename='" + q +
                       "' 2>/dev/null";
         std::string path;
@@ -870,6 +895,21 @@ void App::save_document(bool save_as) {
         save_file_dialog(suggest, 1);
         return;
     }
+    // A document made of sketch features saves as its feature list.
+    if (part_editable() && part_seed_mesh().empty()) {
+        if (!save_as && !part_path_.empty()) {
+            write_mesh_file(part_path_, true);
+            return;
+        }
+        std::string suggest;
+        if (!part_path_.empty()) suggest = part_path_;
+        else if (current_path_.find('/') == std::string::npos) {
+            const char* home = std::getenv("HOME");
+            suggest = std::string(home ? home : ".") + "/untitled.carbon-part";
+        } else suggest = edited_path(current_path_, ".carbon-part");
+        save_file_dialog(suggest, 1);
+        return;
+    }
     if (!save_as && writable_mesh_path(current_path_)) {
         write_mesh_file(current_path_, true); // plain Save on an on-disk mesh
         return;
@@ -906,17 +946,19 @@ void App::export_dialog(bool ply) {
 // so an earlier Blender scene or artist edit is never overwritten. Carbon
 // writes evaluated triangles plus logical-face/material/instance metadata and
 // a generated importer; Blender owns the non-destructive render finishing.
-void App::export_blender_package() {
+bool App::export_blender_package(const std::string& directory) {
     if (emesh_.empty()) {
         hint_ = "NOTHING TO EXPORT";
-        return;
+        return false;
     }
     if (transform_active()) {
         hint_ = "FINISH OR CANCEL THE ACTIVE TRANSFORM FIRST";
-        return;
+        return false;
     }
 
-    std::filesystem::path source(current_path_);
+    // A Workshop view belongs to the assembly document it was published from.
+    const std::string assembly = workshop_bound_ ? workshop_.source_path() : std::string();
+    std::filesystem::path source(assembly.empty() ? current_path_ : assembly);
     std::filesystem::path parent;
     if (source.is_absolute()) parent = source.parent_path();
     else if (const char* home = std::getenv("HOME")) parent = home;
@@ -926,16 +968,25 @@ void App::export_blender_package() {
 
     std::filesystem::path package = parent / (stem + "-blender");
     std::error_code path_error;
-    for (uint32_t suffix = 2; std::filesystem::exists(package, path_error) && !path_error;
-         ++suffix)
+    if (!directory.empty()) {
+        package = directory; // an explicit destination is never renamed or replaced
+        if (std::filesystem::symlink_status(package, path_error).type() !=
+            std::filesystem::file_type::not_found) {
+            hint_ = "BLENDER EXPORT FAILED: THE DIRECTORY EXISTS";
+            return false;
+        }
+        path_error.clear();
+    }
+    for (uint32_t suffix = 2;
+         directory.empty() && std::filesystem::exists(package, path_error) && !path_error; ++suffix)
         package = parent / (stem + "-blender-" + std::to_string(suffix));
     if (path_error) {
         hint_ = "BLENDER EXPORT FAILED: " + path_error.message();
-        return;
+        return false;
     }
 
     BlenderExportOptions options;
-    options.source_path = current_path_;
+    options.source_path = source.string();
     options.hidden_solids = solid_hidden_;
     auto metadata_index = [&](uint32_t solid) -> int {
         for (size_t i = 0; i < options.entities.size(); ++i)
@@ -1013,6 +1064,28 @@ void App::export_blender_package() {
         meta.article_verified =
             meta.article_verified || catalog_meta.article_verified;
     }
+    // Workshop components keep their names and supplier identity: the Blender
+    // outliner reads like the BOM.
+    if (workshop_bound_) {
+        const rechner::AssemblyDocument& doc = workshop_.document();
+        for (uint32_t solid = 0; solid < emesh_.solid_count; ++solid) {
+            const rechner::ComponentInstance* instance = doc.instance(workshop_.solid_instance(solid));
+            const rechner::ComponentDefinition* definition =
+                instance ? doc.definition(instance->definition_key) : nullptr;
+            if (!definition) continue;
+            BlenderEntityMetadata meta;
+            meta.solid_id = solid;
+            meta.entity_id = (uint32_t)instance->id;
+            meta.name = instance->name.empty() ? definition->name : instance->name;
+            meta.kind = rechner::to_string(definition->kind);
+            meta.supplier = definition->supplier_part.supplier;
+            meta.catalog_key = definition->key;
+            meta.article_no = definition->supplier_part.sku;
+            meta.source_path = definition->geometry.uri;
+            meta.article_verified = definition->supplier_part.verified;
+            put_metadata(std::move(meta));
+        }
+    }
     for (const auto& [solid_id, import_path] : import_src_) {
         if (metadata_index(solid_id) >= 0) continue;
         BlenderEntityMetadata meta;
@@ -1036,12 +1109,13 @@ void App::export_blender_package() {
     if (!photon::save_blender_package(package.string(), emesh_, options, &stats, &err)) {
         hint_ = "BLENDER EXPORT FAILED: " + err;
         std::fprintf(stderr, "[carbon] %s\n", hint_.c_str());
-        return;
+        return false;
     }
     hint_ = "BLENDER PACKAGE READY: " + package.filename().string();
     std::printf("[carbon] %s (%u objects, %u shared meshes)\n",
                 package.string().c_str(), stats.instance_count,
                 stats.unique_geometry_count);
+    return true;
 }
 
 std::string App::recovery_path() {
@@ -1156,6 +1230,8 @@ bool App::load_recovery() {
     em.rebuild_topology(30.0f, v2 ? &face_seeds : nullptr);
     if (em.empty()) { hint_ = "RECOVERY FILE EMPTY"; return false; }
     reset_transform_state();
+    sketch_clear();
+    part_clear(); // a recovered mesh carries no feature list
     emesh_ = std::move(em);
     undo_stack_.clear();
     redo_stack_.clear();
@@ -1360,6 +1436,10 @@ void App::main_loop() {
         if (!transform_active() && !pending_step_.active() && workshop_.take_viewport(&workshop_view)) {
             backup_ = emesh_; push_undo();
             emesh_ = std::move(workshop_view.mesh); alu_ = alu::AluDoc{}; alu_solids_.clear();
+            // The published assembly is a new scene; the previous feature list
+            // went onto the undo stack with the mesh it described.
+            sketch_clear(); part_ = sketch::Part{}; part_states_.clear(); part_seed_.reset();
+            part_detached_ = false; part_path_.clear();
             sel_.clear(); solid_hidden_.clear(); solid_locked_.clear(); hover_ = -1;
             current_path_ = "workshop-view.stl"; file_name_ = "WORKSHOP VIEW";
             scene_radius_ = std::max(emesh_.radius(), 1e-4f); camera_.set_scene_scale(scene_radius_);
@@ -1542,6 +1622,10 @@ void App::main_loop() {
             sb.gizmo_space = &gizmo_space_;
             sb.face_selected = sel_kind_ == EditMode::Face && !sel_.empty();
             sb.sketch_construction = &sketch_construction_;
+            sb.sketch_open = sketch_active_;
+            sb.sketch_picking = cmd_ == Cmd::SkPlane;
+            sb.sketch_plane_active =
+                sketch_active_ && sk_plane_.kind == sketch::PlaneKind::Origin ? sk_plane_.axis : -1;
             uint64_t inspection_hash = uint64_t(sel_kind_);
             for (auto id : sel_) inspection_hash = (inspection_hash ^ id) * 1099511628211ull;
             if (inspection_revision_ != geometry_rev_ || inspection_selection_ != inspection_hash) {
@@ -1604,10 +1688,18 @@ void App::main_loop() {
             if (stats_changed && alu_.empty()) {
                 ui_bom_summary_.clear(); ui_bom_detail_.clear();
                 if (workshop_bound_) {
+                    // "6 x", "291.7 mm": a count or a length as a person writes it.
+                    const auto plain = [](double value) {
+                        char text[32];
+                        std::snprintf(text, sizeof text, "%.6g", value);
+                        return std::string(text);
+                    };
                     for (const auto& item : workshop_.report().bom.lines) {
-                        ui_bom_detail_ += std::to_string(item.piece_quantity) + " x " + item.description;
-                        if (!item.sku.empty()) ui_bom_detail_ += " | " + item.sku;
-                        if (item.cut_length_mm > 0) ui_bom_detail_ += " | cut " + std::to_string(item.cut_length_mm) + " mm";
+                        ui_bom_detail_ += plain(item.piece_quantity) + " x " + item.description;
+                        if (!item.supplier.empty()) ui_bom_detail_ += " | " + item.supplier;
+                        if (!item.sku.empty()) ui_bom_detail_ += " " + item.sku;
+                        if (item.cut_length_mm > 0) ui_bom_detail_ += " | cut " + plain(item.cut_length_mm) + " mm";
+                        if (!item.price_known) ui_bom_detail_ += " | QUOTE REQUIRED";
                         if (!item.product_url.empty()) ui_bom_detail_ += " | " + item.product_url;
                         if (!item.verified) ui_bom_detail_ += " | VERIFY SOURCE";
                         ui_bom_detail_ += "\n";
@@ -1663,7 +1755,10 @@ void App::main_loop() {
             ui_.sidebar(sb, &show_ui_, &sidebar_w_px_);
             ui_.viewport_overlays(sb);
             ui_.environment_drawer(sb);
-            if (sb.sketch_plane >= 0) sketch_set_plane(sb.sketch_plane);
+            ui_targets_.clear();
+            draw_sketch_chips(); // what can be said about the entity under the cursor
+            draw_part_panel();   // the same sketch and the feature list as text
+            if (sb.sketch_plane >= 0 && !transform_active()) sketch_set_plane(sb.sketch_plane);
             if (sb.set_function >= 0)
                 set_frame_function(sb.set_function_solid,
                                    sb.set_function == 0 ? "" : alu::kFunctions[sb.set_function - 1]);
@@ -1751,6 +1846,7 @@ void App::main_loop() {
                 case SidebarAction::Split: start_command(Cmd::Split); break;
                 case SidebarAction::LinPattern: start_command(Cmd::LinPattern); break;
                 case SidebarAction::CircPattern: start_command(Cmd::CircPattern); break;
+                case SidebarAction::SkPlane: start_command(Cmd::SkPlane); break;
                 case SidebarAction::SkLine: start_command(Cmd::SkLine); break;
                 case SidebarAction::SkRect: start_command(Cmd::SkRect); break;
                 case SidebarAction::SkCircle: start_command(Cmd::SkCircle); break;
@@ -1871,8 +1967,15 @@ void App::main_loop() {
                     !transform_active() && !emesh_.empty()) {
                     const int face = pick(EditMode::Face);
                     if (face >= 0 && (uint32_t)face < emesh_.faces.size()) {
+                        // A material on a whole body a sketch feature made is
+                        // stored on that feature and does not detach the list.
+                        const std::vector<uint32_t> body = {emesh_.faces[face].solid};
+                        const bool owned = edit_mode_ != EditMode::Face && part_owns(body);
                         backup_ = emesh_;
+                        part_publishing_ = owned;
                         push_undo();
+                        part_publishing_ = false;
+                        if (owned) part_note_material(body, (uint8_t)m);
                         if (edit_mode_ == EditMode::Face)
                             emesh_.set_material_faces({(uint32_t)face}, (uint8_t)m);
                         else
@@ -1887,8 +1990,21 @@ void App::main_loop() {
             }
             if (sb.clicked_material >= 0 && !transform_active() && !emesh_.empty()) {
                 uint8_t m = (uint8_t)sb.clicked_material;
+                std::vector<uint32_t> whole; // bodies painted whole
+                if (sel_kind_ == EditMode::Object && !sel_.empty()) whole = sel_;
+                else if (!(sel_kind_ == EditMode::Face && !sel_.empty())) {
+                    std::vector<uint8_t> live(emesh_.solid_count, 0);
+                    for (uint32_t s : emesh_.tri_solid)
+                        if (s < live.size()) live[s] = 1;
+                    for (uint32_t si = 0; si < emesh_.solid_count; ++si)
+                        if (live[si]) whole.push_back(si);
+                }
+                const bool owned = part_owns(whole);
                 backup_ = emesh_;
+                part_publishing_ = owned;
                 push_undo();
+                part_publishing_ = false;
+                if (owned) part_note_material(whole, m);
                 if (sel_kind_ == EditMode::Face && !sel_.empty()) {
                     emesh_.set_material_faces(sel_, m);
                 } else if (sel_kind_ == EditMode::Object && !sel_.empty()) {
@@ -2174,7 +2290,7 @@ void App::main_loop() {
             switch (cmd_) {
                 case Cmd::Hole: case Cmd::Subtract: case Cmd::Split: case Cmd::SkTrim:
                     wire_srgb = {0.88f, 0.31f, 0.30f}; break;
-                case Cmd::Union: case Cmd::Extrude: case Cmd::FrRail:
+                case Cmd::Union: case Cmd::Extrude: case Cmd::FrRail: case Cmd::SkPlane:
                 case Cmd::FrBracket: case Cmd::FrMount: case Cmd::FrConnect: case Cmd::FrGap:
                     wire_srgb = {0.20f, 0.74f, 0.53f}; break;
                 case Cmd::Mirror: case Cmd::LinPattern: case Cmd::CircPattern:
@@ -2372,6 +2488,11 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
     }
     if (app->ui_.shortcut_key(key, mods, app->shortcuts_)) return;
     if (app->ui_.wants_keyboard()) return;
+    // Resting on a sketch entity, the key printed on an offered relation
+    // applies it (H horizontal, V vertical, ...). Any other key falls through.
+    if (action == GLFW_PRESS && (mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SUPER)) == 0 &&
+        app->sketch_idle_key(key))
+        return;
     // Resolve a user chord exactly once. An overridden default no longer fires.
     if (key != GLFW_KEY_ENTER && key != GLFW_KEY_KP_ENTER &&
         key != GLFW_KEY_BACKSPACE && key != GLFW_KEY_ESCAPE) {
@@ -2390,6 +2511,18 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
         case GLFW_KEY_TAB:
             if (ctrl) { // ctrl+tab: cycle display modes
                 app->display_ = (DisplayMode)(((int)app->display_ + 1) % 4);
+            } else if (app->cmd_ == Cmd::Extrude) {
+                // tab while extruding: NEW BODY -> ADD -> CUT -> INTERSECT
+                using sketch::FeatureMode;
+                FeatureMode shown = app->extrude_mode_;
+                const bool negative = app->numbuf_.empty() ? app->cmd_value_ < 0.0f
+                                                           : app->numbuf_[0] == '-';
+                if (!app->extrude_mode_explicit_)
+                    shown = negative ? FeatureMode::Cut
+                            : app->sketch_body_ != EditMesh::kNone ? FeatureMode::Add
+                                                                   : FeatureMode::NewBody;
+                app->extrude_mode_ = (FeatureMode)(((int)shown + 1) % 4);
+                app->extrude_mode_explicit_ = true;
             } else if (!app->transform_active()) {
                 // tab: cycle edit modes (object -> point -> edge -> face)
                 app->edit_mode_ = (EditMode)(((int)app->edit_mode_ + 1) % 4);
@@ -2399,8 +2532,10 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             break;
         case GLFW_KEY_Z:
             if (ctrl && shift) app->redo();
-            else if (ctrl) app->undo();
-            else app->refit(); // Z: zoom extents
+            else if (ctrl) {
+                // Inside an open sketch, undo steps back through the sketch first.
+                if (!(app->sketch_idle() && app->sk_undo())) app->undo();
+            } else app->refit(); // Z: zoom extents
             break;
         case GLFW_KEY_F5:
             app->nurbs_open_ = !app->nurbs_open_;
@@ -2473,6 +2608,7 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             break;
         case GLFW_KEY_Q:
             if (ctrl) glfwSetWindowShouldClose(w, GLFW_TRUE);
+            else app->start_command(Cmd::SkPlane); // pick the work plane
             break;
         // --- frame commands (editor_frame.cpp, ALUFRAME.md) -----------------
         case GLFW_KEY_W:
@@ -2535,13 +2671,17 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             } else if (app->cmd_ != Cmd::None) {
                 if (!app->numbuf_.empty()) app->apply_numeric();
                 else if (app->preview_active_) app->advance_command();
+            } else if (app->sketch_idle()) {
+                app->sketch_idle_enter(); // a number typed onto the hot entity
             }
             break;
         case GLFW_KEY_BACKSPACE:
             if (!app->numbuf_.empty()) app->numbuf_.pop_back();
             break;
         case GLFW_KEY_DELETE:
-            app->delete_selection();
+            if (app->sketch_idle() && (app->sk_sel_relation_ || !app->sk_sel_.empty()))
+                app->sk_delete_selected();
+            else app->delete_selection();
             break;
         case GLFW_KEY_ESCAPE:
             if (app->pending_step_.active()) {
@@ -2560,8 +2700,25 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
                 app->marquee_finalize_ = false;
                 app->lmb_down_ = false;
             } else if (app->sketch_active_ || !app->sketch_loops_.empty()) {
-                app->sketch_clear();
-                app->hint_ = "SKETCH DISCARDED";
+                // In an open sketch Escape lets go one thing at a time: the
+                // typed number, the selection, and only then (asked twice
+                // when there is something to lose) the sketch itself.
+                if (!app->numbuf_.empty()) {
+                    app->numbuf_.clear();
+                } else if (!app->sk_sel_.empty() || app->sk_sel_relation_) {
+                    app->sk_sel_.clear();
+                    app->sk_sel_relation_ = 0;
+                    app->hint_.clear();
+                } else if (app->sketch_has_content() &&
+                           glfwGetTime() - app->sk_escape_armed_ > 4.0) {
+                    app->sk_escape_armed_ = glfwGetTime();
+                    app->hint_ = app->sk_edit_feature_
+                                     ? "ESC AGAIN LEAVES THE FEATURE AS IT WAS"
+                                     : "ESC AGAIN DISCARDS THE SKETCH \xC2\xB7 E EXTRUDES IT";
+                } else {
+                    app->sketch_clear();
+                    app->hint_ = "SKETCH DISCARDED";
+                }
             } else {
                 app->sel_.clear();
                 app->hint_.clear();

@@ -215,7 +215,7 @@ std::string workshop_report_markdown(const AssemblyDocument& doc, const Workshop
     for (const auto& line : report.bom.lines) {
         out << "| " << cell(line.description) << " | " << line.purchase_quantity << " | "
             << to_string(line.purchase_unit) << " | ";
-        if (line.price_known) out << line.unit_price; else out << "UNKNOWN";
+        if (line.price_known) out << line.unit_price; else out << "QUOTE REQUIRED";
         out << " | " << cell(line.currency) << " | " << cell(line.price_captured_at_utc) << " |\n";
     }
     out << "\n## Checks requiring attention\n\n";

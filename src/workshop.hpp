@@ -19,12 +19,18 @@ public:
     ~Workshop();
     void draw(const alu::AluDoc* frame = nullptr, const alu::AluCatalog* catalog = nullptr);
     bool load(const std::string& path, std::string* error = nullptr);
+    // The window's status line, and whether a viewport load is still running:
+    // automation reads these instead of guessing why nothing was published.
+    const std::string& status() const { return status_; }
+    bool viewport_pending() const { return static_cast<bool>(viewport_job_); }
     bool snapshot_frame(const alu::AluDoc&, const alu::AluCatalog&, std::string* error = nullptr);
     bool save_copy(const std::string& path, std::string* error = nullptr) const;
     const rechner::WorkshopReport& report() const { return report_; }
     const rechner::AssemblyDocument& document() const { return document_; }
     alu::JValue document_json() const { return document_.to_json(); }
     std::uint64_t record_revision() const { return record_revision_; }
+    // The .carbon-assembly these records were loaded from ("" for a snapshot).
+    std::string source_path() const { return loaded_ ? std::string(open_path_.data()) : std::string(); }
     bool replace_document(const alu::JValue& document, std::uint64_t expected_revision,
                           std::string* error = nullptr);
     // Explicit handoff only. Root App owns publication, source preservation

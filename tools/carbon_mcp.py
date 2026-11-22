@@ -82,7 +82,7 @@ TOOLS = [
     tool("carbon_view", "Set viewport camera/display options; manual equivalent: viewport controls and Frame.",
          {"preset": string(enum=["front", "back", "right", "left", "top", "bottom", "iso"]),
           "display": string(enum=["wireframe", "ghosted", "shaded", "rendered"]),
-          "frame": string(enum=["all", "selection"]), "ortho": BOOL, "grid": BOOL,
+          "frame": string(enum=["all", "selection"]), "ortho": BOOL, "grid": BOOL, "snap": BOOL,
           "layout": {"type": "integer", "enum": [1, 2, 4]}}, idempotent=True),
     tool("carbon_environment", "Set named environment controls available in the live build; manual equivalent: environment drawer.",
          {"hdri": {"type": "integer", "minimum": 0}, "rotation": number(minimum=0, maximum=360),
@@ -110,7 +110,7 @@ TOOLS = [
           "preview": BOOL, "expected_revision": REVISION}, ("operation", "expected_revision")),
     tool("carbon_command", "Begin a manual command by name; later calls can supply a numeric-entry string and enter=true. "
          "This uses the same sketch/frame command path as the UI; inspect returned hint and active state for the next input.",
-         {"name": string(enum=["move", "copy", "rotate", "rotate3d", "scale", "scale1d", "pushpull", "hole", "pocket", "chamfer", "union", "subtract", "intersect", "split", "mirror", "linear_pattern", "circular_pattern", "line", "rectangle", "circle", "slot", "arc", "offset", "trim", "extrude", "rail", "bracket", "mount", "gap", "angle", "cube", "cap", "foot", "profile"]),
+         {"name": string(enum=["move", "copy", "rotate", "rotate3d", "scale", "scale1d", "pushpull", "hole", "pocket", "chamfer", "union", "subtract", "intersect", "split", "mirror", "linear_pattern", "circular_pattern", "sketch", "line", "rectangle", "circle", "slot", "arc", "offset", "trim", "extrude", "rail", "bracket", "mount", "gap", "angle", "cube", "cap", "foot", "profile"]),
           "number": string("Same numeric-entry text as the manual command, not program code", maxLength=128),
           "enter": BOOL, "expected_revision": REVISION}, ("expected_revision",)),
     tool("carbon_cancel", "Cancel the app's active disposable preview/manual command; manual equivalent: Escape. "
@@ -162,6 +162,21 @@ TOOLS = [
     tool("carbon_catalog", "Search the local catalog browser; return definition IDs, part numbers, names and ready asset counts. "
          "This changes the browser filter and does not fetch or invent current online prices.",
          {"query": string(), **PAGING}, idempotent=True),
+    tool("carbon_part", "Sketch features through the same functions as the SKETCH / FEATURES panel: status returns the open "
+         "sketch (entities, relation rows, degrees of freedom), the feature list, and this frame's click targets (plane squares, "
+         "chips, rows) in window pixels for carbon_input. sketch pins a work plane; relation adds one row in the panel's grammar; "
+         "set retypes a committed feature's dimension, depth, mode or name and replays the list. A refused relation or a failed "
+         "replay changes nothing. Arcs and tangency are not solved.",
+         {"action": string(enum=["status", "sketch", "relation", "discard", "apply", "edit_sketch", "set", "remove", "save", "open"]),
+          "plane": string(enum=["xy", "xz", "yz"]),
+          "face": {"type": "integer", "minimum": 0, "maximum": 4294967294},
+          "offset": number("Plane offset along its normal"), "units": string(enum=["mm", "in", "m"]),
+          "row": string("One relation, e.g. 'distance L1 40' or 'equal L1 L3'", maxLength=256),
+          "feature": {"type": "integer", "minimum": 1, "maximum": 4294967294},
+          "relation": {"type": "integer", "minimum": 1, "maximum": 4294967294},
+          "value": number(), "distance": number(), "through": BOOL,
+          "mode": string(enum=["new", "add", "cut", "intersect"]), "name": string(maxLength=64),
+          "path": string("Absolute .carbon-part path", minLength=1), "expected_revision": REVISION}, ("action",)),
     tool("carbon_material", "Apply a live material preset to selected IDs; manual equivalent: material inspector.",
          {"ids": IDS, "preset": {"type": "integer", "minimum": 0}, "expected_revision": REVISION},
          ("ids", "preset", "expected_revision")),

@@ -37,13 +37,58 @@ numeric entry for authority:
 Numeric input uses document units and never silently changes units, rounds a
 dimension, or bakes a preview before confirmation.
 
-### Lightweight profiles, not a sketch workbench
+### Sketches live in the viewport, not in a workbench
 
-Polyline, rectangle, circle, arc, and slot tools operate on the selected
-planar face or an explicit work plane. They reuse the main viewport, snapping,
-command line, and selection system. A closed profile becomes immediately
-available to Offset or Extrude; the user is not moved into a separate sketch
-application.
+Polyline, rectangle, circle, arc, and slot tools operate on a pinned work
+plane. They reuse the main viewport, snapping, command line, and selection
+system. A closed profile becomes immediately available to Offset or Extrude;
+the user is not moved into a separate sketch application.
+
+**CURRENT first slice (2026-11-21): plane, sketch, constrain, extrude,
+repeat.** The loop Alex asked for, in Carbon's own terms:
+
+1. **Pick the plane.** `Q` (or SKETCH) asks for a plane: the three origin
+   planes are drawn at the origin and light up under the cursor, as does any
+   flat face. Click pins it; a typed number first is the offset along its
+   normal. The plane, its grid and its name stay put until the sketch is
+   finished. Nothing the cursor passes over can re-pin it.
+2. **Draw.** `L` `B` `K` `T` make lines, rectangles, circles and slots as
+   entities with names (`L3`, `C1`). A typed length, diameter or width becomes
+   a driving dimension; a rectangle is born horizontal and vertical.
+3. **Constrain by pointing.** With no tool running, resting on an entity
+   names it in a small card beside the cursor and lists what can be said
+   about it, each with one key: `H` horizontal, `V` vertical, `D` its length
+   or diameter. Click one entity first and rest on a second and the card
+   lists the relations between the two: `P` parallel, `N` perpendicular, `=`
+   equal, `C` coincident, `D` distance, `X` and `Y` the signed offsets, `A`
+   angle. Pressing the key applies it. The card is not a control: it never
+   takes the pointer, so the next entity is always reachable. Typing a number
+   while resting on an entity sets its dimension directly: point, type,
+   Enter. A click selects instead and keeps the same relations as chips for
+   the pointer.
+4. **Read and edit it as text.** The SKETCH panel lists every relation as one
+   row in a small grammar (`distance L1 305`, `equal L1 L3`,
+   `diameter C2 3.4`). A row's value is editable, a row can be deleted, and a
+   new row can be typed. Rows and viewport glyphs are the same objects:
+   hovering either lights the other, and an edit in one is visible in the
+   other in the same frame. The panel states the remaining degrees of
+   freedom, or FULLY DEFINED.
+5. **Extrude.** `E` drags or takes a typed depth; NEW BODY / ADD / CUT /
+   INTERSECT are four explicit chips (`Tab` cycles), THROUGH is a fifth and
+   means a cut through everything, both ways. Until a chip is chosen the
+   direction decides: into a body cuts, away from it adds. The feature lands
+   in the FEATURES list.
+6. **Repeat.** `Q` on a face of the result starts the next sketch there.
+7. **Retype later.** Each feature row shows its depth, mode and dimensions;
+   retyping one replays the list. A change that cannot be built changes
+   nothing and says which feature refused.
+
+Rules that keep this an instrument: a relation that conflicts is refused, not
+half-applied; nothing solves while a tool is mid-click; glyphs are small
+monochrome marks in the sketch ink, dimensions are numbers in the mono face;
+the only orange is the selected entity. `Esc` backs out one step at a time
+(typed number, selection, then a second `Esc` to discard the sketch) and
+`Ctrl+Z` undoes inside the sketch before it touches the model.
 
 ### Operations are surgical
 
@@ -95,13 +140,15 @@ The approved September 2026 extension includes static sourced assemblies,
 electronics inspection, technical drawing hand-off and bounded native NURBS
 patch authoring. Deep parametric history, general continuity-controlled
 surfacing, arbitrary trimmed B-rep solid editing, variable-radius blends and
-a full constraint solver remain outside the consolidated baseline. A parametric
-timeline belongs to the separately requested follow-up branch.
+a full constraint solver remain outside the consolidated baseline.
 
-The parametric line is drawn at parameters, not constraints: a committed
-feature exposes its typed values for re-editing (TARGET), but sketches never
-carry solved relationships and edits never cascade through a dependency
-graph.
+The November 2026 extension draws the parametric line here: one sketch may
+carry solved relations between its lines, circles and slots, and a flat,
+ordered list of sketch features may be retyped and replayed. Features connect
+only through the plane a sketch sits on and the body an extrusion targets.
+There is no reorderable tree, no cascade through arbitrary faces and edges,
+and no history for the direct tools; a direct edit detaches the feature list
+and the interface says so. [GEOMETRY.md](GEOMETRY.md) holds the contract.
 
 New-feature filter: a feature must serve the open → understand → fix →
 hand-off loop, hide behind one verb or one toggle, and fit one line in the

@@ -303,6 +303,13 @@ void App::push_undo() {
     }
     redo_stack_.clear();
     alu_redo_.clear();
+    // Sketch features ride the stack the same way. A committed edit that does
+    // not come from the feature list (part_publish) detaches the list: the
+    // snapshot keeps the attached state, so undoing the edit re-attaches it.
+    part_undo_.push_back({part_, part_seed_, part_states_, part_detached_});
+    if (part_undo_.size() > kUndoCap) part_undo_.erase(part_undo_.begin());
+    part_redo_.clear();
+    if (!part_publishing_ && !part_.empty() && !part_detached_) part_detached_ = true;
     nurbs_capture_undo();
 }
 
@@ -354,6 +361,16 @@ void App::undo() {
         alu_solids_ = std::move(alu_undo_.back().map);
         alu_undo_.pop_back();
     }
+    if (!part_undo_.empty()) { // lockstep with the mesh revision
+        part_redo_.push_back({std::move(part_), part_seed_, std::move(part_states_), part_detached_});
+        PartRev& rev = part_undo_.back();
+        part_ = std::move(rev.part);
+        part_seed_ = rev.seed;
+        part_states_ = std::move(rev.states);
+        part_detached_ = rev.detached;
+        part_undo_.pop_back();
+        sketch_clear(); // a sketch pinned to the newer revision is meaningless
+    }
     sel_.clear();
     hover_ = -1;
     dirty_ = true;
@@ -376,6 +393,16 @@ void App::redo() {
         alu_ = std::move(alu_redo_.back().doc);
         alu_solids_ = std::move(alu_redo_.back().map);
         alu_redo_.pop_back();
+    }
+    if (!part_redo_.empty()) {
+        part_undo_.push_back({std::move(part_), part_seed_, std::move(part_states_), part_detached_});
+        PartRev& rev = part_redo_.back();
+        part_ = std::move(rev.part);
+        part_seed_ = rev.seed;
+        part_states_ = std::move(rev.states);
+        part_detached_ = rev.detached;
+        part_redo_.pop_back();
+        sketch_clear();
     }
     sel_.clear();
     hover_ = -1;
@@ -1275,6 +1302,12 @@ void App::update_occlusion() {
 }
 
 void App::update_editor(int fb_w, int fb_h) {
+    // An open sketch with no tool running: the pointer names entities and a
+    // click selects them. A click that lands on nothing of the sketch falls
+    // through to ordinary selection below.
+    sketch_update_hover();
+    if (sketch_idle() && click_pending_ && !click_ctrl_ && sketch_idle_click())
+        click_pending_ = false;
     if (emesh_.empty()) {
         // Sketching (and its clicks) must work before any body exists — a
         // grid sketch plus Extrude is how a part starts from nothing. Frame
@@ -1768,7 +1801,13 @@ void App::draw_editor_overlay() {
 
 void App::on_char(GLFWwindow* w, unsigned int codepoint) {
     auto* app = static_cast<App*>(glfwGetWindowUserPointer(w));
-    if (app->cmd_ == Cmd::None || app->ui_.wants_keyboard()) return;
+    if (app->ui_.wants_keyboard()) return;
+    // A number goes to the running command, or, in an open sketch, to the
+    // entity or relation the pointer rests on / the user clicked.
+    const bool sketch_target = app->sketch_idle() &&
+                               (app->sk_hot_.valid() || !app->sk_sel_.empty() ||
+                                app->sk_sel_relation_ != 0 || app->sk_hot_relation_ != 0);
+    if (app->cmd_ == Cmd::None && !sketch_target) return;
     char ch = (char)codepoint;
     if ((ch >= '0' && ch <= '9') || ch == '.' || ch == '-') app->numbuf_.push_back(ch);
 }

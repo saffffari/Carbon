@@ -3,6 +3,7 @@
 #include "rechner/alu_adapter.hpp"
 #include "rechner/electronics.hpp"
 #include "rechner/procurement.hpp"
+#include "sketch/part_json.hpp"
 #include "mesh_loader.hpp"
 #include "rich_loader.hpp"
 #include "step_loader.hpp"
@@ -181,6 +182,12 @@ void Workshop::request_viewport() {
                 if (uri.starts_with("file://")) uri.erase(0, 7);
                 if (uri.find("://") != std::string::npos)
                     return GeometryLoadResult::failure("Only recorded local CAD assets can be loaded.");
+                // "part.carbon-part#F3": the body feature 3 of that part creates.
+                std::string fragment;
+                if (const size_t hash = uri.rfind('#'); hash != std::string::npos) {
+                    fragment = uri.substr(hash + 1);
+                    uri.erase(hash);
+                }
                 std::filesystem::path path(uri);
                 if (path.is_relative() && !directory.empty()) path = std::filesystem::path(directory) / path;
                 if (path.is_relative())
@@ -193,6 +200,23 @@ void Workshop::request_viewport() {
                         return GeometryLoadResult::failure("Source CAD hash differs from the recorded snapshot.");
                 }
                 EditMesh mesh;
+                if (path.extension() == ".carbon-part") {
+                    // A sketch-feature document is replayed, not parsed as a mesh.
+                    uint32_t feature = 0;
+                    if (!fragment.empty()) {
+                        char* tail = nullptr;
+                        const unsigned long id =
+                            fragment[0] == 'F' ? std::strtoul(fragment.c_str() + 1, &tail, 10) : 0;
+                        if (!id || !tail || *tail || id > 0xfffffffeul)
+                            return GeometryLoadResult::failure("Part reference must end in #F<feature id>.");
+                        feature = (uint32_t)id;
+                    }
+                    sketch::Part part;
+                    if (!sketch::load_part(path.string(), &part, &error) ||
+                        !sketch::part_mesh(part, feature, &mesh, &error))
+                        return GeometryLoadResult::failure(error);
+                    return GeometryLoadResult::success(std::move(mesh));
+                }
                 if (file_is_step(path.string())) {
                     StepImportJob job;
                     if (!job.start(path.string(), &error)) return GeometryLoadResult::failure(error);

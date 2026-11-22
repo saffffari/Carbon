@@ -1,0 +1,9240 @@
+{
+ "schema": "2photon.rechner/v1",
+ "units": "mm",
+ "next_id": 245,
+ "name": "2P BOX LIGHT",
+ "source_uri": "",
+ "catalog_revision": "",
+ "definitions": [
+  {
+   "key": "2p/box-light/bottom-plate",
+   "name": "BOTTOM PLATE",
+   "kind": "custom",
+   "category_path": [
+    "2P box light",
+    "shell"
+   ],
+   "tags": [
+    "made-to-drawing"
+   ],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "89015K324",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/89015K324/",
+    "cad_url": "",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:57:04Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:57:04Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "2p-box-light.carbon-part#F1",
+    "format": "carbon-part",
+    "sha256": "e6ce412d24b7a98481bbf12708239490bc40d70045e50a9aa94af0271093c194",
+    "exact_cad": false
+   },
+   "attributes": [
+    {
+     "key": "material",
+     "label": "Material",
+     "text": "6061-T651 aluminium plate, mill finish",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "thickness",
+     "label": "Thickness",
+     "text": "",
+     "number": 6.35,
+     "unit": "mm",
+     "has_number": true
+    },
+    {
+     "key": "finished_size",
+     "label": "Finished size",
+     "text": "304.80 x 304.80 x 6.35 mm",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "manufacturing_strategy",
+     "label": "Manufacturing",
+     "text": "Stock: 6061-T651 aluminium plate, 1/4 in (6.35 mm), mill finish, bought oversize and trimmed. Cut square, no mitres: the box is four butt joints. Mill all four edges to finished size, +/-0.1 mm, square within 0.1 mm over 300 mm. Break every edge 0.3 mm x 45 deg (a chamfer, not a radius). Keep both faces as rolled: no brushing, blasting or anodising; leave the protective film on until assembly. All holes are made from the inner face and none breaks through, so the outside shows no fastener. Hole position +/-0.1 mm. Measure the stock thickness before cutting: it may be up to 0.38 mm off nominal and the side plates' height sets the 304.8 mm overall height. M3 x 0.5 blind from the inner face: tap drill 2.5 x 5.0 deep, thread 4.0 deep minimum (the brackets' own screws reach 3.1 mm). 8 on the inner face for the corner brackets, 4 on the underside for the feet (thread these 4.5 deep). 4 dowel slip holes dia 2.05 x 4.0 deep on the inner face.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "cad_source_url",
+     "label": "Model source",
+     "text": "2p-box-light.carbon-part, feature F1 and the features cut into it (native Carbon part, this folder)",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "stock_note",
+     "label": "Stock",
+     "text": "McMaster 89015K324 is the only 1/4 in 6061-T651 sheet found there that is guaranteed larger than 12.000 in; the 12 x 12 in stock piece 89155K242 ($51.36) may arrive as small as 303.2 mm.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "F2-C1",
+     "label": "BOTTOM M3 TAP DRILL C1",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       12.35,
+       170.0,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F2-C2",
+     "label": "BOTTOM M3 TAP DRILL C2",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       12.35,
+       225.0,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F2-C3",
+     "label": "BOTTOM M3 TAP DRILL C3",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       12.35,
+       280.0,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F2-C4",
+     "label": "BOTTOM M3 TAP DRILL C4",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       292.45,
+       170.0,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F2-C5",
+     "label": "BOTTOM M3 TAP DRILL C5",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       292.45,
+       225.0,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F2-C6",
+     "label": "BOTTOM M3 TAP DRILL C6",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       292.45,
+       280.0,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F2-C7",
+     "label": "BOTTOM M3 TAP DRILL C7",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       19.9,
+       148.95,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F2-C8",
+     "label": "BOTTOM M3 TAP DRILL C8",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       284.9,
+       148.95,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F3-C1",
+     "label": "BOTTOM DOWEL SLIP HOLES C1",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       3.175,
+       25.4,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.05
+    },
+    {
+     "key": "F3-C2",
+     "label": "BOTTOM DOWEL SLIP HOLES C2",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       3.175,
+       76.2,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.05
+    },
+    {
+     "key": "F3-C3",
+     "label": "BOTTOM DOWEL SLIP HOLES C3",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       301.625,
+       25.4,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.05
+    },
+    {
+     "key": "F3-C4",
+     "label": "BOTTOM DOWEL SLIP HOLES C4",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       301.625,
+       76.2,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.05
+    },
+    {
+     "key": "F4-C1",
+     "label": "FOOT M3 TAP DRILL C1",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       25.4,
+       25.4,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F4-C2",
+     "label": "FOOT M3 TAP DRILL C2",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       25.4,
+       279.4,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F4-C3",
+     "label": "FOOT M3 TAP DRILL C3",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       279.4,
+       25.4,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F4-C4",
+     "label": "FOOT M3 TAP DRILL C4",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       279.4,
+       279.4,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "ALUMINUM",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "89015K324",
+     "unit_price": 84.5,
+     "currency": "USD",
+     "minimum_quantity": 1.0,
+     "availability": "made to order; smallest piece 13 x 13 in at $0.50 per sq in, computed (the page shows no piece total)",
+     "captured_at_utc": "2026-11-22T02:57:04Z",
+     "source_url": "https://www.mcmaster.com/89015K324/"
+    }
+   ]
+  },
+  {
+   "key": "2p/box-light/left-plate",
+   "name": "LEFT PLATE",
+   "kind": "custom",
+   "category_path": [
+    "2P box light",
+    "shell"
+   ],
+   "tags": [
+    "made-to-drawing"
+   ],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "89015K324",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/89015K324/",
+    "cad_url": "",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:57:04Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:57:04Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "2p-box-light.carbon-part#F5",
+    "format": "carbon-part",
+    "sha256": "e6ce412d24b7a98481bbf12708239490bc40d70045e50a9aa94af0271093c194",
+    "exact_cad": false
+   },
+   "attributes": [
+    {
+     "key": "material",
+     "label": "Material",
+     "text": "6061-T651 aluminium plate, mill finish",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "thickness",
+     "label": "Thickness",
+     "text": "",
+     "number": 6.35,
+     "unit": "mm",
+     "has_number": true
+    },
+    {
+     "key": "finished_size",
+     "label": "Finished size",
+     "text": "304.80 x 292.10 x 6.35 mm",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "manufacturing_strategy",
+     "label": "Manufacturing",
+     "text": "Stock: 6061-T651 aluminium plate, 1/4 in (6.35 mm), mill finish, bought oversize and trimmed. Cut square, no mitres: the box is four butt joints. Mill all four edges to finished size, +/-0.1 mm, square within 0.1 mm over 300 mm. Break every edge 0.3 mm x 45 deg (a chamfer, not a radius). Keep both faces as rolled: no brushing, blasting or anodising; leave the protective film on until assembly. All holes are made from the inner face and none breaks through, so the outside shows no fastener. Hole position +/-0.1 mm. Measure the stock thickness before cutting: it may be up to 0.38 mm off nominal and the side plates' height sets the 304.8 mm overall height. M3 x 0.5 blind from the inner face: tap drill 2.5 x 5.0 deep, thread 4.0 deep minimum (the brackets' own screws reach 3.1 mm). 6 on the inner face. 2 dowel press holes dia 2.00 x 4.5 deep in the top edge and 2 in the bottom edge, on the mid-thickness line.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "cad_source_url",
+     "label": "Model source",
+     "text": "2p-box-light.carbon-part, feature F5 and the features cut into it (native Carbon part, this folder)",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "stock_note",
+     "label": "Stock",
+     "text": "McMaster 89015K324 is the only 1/4 in 6061-T651 sheet found there that is guaranteed larger than 12.000 in; the 12 x 12 in stock piece 89155K242 ($51.36) may arrive as small as 303.2 mm.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "F6-C1",
+     "label": "LEFT M3 TAP DRILL C1",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       6.35,
+       170.0,
+       12.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F6-C2",
+     "label": "LEFT M3 TAP DRILL C2",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       6.35,
+       225.0,
+       12.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F6-C3",
+     "label": "LEFT M3 TAP DRILL C3",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       6.35,
+       280.0,
+       12.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F6-C4",
+     "label": "LEFT M3 TAP DRILL C4",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       6.35,
+       170.0,
+       292.45
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F6-C5",
+     "label": "LEFT M3 TAP DRILL C5",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       6.35,
+       225.0,
+       292.45
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F6-C6",
+     "label": "LEFT M3 TAP DRILL C6",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       6.35,
+       280.0,
+       292.45
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F7-C1",
+     "label": "LEFT TOP EDGE DOWEL C1",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       3.175,
+       25.4,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.0
+    },
+    {
+     "key": "F7-C2",
+     "label": "LEFT TOP EDGE DOWEL C2",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       3.175,
+       76.2,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.0
+    },
+    {
+     "key": "F8-C1",
+     "label": "LEFT BOTTOM EDGE DOWEL C1",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       3.175,
+       25.4,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.0
+    },
+    {
+     "key": "F8-C2",
+     "label": "LEFT BOTTOM EDGE DOWEL C2",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       3.175,
+       76.2,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "ALUMINUM",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "89015K324",
+     "unit_price": 84.5,
+     "currency": "USD",
+     "minimum_quantity": 1.0,
+     "availability": "made to order; smallest piece 13 x 13 in at $0.50 per sq in, computed (the page shows no piece total)",
+     "captured_at_utc": "2026-11-22T02:57:04Z",
+     "source_url": "https://www.mcmaster.com/89015K324/"
+    }
+   ]
+  },
+  {
+   "key": "2p/box-light/right-plate",
+   "name": "RIGHT PLATE",
+   "kind": "custom",
+   "category_path": [
+    "2P box light",
+    "shell"
+   ],
+   "tags": [
+    "made-to-drawing"
+   ],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "89015K324",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/89015K324/",
+    "cad_url": "",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:57:04Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:57:04Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "2p-box-light.carbon-part#F9",
+    "format": "carbon-part",
+    "sha256": "e6ce412d24b7a98481bbf12708239490bc40d70045e50a9aa94af0271093c194",
+    "exact_cad": false
+   },
+   "attributes": [
+    {
+     "key": "material",
+     "label": "Material",
+     "text": "6061-T651 aluminium plate, mill finish",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "thickness",
+     "label": "Thickness",
+     "text": "",
+     "number": 6.34997599999997,
+     "unit": "mm",
+     "has_number": true
+    },
+    {
+     "key": "finished_size",
+     "label": "Finished size",
+     "text": "304.80 x 292.10 x 6.35 mm",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "manufacturing_strategy",
+     "label": "Manufacturing",
+     "text": "Stock: 6061-T651 aluminium plate, 1/4 in (6.35 mm), mill finish, bought oversize and trimmed. Cut square, no mitres: the box is four butt joints. Mill all four edges to finished size, +/-0.1 mm, square within 0.1 mm over 300 mm. Break every edge 0.3 mm x 45 deg (a chamfer, not a radius). Keep both faces as rolled: no brushing, blasting or anodising; leave the protective film on until assembly. All holes are made from the inner face and none breaks through, so the outside shows no fastener. Hole position +/-0.1 mm. Measure the stock thickness before cutting: it may be up to 0.38 mm off nominal and the side plates' height sets the 304.8 mm overall height. M3 x 0.5 blind from the inner face: tap drill 2.5 x 5.0 deep, thread 4.0 deep minimum (the brackets' own screws reach 3.1 mm). 6 on the inner face. 2 dowel press holes dia 2.00 x 4.5 deep in the top edge and 2 in the bottom edge, on the mid-thickness line. Mirror image of the left plate.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "cad_source_url",
+     "label": "Model source",
+     "text": "2p-box-light.carbon-part, feature F9 and the features cut into it (native Carbon part, this folder)",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "stock_note",
+     "label": "Stock",
+     "text": "McMaster 89015K324 is the only 1/4 in 6061-T651 sheet found there that is guaranteed larger than 12.000 in; the 12 x 12 in stock piece 89155K242 ($51.36) may arrive as small as 303.2 mm.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "F10-C1",
+     "label": "RIGHT M3 TAP DRILL C1",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       298.45,
+       170.0,
+       12.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       -0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F10-C2",
+     "label": "RIGHT M3 TAP DRILL C2",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       298.45,
+       225.0,
+       12.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       -0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F10-C3",
+     "label": "RIGHT M3 TAP DRILL C3",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       298.45,
+       280.0,
+       12.35
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       -0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F10-C4",
+     "label": "RIGHT M3 TAP DRILL C4",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       298.45,
+       170.0,
+       292.45
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       -0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F10-C5",
+     "label": "RIGHT M3 TAP DRILL C5",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       298.45,
+       225.0,
+       292.45
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       -0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F10-C6",
+     "label": "RIGHT M3 TAP DRILL C6",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       298.45,
+       280.0,
+       292.45
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       -0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F11-C1",
+     "label": "RIGHT TOP EDGE DOWEL C1",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       301.625,
+       25.4,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.0
+    },
+    {
+     "key": "F11-C2",
+     "label": "RIGHT TOP EDGE DOWEL C2",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       301.625,
+       76.2,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.0
+    },
+    {
+     "key": "F12-C1",
+     "label": "RIGHT BOTTOM EDGE DOWEL C1",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       301.625,
+       25.4,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.0
+    },
+    {
+     "key": "F12-C2",
+     "label": "RIGHT BOTTOM EDGE DOWEL C2",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       301.625,
+       76.2,
+       6.35
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "ALUMINUM",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "89015K324",
+     "unit_price": 84.5,
+     "currency": "USD",
+     "minimum_quantity": 1.0,
+     "availability": "made to order; smallest piece 13 x 13 in at $0.50 per sq in, computed (the page shows no piece total)",
+     "captured_at_utc": "2026-11-22T02:57:04Z",
+     "source_url": "https://www.mcmaster.com/89015K324/"
+    }
+   ]
+  },
+  {
+   "key": "2p/box-light/top-plate",
+   "name": "TOP PLATE",
+   "kind": "custom",
+   "category_path": [
+    "2P box light",
+    "shell"
+   ],
+   "tags": [
+    "made-to-drawing"
+   ],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "89015K324",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/89015K324/",
+    "cad_url": "",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:57:04Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:57:04Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "2p-box-light.carbon-part#F13",
+    "format": "carbon-part",
+    "sha256": "e6ce412d24b7a98481bbf12708239490bc40d70045e50a9aa94af0271093c194",
+    "exact_cad": false
+   },
+   "attributes": [
+    {
+     "key": "material",
+     "label": "Material",
+     "text": "6061-T651 aluminium plate, mill finish",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "thickness",
+     "label": "Thickness",
+     "text": "",
+     "number": 6.34997599999997,
+     "unit": "mm",
+     "has_number": true
+    },
+    {
+     "key": "finished_size",
+     "label": "Finished size",
+     "text": "304.80 x 304.80 x 6.35 mm",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "manufacturing_strategy",
+     "label": "Manufacturing",
+     "text": "Stock: 6061-T651 aluminium plate, 1/4 in (6.35 mm), mill finish, bought oversize and trimmed. Cut square, no mitres: the box is four butt joints. Mill all four edges to finished size, +/-0.1 mm, square within 0.1 mm over 300 mm. Break every edge 0.3 mm x 45 deg (a chamfer, not a radius). Keep both faces as rolled: no brushing, blasting or anodising; leave the protective film on until assembly. All holes are made from the inner face and none breaks through, so the outside shows no fastener. Hole position +/-0.1 mm. Measure the stock thickness before cutting: it may be up to 0.38 mm off nominal and the side plates' height sets the 304.8 mm overall height. M3 x 0.5 blind from the inner face: tap drill 2.5 x 5.0 deep, thread 4.0 deep minimum (the brackets' own screws reach 3.1 mm). 8 on the inner face. 4 dowel slip holes dia 2.05 x 4.0 deep on the inner face. One through hole dia 16.2 for the push button, with a dia 22 x 3.35 deep counterbore from the inner face so 3.0 mm of plate is left for the button's nut. This is the only hole that shows outside.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "cad_source_url",
+     "label": "Model source",
+     "text": "2p-box-light.carbon-part, feature F13 and the features cut into it (native Carbon part, this folder)",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "stock_note",
+     "label": "Stock",
+     "text": "McMaster 89015K324 is the only 1/4 in 6061-T651 sheet found there that is guaranteed larger than 12.000 in; the 12 x 12 in stock piece 89155K242 ($51.36) may arrive as small as 303.2 mm.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "marking",
+     "label": "Marking",
+     "text": "2P seal on the outer face, centre x 261.6 y 254.0 (beside the button, on its centre line), matte, not red. Artwork, size and process are not decided: assumed 12 mm high, tone-on-tone print or laser mark.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "F14-C1",
+     "label": "TOP M3 TAP DRILL C1",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       12.35,
+       170.0,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F14-C2",
+     "label": "TOP M3 TAP DRILL C2",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       12.35,
+       225.0,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F14-C3",
+     "label": "TOP M3 TAP DRILL C3",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       12.35,
+       280.0,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F14-C4",
+     "label": "TOP M3 TAP DRILL C4",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       292.45,
+       170.0,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F14-C5",
+     "label": "TOP M3 TAP DRILL C5",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       292.45,
+       225.0,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F14-C6",
+     "label": "TOP M3 TAP DRILL C6",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       292.45,
+       280.0,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F14-C7",
+     "label": "TOP M3 TAP DRILL C7",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       19.9,
+       148.95,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F14-C8",
+     "label": "TOP M3 TAP DRILL C8",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       284.9,
+       148.95,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 2.5
+    },
+    {
+     "key": "F15-C1",
+     "label": "TOP DOWEL SLIP HOLES C1",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       3.175,
+       25.4,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.05
+    },
+    {
+     "key": "F15-C2",
+     "label": "TOP DOWEL SLIP HOLES C2",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       3.175,
+       76.2,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.05
+    },
+    {
+     "key": "F15-C3",
+     "label": "TOP DOWEL SLIP HOLES C3",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       301.625,
+       25.4,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.05
+    },
+    {
+     "key": "F15-C4",
+     "label": "TOP DOWEL SLIP HOLES C4",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       301.625,
+       76.2,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 2.05
+    },
+    {
+     "key": "F16-C1",
+     "label": "BUTTON HOLE C1",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       228.6,
+       254.0,
+       304.8
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 16.2
+    },
+    {
+     "key": "F17-C1",
+     "label": "BUTTON RECESS C1",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       228.6,
+       254.0,
+       298.45
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 22.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "ALUMINUM",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "89015K324",
+     "unit_price": 84.5,
+     "currency": "USD",
+     "minimum_quantity": 1.0,
+     "availability": "made to order; smallest piece 13 x 13 in at $0.50 per sq in, computed (the page shows no piece total)",
+     "captured_at_utc": "2026-11-22T02:57:04Z",
+     "source_url": "https://www.mcmaster.com/89015K324/"
+    }
+   ]
+  },
+  {
+   "key": "2p/box-light/diffuser",
+   "name": "DIFFUSER",
+   "kind": "custom",
+   "category_path": [
+    "2P box light",
+    "light engine"
+   ],
+   "tags": [
+    "made-to-drawing",
+    "quote-required"
+   ],
+   "supplier_part": {
+    "supplier": "",
+    "sku": "",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "",
+    "cad_url": "",
+    "catalog_revision": "",
+    "provenance": "",
+    "last_verified_utc": "",
+    "verified": false
+   },
+   "geometry": {
+    "uri": "2p-box-light.carbon-part#F18",
+    "format": "carbon-part",
+    "sha256": "e6ce412d24b7a98481bbf12708239490bc40d70045e50a9aa94af0271093c194",
+    "exact_cad": false
+   },
+   "attributes": [
+    {
+     "key": "material",
+     "label": "Material",
+     "text": "White light-diffusing cast acrylic (opal / milky white), 1/4 in (6.35 mm)",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "finished_size",
+     "label": "Finished size",
+     "text": "286.10 x 286.10 x 6.35 mm",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "manufacturing_strategy",
+     "label": "Manufacturing",
+     "text": "Cut square to size +/-0.2 mm (3.0 mm reveal to the shell all round). Both faces matte (sanded or bead-blasted evenly, or bought satin both sides); all four edges polished. Six holes in the back face for M3 brass heat-set inserts 94180A331: dia 5.0 x 4.6 deep, top half tapered 8 deg as the insert's page asks; press the inserts in hot, flush. Nothing breaks through to the front face.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "cad_source_url",
+     "label": "Model source",
+     "text": "2p-box-light.carbon-part, features F18 and F19 (native Carbon part, this folder)",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "sourcing_note",
+     "label": "Sourcing",
+     "text": "No supplier yet. McMaster lists no translucent white or light-diffusing acrylic sheet (its white cast acrylic 8505K754 is opaque). Needs a plastics supplier's quote; light transmission to be chosen on a sample in front of the lit panels.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "F19-C1",
+     "label": "DIFFUSER INSERT HOLES C1",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       19.9,
+       107.95,
+       52.4
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 5.0
+    },
+    {
+     "key": "F19-C2",
+     "label": "DIFFUSER INSERT HOLES C2",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       19.9,
+       107.95,
+       152.4
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 5.0
+    },
+    {
+     "key": "F19-C3",
+     "label": "DIFFUSER INSERT HOLES C3",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       19.9,
+       107.95,
+       252.4
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 5.0
+    },
+    {
+     "key": "F19-C4",
+     "label": "DIFFUSER INSERT HOLES C4",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       284.9,
+       107.95,
+       52.4
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 5.0
+    },
+    {
+     "key": "F19-C5",
+     "label": "DIFFUSER INSERT HOLES C5",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       284.9,
+       107.95,
+       152.4
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 5.0
+    },
+    {
+     "key": "F19-C6",
+     "label": "DIFFUSER INSERT HOLES C6",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       284.9,
+       107.95,
+       252.4
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "",
+     "diameter_mm": 5.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "WIRE WHITE",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": false,
+   "prices": []
+  },
+  {
+   "key": "mcmaster/5969N42",
+   "name": "CORNER BRACKET 12 x 12 x 10, M3",
+   "kind": "connector",
+   "category_path": [
+    "2P box light",
+    "hardware"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "5969N42",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/5969N42/",
+    "cad_url": "https://www.mcmaster.com/mvD/Library/CAD2/20261103/DCCE24D3/5969N42_Corner Bracket for Single Rail Miniature T-Slotted Framing.STEP",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:41:39Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:41:39Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/mcmaster/5969N42_Corner Bracket for Single Rail Miniature T-Slotted Framing.STEP",
+    "format": "step",
+    "sha256": "893ae50514856db88ac3c0971973ea8cb48b5587208704387fb7e4e649bdaf79",
+    "exact_cad": true
+   },
+   "attributes": [
+    {
+     "key": "material",
+     "label": "Material",
+     "text": "Zinc alloy, silver",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "includes",
+     "label": "Supplied with",
+     "text": "2 slot nuts and 2 M3 x 5 flat head screws each. Here both screws go into tapped holes; the nuts are spare except on the four upright brackets.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "countersink_note",
+     "label": "Screw seats",
+     "text": "The supplied screws are flat (countersunk) head and are drawn flush with the bracket. McMaster's CAD shows plain dia 3.5 holes without the countersink: look at a bracket in hand before relying on flush heads.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "leg-x",
+     "label": "Hole in the -X leg",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       -0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 3.5
+    },
+    {
+     "key": "leg-y",
+     "label": "Hole in the -Y leg",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       0.0,
+       -5.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.5,
+       0.5,
+       0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 3.5
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "STEEL 304",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "5969N42",
+     "unit_price": 5.42,
+     "currency": "USD",
+     "minimum_quantity": 1.0,
+     "availability": "each",
+     "captured_at_utc": "2026-11-22T02:41:39Z",
+     "source_url": "https://www.mcmaster.com/5969N42/"
+    }
+   ]
+  },
+  {
+   "key": "mcmaster/5969N36",
+   "name": "EXTENDED SURFACE BRACKET 40 x 10 x 2, M3",
+   "kind": "connector",
+   "category_path": [
+    "2P box light",
+    "hardware"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "5969N36",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/5969N36/",
+    "cad_url": "https://www.mcmaster.com/mvD/Library/CAD2/20261103/C04E7B5B/5969N36_Extended Surface Bracket for 10mm High Rail Miniature T-Slotted Framing.STEP",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:41:48Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:41:48Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/mcmaster/5969N36_Extended Surface Bracket for 10mm High Rail Miniature T-Slotted Framing.STEP",
+    "format": "step",
+    "sha256": "25a0044d97db9f259d9f44245a7a646624c86fe5af1fa6de44ba501f528effdd",
+    "exact_cad": true
+   },
+   "attributes": [
+    {
+     "key": "material",
+     "label": "Material",
+     "text": "Zinc alloy, silver",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "includes",
+     "label": "Supplied with",
+     "text": "4 slot nuts and 4 M3 x 5 flat head screws each; two of each are used per bracket.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "countersink_note",
+     "label": "Screw seats",
+     "text": "The supplied screws are flat (countersunk) head and are drawn flush with the bracket. McMaster's CAD shows plain dia 3.5 holes without the countersink: look at a bracket in hand before relying on flush heads.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "hole-15",
+     "label": "Hole at X -15",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       -15.0,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 3.5
+    },
+    {
+     "key": "hole-5",
+     "label": "Hole at X -5",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 3.5
+    },
+    {
+     "key": "hole+5",
+     "label": "Hole at X +5",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       5.0,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 3.5
+    },
+    {
+     "key": "hole+15",
+     "label": "Hole at X +15",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       15.0,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 3.5
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "STEEL 304",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "5969N36",
+     "unit_price": 6.73,
+     "currency": "USD",
+     "minimum_quantity": 1.0,
+     "availability": "each",
+     "captured_at_utc": "2026-11-22T02:41:48Z",
+     "source_url": "https://www.mcmaster.com/5969N36/"
+    }
+   ]
+  },
+  {
+   "key": "mcmaster/5969N25",
+   "name": "BRACKET SCREW M3 x 5, FLAT HEAD (WITH BRACKET)",
+   "kind": "fastener",
+   "category_path": [
+    "2P box light",
+    "hardware"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "5969N25",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/5969N25/",
+    "cad_url": "https://www.mcmaster.com/mvD/Library/CAD2/20261103/9DBAD41B/5969N25_5mm Long.STEP",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:42:20Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:42:20Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/mcmaster/5969N25_5mm Long.STEP",
+    "format": "step",
+    "sha256": "0a4a9d37896604c60839e00213aa252c7bb724bdac0f5ead006fdd0178ce7b01",
+    "exact_cad": true
+   },
+   "attributes": [
+    {
+     "key": "material",
+     "label": "Material",
+     "text": "Zinc-plated steel, hex drive",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "reach",
+     "label": "Reach",
+     "text": "5.1 mm overall: through the 2 mm bracket it reaches 3.1 mm into a tapped hole or a slot nut.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "thread",
+     "label": "Under the head",
+     "kind": "fastener",
+     "local_pose": {
+      "origin": [
+       0.0,
+       0.0,
+       0.8
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "male",
+     "thread": "M3x0.5",
+     "diameter_mm": 3.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "STEEL 304",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "5969N25",
+     "unit_price": 0.25,
+     "currency": "USD",
+     "minimum_quantity": 40.0,
+     "availability": "pack of 40 at $10.00",
+     "captured_at_utc": "2026-11-22T02:42:20Z",
+     "source_url": "https://www.mcmaster.com/5969N25/"
+    }
+   ]
+  },
+  {
+   "key": "mcmaster/5969N21",
+   "name": "SLOT NUT M3, SELF-ALIGNING (WITH BRACKET)",
+   "kind": "fastener",
+   "category_path": [
+    "2P box light",
+    "hardware"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "5969N21",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/5969N21/",
+    "cad_url": "https://www.mcmaster.com/mvD/Library/CAD2/20261103/23AFD860/5969N21_M3 Self-Aligning Nut.STEP",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:42:11Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:42:11Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/mcmaster/5969N21_M3 Self-Aligning Nut.STEP",
+    "format": "step",
+    "sha256": "a11b54a9d30b78ba3ea157c360adbe985dc38dfdc9e8bca0e89b213c93df7c05",
+    "exact_cad": true
+   },
+   "attributes": [
+    {
+     "key": "material",
+     "label": "Material",
+     "text": "17-4 PH stainless steel; end feed only: slide it into the rail before the rail ends are closed",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "thread",
+     "label": "Thread",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 3.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "STEEL 304",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "5969N21",
+     "unit_price": 0.9,
+     "currency": "USD",
+     "minimum_quantity": 20.0,
+     "availability": "pack of 20 at $18.00",
+     "captured_at_utc": "2026-11-22T02:42:11Z",
+     "source_url": "https://www.mcmaster.com/5969N21/"
+    }
+   ]
+  },
+  {
+   "key": "mcmaster/91292A115",
+   "name": "SOCKET HEAD SCREW M3 x 16, 18-8",
+   "kind": "fastener",
+   "category_path": [
+    "2P box light",
+    "hardware"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "91292A115",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/91292A115/",
+    "cad_url": "https://www.mcmaster.com/mvD/Library/CAD2/20261107/6B068902/91292A115_18-8 Stainless Steel Socket Head Screw.STEP",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:43:28Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:43:28Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/mcmaster/91292A115_18-8 Stainless Steel Socket Head Screw.STEP",
+    "format": "step",
+    "sha256": "0c808c3a59d782cc71aa96f30b5a90e0b4521182d67378519a63ed1bb4ec135e",
+    "exact_cad": true
+   },
+   "attributes": [
+    {
+     "key": "material",
+     "label": "Material",
+     "text": "18-8 stainless steel, 2.5 mm hex key",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "thread",
+     "label": "Seat under the head",
+     "kind": "fastener",
+     "local_pose": {
+      "origin": [
+       0.0,
+       0.0,
+       6.5
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "male",
+     "thread": "M3x0.5",
+     "diameter_mm": 3.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "STEEL 304",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "91292A115",
+     "unit_price": 0.0844,
+     "currency": "USD",
+     "minimum_quantity": 100.0,
+     "availability": "pack of 100 at $8.44",
+     "captured_at_utc": "2026-11-22T02:43:28Z",
+     "source_url": "https://www.mcmaster.com/91292A115/"
+    }
+   ]
+  },
+  {
+   "key": "mcmaster/93475A210",
+   "name": "WASHER M3, 18-8",
+   "kind": "fastener",
+   "category_path": [
+    "2P box light",
+    "hardware"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "93475A210",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/93475A210/",
+    "cad_url": "https://www.mcmaster.com/mvD/Library/CAD2/20261107/FEED1AD7/93475A210_18-8 Stainless Steel General Purpose Washer.STEP",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:51:12Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:51:12Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/mcmaster/93475A210_18-8 Stainless Steel General Purpose Washer.STEP",
+    "format": "step",
+    "sha256": "7df3e3bbcfbe15e309b5eecda54abd012888bd27e8474198f7d595d05ad5475f",
+    "exact_cad": true
+   },
+   "attributes": [],
+   "ports": [
+    {
+     "key": "bore",
+     "label": "Bore",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 3.2
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "STEEL 304",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "93475A210",
+     "unit_price": 0.0289,
+     "currency": "USD",
+     "minimum_quantity": 100.0,
+     "availability": "pack of 100 at $2.89",
+     "captured_at_utc": "2026-11-22T02:51:12Z",
+     "source_url": "https://www.mcmaster.com/93475A210/"
+    }
+   ]
+  },
+  {
+   "key": "mcmaster/92015A105",
+   "name": "SET SCREW M3 x 8, CUP POINT, 18-8",
+   "kind": "fastener",
+   "category_path": [
+    "2P box light",
+    "hardware"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "92015A105",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/92015A105/",
+    "cad_url": "https://www.mcmaster.com/mvD/Library/CAD2/20261107/EA560DF1/92015A105_18-8 Stainless Steel Cup-Point Set Screw.STEP",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:45:10Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:45:10Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/mcmaster/92015A105_18-8 Stainless Steel Cup-Point Set Screw.STEP",
+    "format": "step",
+    "sha256": "51e6e460c8906f20388fd5d1e67810b229c3652b88f30b56dedbade6802b5c2f",
+    "exact_cad": true
+   },
+   "attributes": [],
+   "ports": [
+    {
+     "key": "thread",
+     "label": "Thread",
+     "kind": "fastener",
+     "local_pose": {
+      "origin": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "male",
+     "thread": "M3x0.5",
+     "diameter_mm": 3.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "STEEL 304",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "92015A105",
+     "unit_price": 0.2542,
+     "currency": "USD",
+     "minimum_quantity": 50.0,
+     "availability": "pack of 50 at $12.71",
+     "captured_at_utc": "2026-11-22T02:45:10Z",
+     "source_url": "https://www.mcmaster.com/92015A105/"
+    }
+   ]
+  },
+  {
+   "key": "mcmaster/95947A018",
+   "name": "HEX STANDOFF M3 x 25, FEMALE-FEMALE, ALUMINIUM",
+   "kind": "connector",
+   "category_path": [
+    "2P box light",
+    "hardware"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "95947A018",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/95947A018/",
+    "cad_url": "https://www.mcmaster.com/mvD/Library/CAD2/20261106/7485DD7E/95947A018_Lightweight Aluminum Female Threaded Hex Standoff.STEP",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:46:57Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:46:57Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/mcmaster/95947A018_Lightweight Aluminum Female Threaded Hex Standoff.STEP",
+    "format": "step",
+    "sha256": "620b9eda2adfe70601c49c786aeaf45f425d26fa16cec9f7084edfeaab807d28",
+    "exact_cad": true
+   },
+   "attributes": [
+    {
+     "key": "hex",
+     "label": "Hex across flats",
+     "text": "",
+     "number": 4.5,
+     "unit": "mm",
+     "has_number": true
+    }
+   ],
+   "ports": [
+    {
+     "key": "end-a",
+     "label": "End towards -X",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       -12.5,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       -0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 3.0
+    },
+    {
+     "key": "end-b",
+     "label": "End towards +X",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       12.5,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 3.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "ALUMINUM",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "95947A018",
+     "unit_price": 0.89,
+     "currency": "USD",
+     "minimum_quantity": 1.0,
+     "availability": "each (1-99 tier)",
+     "captured_at_utc": "2026-11-22T02:46:57Z",
+     "source_url": "https://www.mcmaster.com/95947A018/"
+    }
+   ]
+  },
+  {
+   "key": "mcmaster/94180A331",
+   "name": "HEAT-SET INSERT M3, BRASS, TAPERED",
+   "kind": "fastener",
+   "category_path": [
+    "2P box light",
+    "hardware"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "94180A331",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/94180A331/",
+    "cad_url": "https://www.mcmaster.com/mvD/Library/CAD2/20261107/CF55DBEE/94180A331_Brass Tapered Heat-Set Inserts for Plastic.STEP",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:47:17Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:47:17Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/mcmaster/94180A331_Brass Tapered Heat-Set Inserts for Plastic.STEP",
+    "format": "step",
+    "sha256": "b9e78316adf5914d9d6a2e4f47a8f997823d9eaad62602a79ee0a01f1d73425f",
+    "exact_cad": true
+   },
+   "attributes": [
+    {
+     "key": "install",
+     "label": "Installation",
+     "text": "Hole dia 5.0 (page: up to 0.199 in), top half tapered 8 deg; minimum material 4.57 mm. The page says 'for plastic' and does not name acrylic: try one on an offcut first.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "thread",
+     "label": "Thread",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       0.0,
+       0.0,
+       2.584
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 3.0
+    },
+    {
+     "key": "body",
+     "label": "Flush end",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       0.0,
+       0.0,
+       2.584
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 5.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "BRASS",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "94180A331",
+     "unit_price": 0.2044,
+     "currency": "USD",
+     "minimum_quantity": 100.0,
+     "availability": "pack of 100 at $20.44",
+     "captured_at_utc": "2026-11-22T02:47:17Z",
+     "source_url": "https://www.mcmaster.com/94180A331/"
+    }
+   ]
+  },
+  {
+   "key": "mcmaster/91585A214",
+   "name": "DOWEL PIN 2 x 8, 18-8",
+   "kind": "fastener",
+   "category_path": [
+    "2P box light",
+    "hardware"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "91585A214",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/91585A214/",
+    "cad_url": "https://www.mcmaster.com/mvD/Library/CAD2/20260107/8D60A3C8/91585A214_18-8 Stainless Steel Dowel Pin.STEP",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:48:13Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:48:13Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/mcmaster/91585A214_18-8 Stainless Steel Dowel Pin.STEP",
+    "format": "step",
+    "sha256": "492f5e1e3cea3b1a226e718161cd7e50a24a93af617a0786d1c49bc524aa3369",
+    "exact_cad": true
+   },
+   "attributes": [],
+   "ports": [
+    {
+     "key": "pin",
+     "label": "Axis",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "male",
+     "thread": "",
+     "diameter_mm": 2.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "STEEL 304",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "91585A214",
+     "unit_price": 0.1658,
+     "currency": "USD",
+     "minimum_quantity": 100.0,
+     "availability": "pack of 100 at $16.58",
+     "captured_at_utc": "2026-11-22T02:48:13Z",
+     "source_url": "https://www.mcmaster.com/91585A214/"
+    }
+   ]
+  },
+  {
+   "key": "mcmaster/9540K702",
+   "name": "RUBBER BUMPER 1/2 in x 11/32 in, RECESSED",
+   "kind": "purchased",
+   "category_path": [
+    "2P box light",
+    "hardware"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "9540K702",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/9540K702/",
+    "cad_url": "https://www.mcmaster.com/mvD/Library/CAD2/20261106/8E662D25/9540K702_SBR Rubber Unthreaded-Hole Bumper.STEP",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:49:56Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:49:56Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/mcmaster/9540K702_SBR Rubber Unthreaded-Hole Bumper.STEP",
+    "format": "step",
+    "sha256": "0e62284dcdced5ac72951393c61116ab259d9710ae098599e8b388411ecddd50",
+    "exact_cad": true
+   },
+   "attributes": [
+    {
+     "key": "material",
+     "label": "Material",
+     "text": "Black SBR, 70A, embedded steel washer. Not non-marking; the non-marking version is 9540K51.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "mount",
+     "label": "Mounting face",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       0.0,
+       -4.366,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.5,
+       0.5,
+       0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 0.0
+    },
+    {
+     "key": "seat",
+     "label": "Screw seat",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       0.0,
+       -0.4,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 3.2
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "WIRE BLACK",
+    "solid_overrides": [
+     {
+      "source_solid": 0,
+      "preset": "STEEL 304"
+     }
+    ]
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "9540K702",
+     "unit_price": 0.1556,
+     "currency": "USD",
+     "minimum_quantity": 25.0,
+     "availability": "pack of 25 at $3.89",
+     "captured_at_utc": "2026-11-22T02:49:56Z",
+     "source_url": "https://www.mcmaster.com/9540K702/"
+    }
+   ]
+  },
+  {
+   "key": "mcmaster/92855A309",
+   "name": "LOW-PROFILE SOCKET SCREW M3 x 8, 18-8",
+   "kind": "fastener",
+   "category_path": [
+    "2P box light",
+    "hardware"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "92855A309",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/92855A309/",
+    "cad_url": "https://www.mcmaster.com/mvD/Library/CAD2/20261106/93FF92DA/92855A309_18-8 Stainless Steel Low-Profile Socket Head Screws.STEP",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:50:49Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:50:49Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/mcmaster/92855A309_18-8 Stainless Steel Low-Profile Socket Head Screws.STEP",
+    "format": "step",
+    "sha256": "bbb6d704020a806ac3bbb5b304a73d3a61860a3ddcc3881de742b9d4b572b1a7",
+    "exact_cad": true
+   },
+   "attributes": [
+    {
+     "key": "material",
+     "label": "Material",
+     "text": "18-8 stainless steel, 2 mm hex key",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "thread",
+     "label": "Seat under the head",
+     "kind": "fastener",
+     "local_pose": {
+      "origin": [
+       0.0,
+       0.0,
+       3.0
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "male",
+     "thread": "M3x0.5",
+     "diameter_mm": 3.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "STEEL 304",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "92855A309",
+     "unit_price": 0.302,
+     "currency": "USD",
+     "minimum_quantity": 25.0,
+     "availability": "pack of 25 at $7.55",
+     "captured_at_utc": "2026-11-22T02:50:49Z",
+     "source_url": "https://www.mcmaster.com/92855A309/"
+    }
+   ]
+  },
+  {
+   "key": "mcmaster/5969N14/upright-291.7",
+   "name": "UPRIGHT: 10 mm RAIL CUT TO 291.7, 3 CROSS HOLES",
+   "kind": "profile",
+   "category_path": [
+    "2P box light",
+    "light engine"
+   ],
+   "tags": [
+    "cut-to-length"
+   ],
+   "supplier_part": {
+    "supplier": "mcmaster",
+    "sku": "5969N14",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.mcmaster.com/5969N1-5969N14/",
+    "cad_url": "https://www.mcmaster.com/mvD/Library/CAD2/20261103/D804C658/5969N14_Miniature T-Slotted Framing.STEP",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:41:17Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:41:17Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/derived/5969N14-upright-291.7.step",
+    "format": "step",
+    "sha256": "73f44befda37dea889291661d98dbd87c700825ae1bd8578095392f68c9dafcd",
+    "exact_cad": true
+   },
+   "attributes": [
+    {
+     "key": "material",
+     "label": "Material",
+     "text": "6063-T5 aluminium, clear anodised, four slots",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "manufacturing_strategy",
+     "label": "Manufacturing",
+     "text": "Bought 304.8 mm long. Cut both ends square to 291.7 mm, +0 / -0.3. Drill 3 x dia 3.2 through, front slot to back slot on the slot centre line, at 45.85, 145.85 and 245.85 mm from one end. Deburr; the cut ends stay bare. Feed the slot nuts in before the ends are closed off.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "derived_geometry",
+     "label": "Geometry",
+     "text": "cad/derived/5969N14-upright-291.7.step is written by derive_upright.py from McMaster's STEP of the rail as sold; the cut and the holes are the only changes.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "cross-100",
+     "label": "Cross hole at X -100",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       -100.0,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 3.2
+    },
+    {
+     "key": "cross+0",
+     "label": "Cross hole at X +0",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 3.2
+    },
+    {
+     "key": "cross+100",
+     "label": "Cross hole at X +100",
+     "kind": "axis",
+     "local_pose": {
+      "origin": [
+       100.0,
+       0.0,
+       0.0
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 3.2
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "ALUMINUM",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "mcmaster",
+     "sku": "5969N14",
+     "unit_price": 9.03,
+     "currency": "USD",
+     "minimum_quantity": 1.0,
+     "availability": "each",
+     "captured_at_utc": "2026-11-22T02:41:17Z",
+     "source_url": "https://www.mcmaster.com/5969N1-5969N14/"
+    }
+   ]
+  },
+  {
+   "key": "adafruit/2278",
+   "name": "RGB LED MATRIX 64 x 32, 4 mm PITCH",
+   "kind": "electrical",
+   "category_path": [
+    "2P box light",
+    "electronics"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "adafruit",
+    "sku": "2278",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.adafruit.com/product/2278",
+    "cad_url": "https://raw.githubusercontent.com/adafruit/Adafruit_CAD_Parts/main/2278%20RGB%20Matrix%204mm/2278%20RGB%20Matrix%204mm.step",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:58:02Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:58:02Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/adafruit/2278 RGB Matrix 4mm.step",
+    "format": "step",
+    "sha256": "09155e3e5ac5d33d44699c95e9a5b855ad73b58ee135d84cddffe2b4d8692c2b",
+    "exact_cad": true
+   },
+   "attributes": [
+    {
+     "key": "size_note",
+     "label": "Size",
+     "text": "Adafruit's CAD is 255 x 128 x 13.5 mm; the product page says 255 x 127 x 15 mm and warns that batches vary. Measure the panels in hand before drilling anything to them.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "power_note",
+     "label": "Power",
+     "text": "5 V, up to about 4 A per panel at full white (page). Two panels on one 3 A supply need a firmware brightness cap: NOT verified.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    },
+    {
+     "key": "stock_note",
+     "label": "Stock",
+     "text": "Out of stock at Adafruit when the page was read.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "boss-1-1",
+     "label": "M3 boss, X -112.5 Z -49.0",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       -112.5,
+       0.0,
+       -49.0
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 3.0
+    },
+    {
+     "key": "boss-1+1",
+     "label": "M3 boss, X -112.5 Z +49.0",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       -112.5,
+       0.0,
+       49.0
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 3.0
+    },
+    {
+     "key": "boss+1-1",
+     "label": "M3 boss, X +112.5 Z -49.0",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       112.5,
+       0.0,
+       -49.0
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 3.0
+    },
+    {
+     "key": "boss+1+1",
+     "label": "M3 boss, X +112.5 Z +49.0",
+     "kind": "threaded_hole",
+     "local_pose": {
+      "origin": [
+       112.5,
+       0.0,
+       49.0
+      ],
+      "orientation_wxyz": [
+       0.5,
+       -0.5,
+       -0.5,
+       -0.5
+      ]
+     },
+     "interface_key": "",
+     "gender": "female",
+     "thread": "M3x0.5",
+     "diameter_mm": 3.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "ANODIZED",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "adafruit",
+     "sku": "2278",
+     "unit_price": 39.95,
+     "currency": "USD",
+     "minimum_quantity": 1.0,
+     "availability": "each",
+     "captured_at_utc": "2026-11-22T02:58:02Z",
+     "source_url": "https://www.adafruit.com/product/2278"
+    }
+   ]
+  },
+  {
+   "key": "adafruit/5778",
+   "name": "MATRIX PORTAL S3 CONTROLLER",
+   "kind": "electrical",
+   "category_path": [
+    "2P box light",
+    "electronics"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "adafruit",
+    "sku": "5778",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.adafruit.com/product/5778",
+    "cad_url": "https://raw.githubusercontent.com/adafruit/Adafruit_CAD_Parts/main/5778%20Matrix%20Portal%20S3/5778%20Matrix%20Portal%20S3.step",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:55:11Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:55:11Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/adafruit/5778 Matrix Portal S3.step",
+    "format": "step",
+    "sha256": "88999437f688b44ea3e4bde69e9ca13b427239e6ceaa7670e346cd56e25ea63c",
+    "exact_cad": true
+   },
+   "attributes": [
+    {
+     "key": "pose_note",
+     "label": "Position",
+     "text": "Plugs onto the lower panel's HUB75 input. That header is not in the panel's CAD, so the position shown is an assumption (20 mm from the panel edge, at mid height) until a panel is measured.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "hub75",
+     "label": "HUB75 socket",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       57.15,
+       22.225,
+       12.21
+      ],
+      "orientation_wxyz": [
+       0.707106781,
+       0.0,
+       0.0,
+       -0.707106781
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 0.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "ANODIZED",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "adafruit",
+     "sku": "5778",
+     "unit_price": 19.95,
+     "currency": "USD",
+     "minimum_quantity": 1.0,
+     "availability": "each",
+     "captured_at_utc": "2026-11-22T02:55:11Z",
+     "source_url": "https://www.adafruit.com/product/5778"
+    }
+   ]
+  },
+  {
+   "key": "adafruit/1439",
+   "name": "PUSH BUTTON 16 mm, RED, MOMENTARY, ILLUMINATED",
+   "kind": "electrical",
+   "category_path": [
+    "2P box light",
+    "control"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "adafruit",
+    "sku": "1439",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.adafruit.com/product/1439",
+    "cad_url": "https://raw.githubusercontent.com/adafruit/Adafruit_CAD_Parts/main/1145%2016mm%20button/1445%2016mm%20button.step",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:55:31Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:55:31Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "cad/adafruit/1445 16mm button.step",
+    "format": "step",
+    "sha256": "19c43f59774e5e0b23bb25ec89e4b1b4b530b99317e12e72449a4ffab1c6bdb7",
+    "exact_cad": true
+   },
+   "attributes": [
+    {
+     "key": "fit_note",
+     "label": "Fit",
+     "text": "The only red thing on the object. Adafruit's CAD is its generic 16 mm button; the page gives neither the panel cut-out nor the maximum panel thickness, so the dia 16.2 hole and the 3.0 mm left by the counterbore are NOT verified.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [
+    {
+     "key": "panel",
+     "label": "Seat under the bezel",
+     "kind": "generic",
+     "local_pose": {
+      "origin": [
+       0.0,
+       0.0,
+       13.0
+      ],
+      "orientation_wxyz": [
+       0.0,
+       0.707106781,
+       0.707106781,
+       0.0
+      ]
+     },
+     "interface_key": "",
+     "gender": "neutral",
+     "thread": "",
+     "diameter_mm": 16.0
+    }
+   ],
+   "pins": [],
+   "materials": {
+    "default_preset": "WIRE BLACK",
+    "solid_overrides": [
+     {
+      "source_solid": 1,
+      "preset": "WIRE RED"
+     },
+     {
+      "source_solid": 2,
+      "preset": "WIRE RED"
+     }
+    ]
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "adafruit",
+     "sku": "1439",
+     "unit_price": 1.5,
+     "currency": "USD",
+     "minimum_quantity": 1.0,
+     "availability": "each (1-9 tier)",
+     "captured_at_utc": "2026-11-22T02:55:31Z",
+     "source_url": "https://www.adafruit.com/product/1439"
+    }
+   ]
+  },
+  {
+   "key": "adafruit/4298",
+   "name": "USB-C POWER SUPPLY 5.1 V 3 A",
+   "kind": "electrical",
+   "category_path": [
+    "2P box light",
+    "power"
+   ],
+   "tags": [],
+   "supplier_part": {
+    "supplier": "adafruit",
+    "sku": "4298",
+    "manufacturer": "",
+    "manufacturer_part_no": "",
+    "product_url": "https://www.adafruit.com/product/4298",
+    "cad_url": "",
+    "catalog_revision": "",
+    "provenance": "Product page read 2026-11-22T02:55:53Z; nothing was ordered.",
+    "last_verified_utc": "2026-11-22T02:55:53Z",
+    "verified": true
+   },
+   "geometry": {
+    "uri": "",
+    "format": "",
+    "sha256": "",
+    "exact_cad": false
+   },
+   "attributes": [
+    {
+     "key": "role",
+     "label": "Role",
+     "text": "Mains stays off the object: this wall supply feeds the controller's USB-C port. 15.3 W is less than two panels can draw; see the panel's power note.",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "ports": [],
+   "pins": [],
+   "materials": {
+    "default_preset": "WIRE BLACK",
+    "solid_overrides": []
+   },
+   "purchase_unit": "each",
+   "mass_kg": 0.0,
+   "purchasable": true,
+   "prices": [
+    {
+     "supplier": "adafruit",
+     "sku": "4298",
+     "unit_price": 8.74,
+     "currency": "USD",
+     "minimum_quantity": 1.0,
+     "availability": "each (1-9 tier)",
+     "captured_at_utc": "2026-11-22T02:55:53Z",
+     "source_url": "https://www.adafruit.com/product/4298"
+    }
+   ]
+  }
+ ],
+ "collections": [
+  {
+   "id": 1,
+   "parent": 0,
+   "name": "SHELL",
+   "semantic_role": "enclosure",
+   "visible": true,
+   "locked": false
+  },
+  {
+   "id": 2,
+   "parent": 0,
+   "name": "LIGHT ENGINE",
+   "semantic_role": "lighting",
+   "visible": true,
+   "locked": false
+  },
+  {
+   "id": 3,
+   "parent": 0,
+   "name": "CONTROL",
+   "semantic_role": "control",
+   "visible": true,
+   "locked": false
+  },
+  {
+   "id": 4,
+   "parent": 0,
+   "name": "OFF THE OBJECT",
+   "semantic_role": "power",
+   "visible": false,
+   "locked": false
+  }
+ ],
+ "instances": [
+  {
+   "id": 5,
+   "definition_key": "2p/box-light/bottom-plate",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "orientation_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "BOTTOM PLATE",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 6,
+   "definition_key": "2p/box-light/left-plate",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "orientation_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "LEFT PLATE",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 7,
+   "definition_key": "2p/box-light/right-plate",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "orientation_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "RIGHT PLATE",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 8,
+   "definition_key": "2p/box-light/top-plate",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "orientation_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "TOP PLATE",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 9,
+   "definition_key": "2p/box-light/diffuser",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "orientation_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "DIFFUSER",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 10,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     12.35,
+     170.0,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "SEAM BRACKET BOTTOM-LEFT y170",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 11,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     12.35,
+     170.0,
+     5.85
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
+    ]
+   },
+   "name": "SCREW BOTTOM-LEFT y170 down",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 13,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     5.85,
+     170.0,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW BOTTOM-LEFT y170 side",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 15,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     12.35,
+     225.0,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "SEAM BRACKET BOTTOM-LEFT y225",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 16,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     12.35,
+     225.0,
+     5.85
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
+    ]
+   },
+   "name": "SCREW BOTTOM-LEFT y225 down",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 18,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     5.85,
+     225.0,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW BOTTOM-LEFT y225 side",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 20,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     12.35,
+     280.0,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "SEAM BRACKET BOTTOM-LEFT y280",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 21,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     12.35,
+     280.0,
+     5.85
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
+    ]
+   },
+   "name": "SCREW BOTTOM-LEFT y280 down",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 23,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     5.85,
+     280.0,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW BOTTOM-LEFT y280 side",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 25,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     292.45,
+     170.0,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.0,
+     0.707106781,
+     0.707106781
+    ]
+   },
+   "name": "SEAM BRACKET BOTTOM-RIGHT y170",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 26,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     292.45,
+     170.0,
+     5.85
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
+    ]
+   },
+   "name": "SCREW BOTTOM-RIGHT y170 down",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 28,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     298.950012,
+     170.0,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW BOTTOM-RIGHT y170 side",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 30,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     292.45,
+     225.0,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.0,
+     0.707106781,
+     0.707106781
+    ]
+   },
+   "name": "SEAM BRACKET BOTTOM-RIGHT y225",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 31,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     292.45,
+     225.0,
+     5.85
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
+    ]
+   },
+   "name": "SCREW BOTTOM-RIGHT y225 down",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 33,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     298.950012,
+     225.0,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW BOTTOM-RIGHT y225 side",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 35,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     292.45,
+     280.0,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.0,
+     0.707106781,
+     0.707106781
+    ]
+   },
+   "name": "SEAM BRACKET BOTTOM-RIGHT y280",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 36,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     292.45,
+     280.0,
+     5.85
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
+    ]
+   },
+   "name": "SCREW BOTTOM-RIGHT y280 down",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 38,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     298.950012,
+     280.0,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW BOTTOM-RIGHT y280 side",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 40,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     12.35,
+     170.0,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "SEAM BRACKET TOP-LEFT y170",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 41,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     12.35,
+     170.0,
+     298.950012
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW TOP-LEFT y170 up",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 43,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     5.85,
+     170.0,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW TOP-LEFT y170 side",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 45,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     12.35,
+     225.0,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "SEAM BRACKET TOP-LEFT y225",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 46,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     12.35,
+     225.0,
+     298.950012
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW TOP-LEFT y225 up",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 48,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     5.85,
+     225.0,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW TOP-LEFT y225 side",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 50,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     12.35,
+     280.0,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "SEAM BRACKET TOP-LEFT y280",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 51,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     12.35,
+     280.0,
+     298.950012
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW TOP-LEFT y280 up",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 53,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     5.85,
+     280.0,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW TOP-LEFT y280 side",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 55,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     292.45,
+     170.0,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.0,
+     -0.707106781,
+     0.707106781
+    ]
+   },
+   "name": "SEAM BRACKET TOP-RIGHT y170",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 56,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     292.45,
+     170.0,
+     298.950012
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW TOP-RIGHT y170 up",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 58,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     298.950012,
+     170.0,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW TOP-RIGHT y170 side",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 60,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     292.45,
+     225.0,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.0,
+     -0.707106781,
+     0.707106781
+    ]
+   },
+   "name": "SEAM BRACKET TOP-RIGHT y225",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 61,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     292.45,
+     225.0,
+     298.950012
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW TOP-RIGHT y225 up",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 63,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     298.950012,
+     225.0,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW TOP-RIGHT y225 side",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 65,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     292.45,
+     280.0,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.0,
+     -0.707106781,
+     0.707106781
+    ]
+   },
+   "name": "SEAM BRACKET TOP-RIGHT y280",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 66,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     292.45,
+     280.0,
+     298.950012
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW TOP-RIGHT y280 up",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 68,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     298.950012,
+     280.0,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW TOP-RIGHT y280 side",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 70,
+   "definition_key": "mcmaster/91585A214",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     3.175,
+     25.4,
+     6.85
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "DOWEL LEFT BOTTOM y25.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 73,
+   "definition_key": "mcmaster/91585A214",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     3.175,
+     76.2,
+     6.85
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "DOWEL LEFT BOTTOM y76.2",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 76,
+   "definition_key": "mcmaster/91585A214",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     3.175,
+     25.4,
+     297.95
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "DOWEL LEFT TOP y25.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 79,
+   "definition_key": "mcmaster/91585A214",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     3.175,
+     76.2,
+     297.95
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "DOWEL LEFT TOP y76.2",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 82,
+   "definition_key": "mcmaster/91585A214",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     301.625,
+     25.4,
+     6.85
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "DOWEL RIGHT BOTTOM y25.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 85,
+   "definition_key": "mcmaster/91585A214",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     301.625,
+     76.2,
+     6.85
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "DOWEL RIGHT BOTTOM y76.2",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 88,
+   "definition_key": "mcmaster/91585A214",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     301.625,
+     25.4,
+     297.95
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "DOWEL RIGHT TOP y25.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 91,
+   "definition_key": "mcmaster/91585A214",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     301.625,
+     76.2,
+     297.95
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "DOWEL RIGHT TOP y76.2",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 94,
+   "definition_key": "mcmaster/9540K702",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     25.4,
+     25.4,
+     -4.366
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "FOOT 1",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 95,
+   "definition_key": "mcmaster/92855A309",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     25.4,
+     25.4,
+     -0.966
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "FOOT SCREW 1",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 97,
+   "definition_key": "mcmaster/9540K702",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     25.4,
+     279.4,
+     -4.366
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "FOOT 2",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 98,
+   "definition_key": "mcmaster/92855A309",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     25.4,
+     279.4,
+     -0.966
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "FOOT SCREW 2",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 100,
+   "definition_key": "mcmaster/9540K702",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     279.4,
+     25.4,
+     -4.366
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "FOOT 3",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 101,
+   "definition_key": "mcmaster/92855A309",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     279.4,
+     25.4,
+     -0.966
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "FOOT SCREW 3",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 103,
+   "definition_key": "mcmaster/9540K702",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     279.4,
+     279.4,
+     -4.366
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "FOOT 4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 104,
+   "definition_key": "mcmaster/92855A309",
+   "parent_instance": 0,
+   "collection": 1,
+   "pose": {
+    "origin": [
+     279.4,
+     279.4,
+     -0.966
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "FOOT SCREW 4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 106,
+   "definition_key": "mcmaster/5969N14/upright-291.7",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     137.949997,
+     152.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "UPRIGHT LEFT",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 291.7,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 107,
+   "definition_key": "mcmaster/5969N14/upright-291.7",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     137.949997,
+     152.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "UPRIGHT RIGHT",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 291.7,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 108,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     148.95,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "name": "UPRIGHT BRACKET LEFT BOTTOM",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 109,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     148.95,
+     5.85
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
+    ]
+   },
+   "name": "SCREW UPRIGHT LEFT BOTTOM",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 111,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     142.449997,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SLOT SCREW UPRIGHT LEFT BOTTOM",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 112,
+   "definition_key": "mcmaster/5969N21",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     141.449997,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SLOT NUT UPRIGHT LEFT BOTTOM",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 114,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     148.95,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "name": "UPRIGHT BRACKET RIGHT BOTTOM",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 115,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     148.95,
+     5.85
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     -0.707106781
+    ]
+   },
+   "name": "SCREW UPRIGHT RIGHT BOTTOM",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 117,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     142.449997,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SLOT SCREW UPRIGHT RIGHT BOTTOM",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 118,
+   "definition_key": "mcmaster/5969N21",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     141.449997,
+     12.35
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SLOT NUT UPRIGHT RIGHT BOTTOM",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 120,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     148.95,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     0.5
+    ]
+   },
+   "name": "UPRIGHT BRACKET LEFT TOP",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 121,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     148.95,
+     298.950012
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW UPRIGHT LEFT TOP",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 123,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     142.449997,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SLOT SCREW UPRIGHT LEFT TOP",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 124,
+   "definition_key": "mcmaster/5969N21",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     141.449997,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SLOT NUT UPRIGHT LEFT TOP",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 126,
+   "definition_key": "mcmaster/5969N42",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     148.95,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     0.5
+    ]
+   },
+   "name": "UPRIGHT BRACKET RIGHT TOP",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 127,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     148.95,
+     298.950012
+    ],
+    "orientation_wxyz": [
+     0.0,
+     0.707106781,
+     0.707106781,
+     0.0
+    ]
+   },
+   "name": "SCREW UPRIGHT RIGHT TOP",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 129,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     142.449997,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SLOT SCREW UPRIGHT RIGHT TOP",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 130,
+   "definition_key": "mcmaster/5969N21",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     141.449997,
+     292.450012
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SLOT NUT UPRIGHT RIGHT TOP",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 132,
+   "definition_key": "adafruit/2278",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     152.399994,
+     130.949997,
+     88.400006
+    ],
+    "orientation_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "LED PANEL LOWER",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 133,
+   "definition_key": "mcmaster/5969N36",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     34.899994,
+     131.949997,
+     39.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "PANEL BRACKET LOWER LEFT LOW",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 134,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     39.899994,
+     130.449997,
+     39.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SCREW PANEL LOWER LEFT LOW",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 136,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     133.449997,
+     39.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     0.5,
+     0.5,
+     -0.5
+    ]
+   },
+   "name": "SLOT SCREW PANEL LOWER LEFT LOW",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 137,
+   "definition_key": "mcmaster/5969N21",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     134.449997,
+     39.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SLOT NUT PANEL LOWER LEFT LOW",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 139,
+   "definition_key": "mcmaster/5969N36",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     34.899994,
+     131.949997,
+     137.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "PANEL BRACKET LOWER LEFT HIGH",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 140,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     39.899994,
+     130.449997,
+     137.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SCREW PANEL LOWER LEFT HIGH",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 142,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     133.449997,
+     137.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     0.5,
+     0.5,
+     -0.5
+    ]
+   },
+   "name": "SLOT SCREW PANEL LOWER LEFT HIGH",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 143,
+   "definition_key": "mcmaster/5969N21",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     134.449997,
+     137.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SLOT NUT PANEL LOWER LEFT HIGH",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 145,
+   "definition_key": "mcmaster/5969N36",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     269.899994,
+     131.949997,
+     39.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "PANEL BRACKET LOWER RIGHT LOW",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 146,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     264.899994,
+     130.449997,
+     39.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SCREW PANEL LOWER RIGHT LOW",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 148,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     133.449997,
+     39.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     0.5,
+     0.5,
+     -0.5
+    ]
+   },
+   "name": "SLOT SCREW PANEL LOWER RIGHT LOW",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 149,
+   "definition_key": "mcmaster/5969N21",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     134.449997,
+     39.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SLOT NUT PANEL LOWER RIGHT LOW",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 151,
+   "definition_key": "mcmaster/5969N36",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     269.899994,
+     131.949997,
+     137.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "PANEL BRACKET LOWER RIGHT HIGH",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 152,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     264.899994,
+     130.449997,
+     137.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SCREW PANEL LOWER RIGHT HIGH",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 154,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     133.449997,
+     137.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     0.5,
+     0.5,
+     -0.5
+    ]
+   },
+   "name": "SLOT SCREW PANEL LOWER RIGHT HIGH",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 155,
+   "definition_key": "mcmaster/5969N21",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     134.449997,
+     137.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SLOT NUT PANEL LOWER RIGHT HIGH",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 157,
+   "definition_key": "adafruit/2278",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     152.399994,
+     130.949997,
+     216.400006
+    ],
+    "orientation_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "LED PANEL UPPER",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 158,
+   "definition_key": "mcmaster/5969N36",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     34.899994,
+     131.949997,
+     167.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "PANEL BRACKET UPPER LEFT LOW",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 159,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     39.899994,
+     130.449997,
+     167.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SCREW PANEL UPPER LEFT LOW",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 161,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     133.449997,
+     167.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     0.5,
+     0.5,
+     -0.5
+    ]
+   },
+   "name": "SLOT SCREW PANEL UPPER LEFT LOW",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 162,
+   "definition_key": "mcmaster/5969N21",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     134.449997,
+     167.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SLOT NUT PANEL UPPER LEFT LOW",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 164,
+   "definition_key": "mcmaster/5969N36",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     34.899994,
+     131.949997,
+     265.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "PANEL BRACKET UPPER LEFT HIGH",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 165,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     39.899994,
+     130.449997,
+     265.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SCREW PANEL UPPER LEFT HIGH",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 167,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     133.449997,
+     265.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     0.5,
+     0.5,
+     -0.5
+    ]
+   },
+   "name": "SLOT SCREW PANEL UPPER LEFT HIGH",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 168,
+   "definition_key": "mcmaster/5969N21",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     134.449997,
+     265.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SLOT NUT PANEL UPPER LEFT HIGH",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 170,
+   "definition_key": "mcmaster/5969N36",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     269.899994,
+     131.949997,
+     167.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "PANEL BRACKET UPPER RIGHT LOW",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 171,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     264.899994,
+     130.449997,
+     167.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SCREW PANEL UPPER RIGHT LOW",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 173,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     133.449997,
+     167.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     0.5,
+     0.5,
+     -0.5
+    ]
+   },
+   "name": "SLOT SCREW PANEL UPPER RIGHT LOW",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 174,
+   "definition_key": "mcmaster/5969N21",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     134.449997,
+     167.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SLOT NUT PANEL UPPER RIGHT LOW",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 176,
+   "definition_key": "mcmaster/5969N36",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     269.899994,
+     131.949997,
+     265.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "PANEL BRACKET UPPER RIGHT HIGH",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 177,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     264.899994,
+     130.449997,
+     265.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SCREW PANEL UPPER RIGHT HIGH",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 179,
+   "definition_key": "mcmaster/5969N25",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     133.449997,
+     265.400006
+    ],
+    "orientation_wxyz": [
+     0.5,
+     0.5,
+     0.5,
+     -0.5
+    ]
+   },
+   "name": "SLOT SCREW PANEL UPPER RIGHT HIGH",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 180,
+   "definition_key": "mcmaster/5969N21",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     134.449997,
+     265.400006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     -0.707106781,
+     0.0
+    ]
+   },
+   "name": "SLOT NUT PANEL UPPER RIGHT HIGH",
+   "configuration": [
+    {
+     "key": "supplied_with",
+     "label": "Supplied with",
+     "text": "its bracket; not a separate purchase",
+     "number": 0.0,
+     "unit": "",
+     "has_number": false
+    }
+   ],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": false
+  },
+  {
+   "id": 182,
+   "definition_key": "mcmaster/94180A331",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     105.366,
+     52.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "INSERT LEFT z52.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 184,
+   "definition_key": "mcmaster/92015A105",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     107.95,
+     52.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SET SCREW LEFT z52.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 186,
+   "definition_key": "mcmaster/95947A018",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     120.45,
+     52.4
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     0.707106781
+    ]
+   },
+   "name": "STANDOFF LEFT z52.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 188,
+   "definition_key": "mcmaster/93475A210",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     143.199997,
+     52.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "WASHER LEFT z52.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 190,
+   "definition_key": "mcmaster/91292A115",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     136.949997,
+     52.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "M3x16 LEFT z52.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 192,
+   "definition_key": "mcmaster/94180A331",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     105.366,
+     152.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "INSERT LEFT z152.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 194,
+   "definition_key": "mcmaster/92015A105",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     107.95,
+     152.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SET SCREW LEFT z152.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 196,
+   "definition_key": "mcmaster/95947A018",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     120.45,
+     152.4
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     0.707106781
+    ]
+   },
+   "name": "STANDOFF LEFT z152.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 198,
+   "definition_key": "mcmaster/93475A210",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     143.199997,
+     152.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "WASHER LEFT z152.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 200,
+   "definition_key": "mcmaster/91292A115",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     136.949997,
+     152.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "M3x16 LEFT z152.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 202,
+   "definition_key": "mcmaster/94180A331",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     105.366,
+     252.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "INSERT LEFT z252.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 204,
+   "definition_key": "mcmaster/92015A105",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     107.95,
+     252.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SET SCREW LEFT z252.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 206,
+   "definition_key": "mcmaster/95947A018",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     120.45,
+     252.4
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     0.707106781
+    ]
+   },
+   "name": "STANDOFF LEFT z252.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 208,
+   "definition_key": "mcmaster/93475A210",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     143.199997,
+     252.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "WASHER LEFT z252.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 210,
+   "definition_key": "mcmaster/91292A115",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     19.9,
+     136.949997,
+     252.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "M3x16 LEFT z252.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 212,
+   "definition_key": "mcmaster/94180A331",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     105.366,
+     52.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "INSERT RIGHT z52.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 214,
+   "definition_key": "mcmaster/92015A105",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     107.95,
+     52.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SET SCREW RIGHT z52.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 216,
+   "definition_key": "mcmaster/95947A018",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     120.45,
+     52.4
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     0.707106781
+    ]
+   },
+   "name": "STANDOFF RIGHT z52.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 218,
+   "definition_key": "mcmaster/93475A210",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     143.199997,
+     52.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "WASHER RIGHT z52.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 220,
+   "definition_key": "mcmaster/91292A115",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     136.949997,
+     52.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "M3x16 RIGHT z52.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 222,
+   "definition_key": "mcmaster/94180A331",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     105.366,
+     152.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "INSERT RIGHT z152.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 224,
+   "definition_key": "mcmaster/92015A105",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     107.95,
+     152.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SET SCREW RIGHT z152.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 226,
+   "definition_key": "mcmaster/95947A018",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     120.45,
+     152.4
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     0.707106781
+    ]
+   },
+   "name": "STANDOFF RIGHT z152.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 228,
+   "definition_key": "mcmaster/93475A210",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     143.199997,
+     152.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "WASHER RIGHT z152.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 230,
+   "definition_key": "mcmaster/91292A115",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     136.949997,
+     152.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "M3x16 RIGHT z152.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 232,
+   "definition_key": "mcmaster/94180A331",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     105.366,
+     252.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "INSERT RIGHT z252.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 234,
+   "definition_key": "mcmaster/92015A105",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     107.95,
+     252.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "SET SCREW RIGHT z252.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 236,
+   "definition_key": "mcmaster/95947A018",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     120.45,
+     252.4
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.0,
+     0.0,
+     0.707106781
+    ]
+   },
+   "name": "STANDOFF RIGHT z252.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 238,
+   "definition_key": "mcmaster/93475A210",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     143.199997,
+     252.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "WASHER RIGHT z252.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 240,
+   "definition_key": "mcmaster/91292A115",
+   "parent_instance": 0,
+   "collection": 2,
+   "pose": {
+    "origin": [
+     284.9,
+     136.949997,
+     252.4
+    ],
+    "orientation_wxyz": [
+     0.5,
+     -0.5,
+     -0.5,
+     -0.5
+    ]
+   },
+   "name": "M3x16 RIGHT z252.4",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 242,
+   "definition_key": "adafruit/5778",
+   "parent_instance": 0,
+   "collection": 3,
+   "pose": {
+    "origin": [
+     202.749994,
+     135.659997,
+     66.175006
+    ],
+    "orientation_wxyz": [
+     0.707106781,
+     0.707106781,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "CONTROLLER",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 243,
+   "definition_key": "adafruit/1439",
+   "parent_instance": 0,
+   "collection": 3,
+   "pose": {
+    "origin": [
+     228.6,
+     254.0,
+     291.799988
+    ],
+    "orientation_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "PUSH BUTTON",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  },
+  {
+   "id": 244,
+   "definition_key": "adafruit/4298",
+   "parent_instance": 0,
+   "collection": 4,
+   "pose": {
+    "origin": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "orientation_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "name": "WALL SUPPLY",
+   "configuration": [],
+   "quantity": 1.0,
+   "cut_length_mm": 0.0,
+   "enabled": true,
+   "include_in_bom": true
+  }
+ ],
+ "mates": [
+  {
+   "id": 12,
+   "name": "SCREW BOTTOM-LEFT y170 down: through the bracket into the bottom plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 11,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F2-C1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 14,
+   "name": "SCREW BOTTOM-LEFT y170 side: through the bracket into the left plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 13,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 6,
+    "port": "F6-C1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 17,
+   "name": "SCREW BOTTOM-LEFT y225 down: through the bracket into the bottom plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 16,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F2-C2"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 19,
+   "name": "SCREW BOTTOM-LEFT y225 side: through the bracket into the left plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 18,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 6,
+    "port": "F6-C2"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 22,
+   "name": "SCREW BOTTOM-LEFT y280 down: through the bracket into the bottom plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 21,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F2-C3"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 24,
+   "name": "SCREW BOTTOM-LEFT y280 side: through the bracket into the left plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 23,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 6,
+    "port": "F6-C3"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 27,
+   "name": "SCREW BOTTOM-RIGHT y170 down: through the bracket into the bottom plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 26,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F2-C4"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 29,
+   "name": "SCREW BOTTOM-RIGHT y170 side: through the bracket into the right plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 28,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 7,
+    "port": "F10-C1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 32,
+   "name": "SCREW BOTTOM-RIGHT y225 down: through the bracket into the bottom plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 31,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F2-C5"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 34,
+   "name": "SCREW BOTTOM-RIGHT y225 side: through the bracket into the right plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 33,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 7,
+    "port": "F10-C2"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 37,
+   "name": "SCREW BOTTOM-RIGHT y280 down: through the bracket into the bottom plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 36,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F2-C6"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 39,
+   "name": "SCREW BOTTOM-RIGHT y280 side: through the bracket into the right plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 38,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 7,
+    "port": "F10-C3"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 42,
+   "name": "SCREW TOP-LEFT y170 up: through the bracket into the top plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 41,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 8,
+    "port": "F14-C1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 44,
+   "name": "SCREW TOP-LEFT y170 side: through the bracket into the left plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 43,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 6,
+    "port": "F6-C4"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 47,
+   "name": "SCREW TOP-LEFT y225 up: through the bracket into the top plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 46,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 8,
+    "port": "F14-C2"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 49,
+   "name": "SCREW TOP-LEFT y225 side: through the bracket into the left plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 48,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 6,
+    "port": "F6-C5"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 52,
+   "name": "SCREW TOP-LEFT y280 up: through the bracket into the top plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 51,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 8,
+    "port": "F14-C3"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 54,
+   "name": "SCREW TOP-LEFT y280 side: through the bracket into the left plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 53,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 6,
+    "port": "F6-C6"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 57,
+   "name": "SCREW TOP-RIGHT y170 up: through the bracket into the top plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 56,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 8,
+    "port": "F14-C4"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 59,
+   "name": "SCREW TOP-RIGHT y170 side: through the bracket into the right plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 58,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 7,
+    "port": "F10-C4"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 62,
+   "name": "SCREW TOP-RIGHT y225 up: through the bracket into the top plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 61,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 8,
+    "port": "F14-C5"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 64,
+   "name": "SCREW TOP-RIGHT y225 side: through the bracket into the right plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 63,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 7,
+    "port": "F10-C5"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 67,
+   "name": "SCREW TOP-RIGHT y280 up: through the bracket into the top plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 66,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 8,
+    "port": "F14-C6"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 69,
+   "name": "SCREW TOP-RIGHT y280 side: through the bracket into the right plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 68,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 7,
+    "port": "F10-C6"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 71,
+   "name": "DOWEL LEFT BOTTOM y25.4: pressed into the side plate's edge",
+   "kind": "insert",
+   "a": {
+    "instance": 70,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 6,
+    "port": "F8-C1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 72,
+   "name": "DOWEL LEFT BOTTOM y25.4: slip fit in the bottom plate",
+   "kind": "insert",
+   "a": {
+    "instance": 70,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F3-C1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 74,
+   "name": "DOWEL LEFT BOTTOM y76.2: pressed into the side plate's edge",
+   "kind": "insert",
+   "a": {
+    "instance": 73,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 6,
+    "port": "F8-C2"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 75,
+   "name": "DOWEL LEFT BOTTOM y76.2: slip fit in the bottom plate",
+   "kind": "insert",
+   "a": {
+    "instance": 73,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F3-C2"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 77,
+   "name": "DOWEL LEFT TOP y25.4: pressed into the side plate's edge",
+   "kind": "insert",
+   "a": {
+    "instance": 76,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 6,
+    "port": "F7-C1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 78,
+   "name": "DOWEL LEFT TOP y25.4: slip fit in the top plate",
+   "kind": "insert",
+   "a": {
+    "instance": 76,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 8,
+    "port": "F15-C1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 80,
+   "name": "DOWEL LEFT TOP y76.2: pressed into the side plate's edge",
+   "kind": "insert",
+   "a": {
+    "instance": 79,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 6,
+    "port": "F7-C2"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 81,
+   "name": "DOWEL LEFT TOP y76.2: slip fit in the top plate",
+   "kind": "insert",
+   "a": {
+    "instance": 79,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 8,
+    "port": "F15-C2"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 83,
+   "name": "DOWEL RIGHT BOTTOM y25.4: pressed into the side plate's edge",
+   "kind": "insert",
+   "a": {
+    "instance": 82,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 7,
+    "port": "F12-C1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 84,
+   "name": "DOWEL RIGHT BOTTOM y25.4: slip fit in the bottom plate",
+   "kind": "insert",
+   "a": {
+    "instance": 82,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F3-C3"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 86,
+   "name": "DOWEL RIGHT BOTTOM y76.2: pressed into the side plate's edge",
+   "kind": "insert",
+   "a": {
+    "instance": 85,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 7,
+    "port": "F12-C2"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 87,
+   "name": "DOWEL RIGHT BOTTOM y76.2: slip fit in the bottom plate",
+   "kind": "insert",
+   "a": {
+    "instance": 85,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F3-C4"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 89,
+   "name": "DOWEL RIGHT TOP y25.4: pressed into the side plate's edge",
+   "kind": "insert",
+   "a": {
+    "instance": 88,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 7,
+    "port": "F11-C1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 90,
+   "name": "DOWEL RIGHT TOP y25.4: slip fit in the top plate",
+   "kind": "insert",
+   "a": {
+    "instance": 88,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 8,
+    "port": "F15-C3"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 92,
+   "name": "DOWEL RIGHT TOP y76.2: pressed into the side plate's edge",
+   "kind": "insert",
+   "a": {
+    "instance": 91,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 7,
+    "port": "F11-C2"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 93,
+   "name": "DOWEL RIGHT TOP y76.2: slip fit in the top plate",
+   "kind": "insert",
+   "a": {
+    "instance": 91,
+    "port": "pin"
+   },
+   "b": {
+    "instance": 8,
+    "port": "F15-C4"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 96,
+   "name": "FOOT SCREW 1: through the bumper into the bottom plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 95,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F4-C1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 99,
+   "name": "FOOT SCREW 2: through the bumper into the bottom plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 98,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F4-C2"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 102,
+   "name": "FOOT SCREW 3: through the bumper into the bottom plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 101,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F4-C3"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 105,
+   "name": "FOOT SCREW 4: through the bumper into the bottom plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 104,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F4-C4"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 110,
+   "name": "SCREW UPRIGHT LEFT BOTTOM: through the bracket into the bottom plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 109,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F2-C7"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 113,
+   "name": "SLOT SCREW UPRIGHT LEFT BOTTOM: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 111,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 112,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 116,
+   "name": "SCREW UPRIGHT RIGHT BOTTOM: through the bracket into the bottom plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 115,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 5,
+    "port": "F2-C8"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 119,
+   "name": "SLOT SCREW UPRIGHT RIGHT BOTTOM: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 117,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 118,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 122,
+   "name": "SCREW UPRIGHT LEFT TOP: through the bracket into the top plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 121,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 8,
+    "port": "F14-C7"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 125,
+   "name": "SLOT SCREW UPRIGHT LEFT TOP: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 123,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 124,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 128,
+   "name": "SCREW UPRIGHT RIGHT TOP: through the bracket into the top plate",
+   "kind": "fastened",
+   "a": {
+    "instance": 127,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 8,
+    "port": "F14-C8"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 131,
+   "name": "SLOT SCREW UPRIGHT RIGHT TOP: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 129,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 130,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 135,
+   "name": "SCREW PANEL LOWER LEFT LOW: through the bracket into the panel's boss",
+   "kind": "fastened",
+   "a": {
+    "instance": 134,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 132,
+    "port": "boss-1-1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 138,
+   "name": "SLOT SCREW PANEL LOWER LEFT LOW: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 136,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 137,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 141,
+   "name": "SCREW PANEL LOWER LEFT HIGH: through the bracket into the panel's boss",
+   "kind": "fastened",
+   "a": {
+    "instance": 140,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 132,
+    "port": "boss-1+1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 144,
+   "name": "SLOT SCREW PANEL LOWER LEFT HIGH: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 142,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 143,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 147,
+   "name": "SCREW PANEL LOWER RIGHT LOW: through the bracket into the panel's boss",
+   "kind": "fastened",
+   "a": {
+    "instance": 146,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 132,
+    "port": "boss+1-1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 150,
+   "name": "SLOT SCREW PANEL LOWER RIGHT LOW: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 148,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 149,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 153,
+   "name": "SCREW PANEL LOWER RIGHT HIGH: through the bracket into the panel's boss",
+   "kind": "fastened",
+   "a": {
+    "instance": 152,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 132,
+    "port": "boss+1+1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 156,
+   "name": "SLOT SCREW PANEL LOWER RIGHT HIGH: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 154,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 155,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 160,
+   "name": "SCREW PANEL UPPER LEFT LOW: through the bracket into the panel's boss",
+   "kind": "fastened",
+   "a": {
+    "instance": 159,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 157,
+    "port": "boss-1-1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 163,
+   "name": "SLOT SCREW PANEL UPPER LEFT LOW: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 161,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 162,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 166,
+   "name": "SCREW PANEL UPPER LEFT HIGH: through the bracket into the panel's boss",
+   "kind": "fastened",
+   "a": {
+    "instance": 165,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 157,
+    "port": "boss-1+1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 169,
+   "name": "SLOT SCREW PANEL UPPER LEFT HIGH: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 167,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 168,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 172,
+   "name": "SCREW PANEL UPPER RIGHT LOW: through the bracket into the panel's boss",
+   "kind": "fastened",
+   "a": {
+    "instance": 171,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 157,
+    "port": "boss+1-1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 175,
+   "name": "SLOT SCREW PANEL UPPER RIGHT LOW: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 173,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 174,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 178,
+   "name": "SCREW PANEL UPPER RIGHT HIGH: through the bracket into the panel's boss",
+   "kind": "fastened",
+   "a": {
+    "instance": 177,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 157,
+    "port": "boss+1+1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 181,
+   "name": "SLOT SCREW PANEL UPPER RIGHT HIGH: through the bracket into the nut in the upright's slot",
+   "kind": "fastened",
+   "a": {
+    "instance": 179,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 180,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 183,
+   "name": "INSERT LEFT z52.4: heat-set flush in the diffuser's back face",
+   "kind": "insert",
+   "a": {
+    "instance": 182,
+    "port": "body"
+   },
+   "b": {
+    "instance": 9,
+    "port": "F19-C1"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 185,
+   "name": "SET SCREW LEFT z52.4: half in the insert",
+   "kind": "fastened",
+   "a": {
+    "instance": 184,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 182,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 187,
+   "name": "SET SCREW LEFT z52.4: half in the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 184,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 186,
+    "port": "end-a"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 189,
+   "name": "WASHER LEFT z52.4: on the upright's back face",
+   "kind": "concentric",
+   "a": {
+    "instance": 188,
+    "port": "bore"
+   },
+   "b": {
+    "instance": 106,
+    "port": "cross-100"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 191,
+   "name": "M3x16 LEFT z52.4: through the upright into the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 190,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 186,
+    "port": "end-b"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 193,
+   "name": "INSERT LEFT z152.4: heat-set flush in the diffuser's back face",
+   "kind": "insert",
+   "a": {
+    "instance": 192,
+    "port": "body"
+   },
+   "b": {
+    "instance": 9,
+    "port": "F19-C2"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 195,
+   "name": "SET SCREW LEFT z152.4: half in the insert",
+   "kind": "fastened",
+   "a": {
+    "instance": 194,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 192,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 197,
+   "name": "SET SCREW LEFT z152.4: half in the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 194,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 196,
+    "port": "end-a"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 199,
+   "name": "WASHER LEFT z152.4: on the upright's back face",
+   "kind": "concentric",
+   "a": {
+    "instance": 198,
+    "port": "bore"
+   },
+   "b": {
+    "instance": 106,
+    "port": "cross+0"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 201,
+   "name": "M3x16 LEFT z152.4: through the upright into the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 200,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 196,
+    "port": "end-b"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 203,
+   "name": "INSERT LEFT z252.4: heat-set flush in the diffuser's back face",
+   "kind": "insert",
+   "a": {
+    "instance": 202,
+    "port": "body"
+   },
+   "b": {
+    "instance": 9,
+    "port": "F19-C3"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 205,
+   "name": "SET SCREW LEFT z252.4: half in the insert",
+   "kind": "fastened",
+   "a": {
+    "instance": 204,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 202,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 207,
+   "name": "SET SCREW LEFT z252.4: half in the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 204,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 206,
+    "port": "end-a"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 209,
+   "name": "WASHER LEFT z252.4: on the upright's back face",
+   "kind": "concentric",
+   "a": {
+    "instance": 208,
+    "port": "bore"
+   },
+   "b": {
+    "instance": 106,
+    "port": "cross+100"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 211,
+   "name": "M3x16 LEFT z252.4: through the upright into the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 210,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 206,
+    "port": "end-b"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 213,
+   "name": "INSERT RIGHT z52.4: heat-set flush in the diffuser's back face",
+   "kind": "insert",
+   "a": {
+    "instance": 212,
+    "port": "body"
+   },
+   "b": {
+    "instance": 9,
+    "port": "F19-C4"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 215,
+   "name": "SET SCREW RIGHT z52.4: half in the insert",
+   "kind": "fastened",
+   "a": {
+    "instance": 214,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 212,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 217,
+   "name": "SET SCREW RIGHT z52.4: half in the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 214,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 216,
+    "port": "end-a"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 219,
+   "name": "WASHER RIGHT z52.4: on the upright's back face",
+   "kind": "concentric",
+   "a": {
+    "instance": 218,
+    "port": "bore"
+   },
+   "b": {
+    "instance": 107,
+    "port": "cross-100"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 221,
+   "name": "M3x16 RIGHT z52.4: through the upright into the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 220,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 216,
+    "port": "end-b"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 223,
+   "name": "INSERT RIGHT z152.4: heat-set flush in the diffuser's back face",
+   "kind": "insert",
+   "a": {
+    "instance": 222,
+    "port": "body"
+   },
+   "b": {
+    "instance": 9,
+    "port": "F19-C5"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 225,
+   "name": "SET SCREW RIGHT z152.4: half in the insert",
+   "kind": "fastened",
+   "a": {
+    "instance": 224,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 222,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 227,
+   "name": "SET SCREW RIGHT z152.4: half in the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 224,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 226,
+    "port": "end-a"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 229,
+   "name": "WASHER RIGHT z152.4: on the upright's back face",
+   "kind": "concentric",
+   "a": {
+    "instance": 228,
+    "port": "bore"
+   },
+   "b": {
+    "instance": 107,
+    "port": "cross+0"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 231,
+   "name": "M3x16 RIGHT z152.4: through the upright into the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 230,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 226,
+    "port": "end-b"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 233,
+   "name": "INSERT RIGHT z252.4: heat-set flush in the diffuser's back face",
+   "kind": "insert",
+   "a": {
+    "instance": 232,
+    "port": "body"
+   },
+   "b": {
+    "instance": 9,
+    "port": "F19-C6"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 235,
+   "name": "SET SCREW RIGHT z252.4: half in the insert",
+   "kind": "fastened",
+   "a": {
+    "instance": 234,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 232,
+    "port": "thread"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 237,
+   "name": "SET SCREW RIGHT z252.4: half in the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 234,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 236,
+    "port": "end-a"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 239,
+   "name": "WASHER RIGHT z252.4: on the upright's back face",
+   "kind": "concentric",
+   "a": {
+    "instance": 238,
+    "port": "bore"
+   },
+   "b": {
+    "instance": 107,
+    "port": "cross+100"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  },
+  {
+   "id": 241,
+   "name": "M3x16 RIGHT z252.4: through the upright into the standoff",
+   "kind": "fastened",
+   "a": {
+    "instance": 240,
+    "port": "thread"
+   },
+   "b": {
+    "instance": 236,
+    "port": "end-b"
+   },
+   "offset_mm": 0.0,
+   "angle_deg": 0.0,
+   "flip": false,
+   "seated": true
+  }
+ ],
+ "nets": [],
+ "routes": [],
+ "wires": [],
+ "power_sources": [],
+ "lights": [],
+ "joints": [],
+ "tension_cables": [],
+ "procurement": []
+}

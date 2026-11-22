@@ -1462,12 +1462,18 @@ void Ui::viewport_overlays(SidebarState& s) {
             if (i == 2 && ImGui::IsItemHovered())
                 ImGui::SetTooltip("Frame derived from a planar face of the object");
         }
+        // SKETCH asks for a plane in the viewport (an origin plane or a flat
+        // face); the three segments pin an origin plane directly. The one a
+        // sketch is pinned to stays lit until that sketch is finished.
         ImGui::SameLine(0, 14.0f);
-        ImGui::TextDisabled("PLANE");
+        if (segment("SKETCH", s.sketch_picking || (s.sketch_open && s.sketch_plane_active < 0)))
+            s.action = SidebarAction::SkPlane;
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("PICK A WORK PLANE: XY / XZ / YZ OR A FLAT FACE (Q)");
         const char* planes[] = {"XY", "XZ", "YZ"};
         for (int i = 0; i < 3; ++i) {
             ImGui::SameLine(0, i == 0 ? 6.0f : 2.0f);
-            if (segment(planes[i], false)) s.sketch_plane = i;
+            if (segment(planes[i], s.sketch_plane_active == i)) s.sketch_plane = i;
         }
         if (s.sketch_construction) {
             ImGui::SameLine(0, 14.0f);
@@ -1707,6 +1713,7 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
             for (const MI& m : mi)
                 if (ImGui::MenuItem(m.l, m.k)) s.action = m.a;
             ImGui::Separator();
+            if (ImGui::MenuItem("SKETCH ON A PLANE OR FACE...", "Q")) s.action = SidebarAction::SkPlane;
             const MI sk[8] = {{"SKETCH LINE / POLYLINE", "L", SidebarAction::SkLine},
                               {"SKETCH RECTANGLE", "B", SidebarAction::SkRect},
                               {"SKETCH CIRCLE", "K", SidebarAction::SkCircle},
@@ -1871,6 +1878,7 @@ void Ui::help_palette(SidebarState& s) {
         {"SCALE", "S", SidebarAction::Scale, 0},
         {"SCALE 1D", "ALT+S", SidebarAction::Scale1D, 0},
         {"PUSH/PULL FACE", "P", SidebarAction::PushPull, 0},
+        {"SKETCH ON A PLANE OR FACE", "Q", SidebarAction::SkPlane, 0},
         {"SKETCH LINE / POLYLINE", "L", SidebarAction::SkLine, 0},
         {"SKETCH RECTANGLE", "B", SidebarAction::SkRect, 0},
         {"SKETCH CIRCLE", "K", SidebarAction::SkCircle, 0},

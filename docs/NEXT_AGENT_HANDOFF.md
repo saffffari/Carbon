@@ -1,5 +1,65 @@
 # Carbon continuation handoff
 
+## 2026-11-21: parametric sketch features, and the 2P box light modelled with them
+
+Alex asked for "a proper axis selected plane for drawing sketch like fusion.
+then extrude that sketch, then draw and repeat" with a "parametric and
+constraints workflow that is intuitive and both visual and text based on
+hover to set constraints". GEOMETRY.md and DESIGN.md were changed first (a
+constraint solver had been a non-goal); read "Parametric sketch features" in
+GEOMETRY.md before touching any of this. On `codex/parametric-carbon`.
+
+- `src/sketch/` (pure, headless): `sketch.*` solver and text grammar,
+  `part.*` feature list and replay, `part_json.*` for `.carbon-part`.
+  `sketch_test` and `part_test` are the specification in executable form.
+- App side: `src/editor_sketch.cpp` (rewritten: `Q` plane picker, entities,
+  hover card with one-key relations, extrude chips) and `src/editor_part.cpp`
+  (publication, SKETCH / FEATURES panel, save and open). Undo carries the part
+  state beside the mesh in `push_undo`; a direct tool detaches the list.
+- Agent: `carbon_part` (status reports click targets for scripted pointers),
+  `carbon_view snap`, `carbon_workshop` status fields, `carbon_save_copy` for
+  `.carbon-part` and `*-blender`. Scenarios `sketch` and `boxlight`.
+- Interaction decisions that took iterations and should not be re-litigated
+  casually: the hover card is drawn on the foreground list and takes no
+  pointer (a chip window that followed the cursor blocked the next entity);
+  X and Y offsets are signed coordinates, not distances (a positive-only
+  distance flips sides when a rectangle is resized); THROUGH always means a
+  cut through everything both ways; a cut that removes nothing is refused;
+  a face is named after the feature that made it, so a sketch on a plate's
+  face references the plate even after pockets were cut there.
+- Workshop: components can use `part.carbon-part#F<id>`; the asset key now
+  includes the fragment (all bodies of one part used to collapse into the
+  first one); a part that is hidden or disabled no longer needs geometry;
+  unknown prices print as QUOTE REQUIRED. `workshop_check` and `part_check`
+  are headless readers.
+- The box light: `data/box-light/` and `docs/box-light/README.md`. The part
+  was drawn on screen by the `boxlight` scenario; `build_assembly.py` places
+  the bought parts from the part's own hole table. A bounding-box
+  interference pass over the 142 placed parts caught socket heads colliding
+  inside the 12 mm corner brackets; the brackets' own flat head screws are
+  used instead. The README's "Not verified" list is the real state.
+
+Run scripted reviews on their own display (README "Scripted review"): the
+injected keys otherwise land in whatever Alex is typing into.
+
+Left for the next pass, none of it started:
+
+- Arcs and tangency in the solver; reordering or suppressing features;
+  off-thread replay; saving features drawn on an imported body.
+- Hole, chamfer and pattern as features (today they detach the list).
+- Drawings dimension overall extents only: a part's hole table reaches the
+  sheet as notes, not as dimensions.
+- `make_bom` prices per piece and does not round up to whole packs.
+- The edge overlay shows hidden edges through darker faces in SHADED mode,
+  and the aluminium preset's imperfection pattern reads as streaks on large
+  flat plates.
+- When Vulkan device creation fails, Carbon now names the reason
+  (`Vulkan device creation failed: failed_create_device (-3)`) instead of
+  dying on `std::bad_variant_access`, but it still ends through an uncaught
+  exception. Seen whenever other processes had exhausted the GPU (full
+  memory, or `NV_ERR_STATE_IN_USE` in the kernel log); the review harness
+  then reports "carbon exited before the socket appeared". Retry later.
+
 ## 2026-11-07: visual reset, rails-first sidebar, hands-on review harness
 
 Alex reviewed the consolidated baseline and found it unusable for what Carbon

@@ -40,6 +40,7 @@ void Shortcuts::reset() {
     add("mirror", "Mirror", "Transform", GLFW_KEY_M, A);
     add("linear_pattern", "Linear pattern", "Transform", GLFW_KEY_P, A);
     add("circular_pattern", "Circular pattern", "Transform", GLFW_KEY_C, A);
+    add("sketch", "Sketch on a plane or face", "Sketch", GLFW_KEY_Q);
     add("line", "Polyline", "Sketch", GLFW_KEY_L);
     add("rectangle", "Rectangle", "Sketch", GLFW_KEY_B);
     add("circle", "Circle", "Sketch", GLFW_KEY_K);

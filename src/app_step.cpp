@@ -253,6 +253,7 @@ void App::finish_loaded_file(const std::string& path, EditMesh loaded,
     // finish_prepared_file so CPU render/snap derivation remains off-thread.
     sketch_clear();
     alu_clear();
+    part_clear();
     import_src_.clear();
     catalog_import_meta_.clear();
     sel_.clear();
@@ -284,6 +285,7 @@ void App::finish_prepared_file(const std::string& path,
                                PreparedStepMesh prepared) {
     sketch_clear();
     alu_clear();
+    part_clear();
     import_src_.clear();
     catalog_import_meta_.clear();
     sel_.clear();
