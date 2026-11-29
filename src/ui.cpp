@@ -208,9 +208,14 @@ void Ui::begin_frame() {
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
+    // Tab belongs to Carbon (OBJ -> PNT -> EDG -> FACE, extrude modes). ImGui's
+    // basic tabbing would otherwise jump into the next text field of whatever
+    // panel was clicked last and swallow the keys that follow.
+    ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
 }
 
 void Ui::end_frame(VkCommandBuffer cmd) {
+    ImGui::PopItemFlag();
     ImGui::Render();
     ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);
 }
@@ -556,9 +561,9 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     // Object tree (toggleable panel). A bound assembly shows its component
     // tree in the same place; the app owns those rows.
     if (s.tree_panel) {
-        if (ImGui::CollapsingHeader("COMPONENTS", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::CollapsingHeader((s.tree_title + "###treepanel").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
             float h = std::clamp((float)std::max(s.tree_rows, 1) * ImGui::GetTextLineHeightWithSpacing() + 8.0f,
-                                 60.0f, io.DisplaySize.y * 0.42f);
+                                 60.0f, io.DisplaySize.y * 0.58f);
             if (s.panel_obj_h && *s.panel_obj_h > 0.0f)
                 h = std::clamp(*s.panel_obj_h, 60.0f, io.DisplaySize.y * 0.7f);
             ImGui::BeginChild("##comptree", ImVec2(0, h), ImGuiChildFlags_None);
@@ -1640,6 +1645,7 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
         ImGui::PopStyleColor();
 
         if (ImGui::BeginMenu("FILE")) {
+            if (ImGui::MenuItem("NEW")) s.action = SidebarAction::NewExact;
             if (ImGui::MenuItem("OPEN...", "CTRL+O")) s.action = SidebarAction::Open;
             if (ImGui::MenuItem("OPEN RECOVERY", nullptr, false, s.has_recovery))
                 s.action = SidebarAction::OpenRecovery;
@@ -1649,6 +1655,8 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
                 s.action = SidebarAction::SaveAs;
             ImGui::Separator();
             if (ImGui::MenuItem("TECHNICAL DRAWINGS / 5K VIEWS...", "F7")) s.action = SidebarAction::DrawingExport;
+            if (ImGui::MenuItem("EXPORT STEP (EXACT)...")) s.action = SidebarAction::ExportStep;
+            if (ImGui::MenuItem("EXPORT IGES (EXACT)...")) s.action = SidebarAction::ExportIges;
             if (ImGui::MenuItem("EXPORT STL...")) s.action = SidebarAction::ExportStl;
             if (ImGui::MenuItem("EXPORT PLY...")) s.action = SidebarAction::ExportPly;
             if (ImGui::MenuItem("EXPORT OBJ...")) s.action = SidebarAction::ExportObj;

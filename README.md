@@ -3,15 +3,19 @@
 > Open anything. Select the problem. Type the change. Save. Never "enter CAD."
 
 Carbon (formerly 6Photon — six protons, same nucleus) is element six of the
-2photon table: an extremely fast, NVIDIA-GPU-accelerated geometry viewer and
-manufacturing editor with a direct CAD command flow and flat near-black
-instrument controls, built on the shared Photon engine.
+2photon table: an extremely fast, NVIDIA-GPU-accelerated CAD modeler and
+geometry viewer with flat near-black instrument controls, built on the
+shared Photon engine.
 
-It is built to be the default opener for existing geometry and the fastest way
-to make small, valuable changes: enlarge a hole, add clearance, deepen a
-pocket, shave a face, add a slot or tab, remove a boss, or chamfer an edge.
-It is deliberately **not** a general parametric modeler and is not trying to
-replace Fusion, Rhino, NX, or SolidWorks.
+**Since 2026-11-29 Carbon is both Rhino and Fusion.** Exact documents are a
+Fusion-style timeline (constrained sketches on faces, extrude / revolve /
+sweep / loft, fillet / chamfer / shell / draft / hole, booleans, patterns,
+named parameters, a rollback marker, retype anything later) and a
+Rhino-style modeler (a command line that takes Rhino and Fusion command
+names, NURBS curves through points, loft / sweep / patch / planar surfaces,
+join, cap, thicken, direct moves) over exact B-rep bodies evaluated by
+OpenCASCADE, exported as exact STEP. It is still the fastest opener for
+existing geometry and the quickest way to make a small change to it.
 
 The product and geometry contracts are defined in:
 
@@ -35,7 +39,11 @@ tracing on RTX. The core renderer was cherry-picked from
 
 ## Product contract
 
-Carbon optimizes one loop:
+Carbon optimizes three loops. Modeling, Fusion's way: sketch on a plane or a
+face, constrain, extrude / revolve / sweep / loft, fillet, shell, and retype
+any number later from the timeline. Modeling, Rhino's way: type a command,
+click points, curves into surfaces, surfaces into solids, move things
+directly. And the original one, editing what already exists:
 
 1. Open an existing part immediately.
 2. Select a face, edge, hole, body, or lightweight 2D profile.
@@ -43,7 +51,8 @@ Carbon optimizes one loop:
 4. Commit one reversible change.
 5. Export without touching the source file.
 
-The core modeling vocabulary is intentionally small:
+In a mesh document (STL, OBJ, PLY, or a STEP file opened for viewing) the
+vocabulary is intentionally small:
 
 - Move, rotate, scale, copy, and delete bodies or sub-objects.
 - Draw polylines, rectangles, circles, arcs, and slots on a work plane.
@@ -67,11 +76,50 @@ constrain, extrude, sketch on the result, repeat) and that one bounded
 parametric path now exists: a 2D sketch with solved relations and a flat list
 of replayable sketch features. It is described under "Working now" and
 specified in [GEOMETRY.md](GEOMETRY.md) "Parametric sketch features". It is
-not a feature tree, and the direct tools have no history.
+not a feature tree, and the direct tools have no history. On 2026-11-29 the
+exact timeline superseded it for new work (above); `.carbon-part` documents
+still open and replay as before.
 
 ## Status
 
-### Working now
+### Working now: the exact modeler (Rhino + Fusion)
+
+- **Exact documents** (`.carbon`, [GEOMETRY.md](GEOMETRY.md) "Exact modeling
+  core"): a blank window is one. The timeline is the document; every change
+  is a feature evaluated by OpenCASCADE and published as one undo step.
+- **Command line** (`Space`): type any command, Rhino or Fusion name
+  (`box`, `fillet`, `interpcrv`, `booleanunion`, `loftsrf`, ...), with
+  completions; an empty Enter repeats; values may be expressions
+  (`len / 2`); `name = expression` defines a parameter.
+- **Timeline** along the bottom: a chip per feature, the rollback marker and
+  `|< < > >|`; click to edit, double-click a sketch to reopen it, right-click
+  to suppress, roll back or delete. Failed features are red and say why.
+- **Feature editor**: every number of a feature is a text cell that takes
+  numbers or expressions; settings are rows of words. Enter replays; faces
+  and edges are found again by topological name, so a fillet survives
+  retyping the box under it (`cad_test`, `--scenario cad`).
+- **Solids**: sketch on an origin plane or a flat face (it follows the face),
+  extrude (distance, symmetric, two sides, through all, taper; new body,
+  join, cut, intersect), revolve, sweep, loft, fillet, chamfer, shell (with
+  a fallback for faces tangent to fillets), draft, hole (counterbore,
+  countersink), press pull, delete face (remove and heal), split, combine,
+  mirror, linear and circular pattern, move/copy, box / cylinder / sphere /
+  cone / torus.
+- **Curves and surfaces**: NURBS curve through points, control-point curve,
+  3D polyline, circle, helix; loft, sweep1/2, revolve, extrude-curve, planar,
+  patch, edge surface, offset; join (closed becomes a solid), cap, thicken.
+- **Exchange**: exact STEP AP214 / IGES / BREP export, STL from the exact
+  bodies, exact STEP/IGES import as a timeline feature (a STEP file opens in
+  the fast viewer first; the first exact tool makes it exact). Catalog items
+  inserted into an exact document arrive as exact imports.
+- **Headless**: `build/cad_check part.carbon [--trace] [--step out.step]`
+  replays a document and prints its timeline and bodies.
+
+Not yet: arcs/tangency/splines in the sketch solver, live feature previews,
+off-thread evaluation, exact drawings, exact bodies inside Workshop
+assemblies. See AGENTS.md "Immediate implementation priority".
+
+### Working now: the mesh editor and workshop
 
 - STEP/IGES import through OpenCASCADE when available; B-rep face and solid
   identities seed Carbon's logical mesh topology.
@@ -200,19 +248,22 @@ After the slice above, in order — the normative spec is
 6. Hand-off: DXF face outlines, text engraving, headless conversion, and an
    optional mesh-backed hollow.
 
-Carbon stays not-a-parametric-CAD: beyond the one sketch-feature list above,
-operation parameters are editable and dependency-driven feature trees stay
-out.
+These items now build on exact documents first; the mesh editor keeps the
+ones that only make sense on triangles (repair, mesh-backed hollow).
 
 ## Build and run
 
 ```sh
 cmake -S . -B build -G Ninja
 cmake --build build -j
+./build/carbon                      # a blank exact document
+./build/carbon part.carbon
 ./build/carbon data/bracket.step
 ./build/carbon model.stl --shot
 ./build/carbon model.stl --mode wire
 ./build/edit_test
+./build/cad_test
+./build/cad_check part.carbon --trace --step part.step
 ```
 
 System dependencies: `vulkan-devel glfw glm cmake ninja` and `glslc`.
@@ -332,6 +383,12 @@ editable shortcut reference; this table lists defaults.
 | `F7` / `F8` / `F9` | Technical drawings / Workshop / Materials & Lighting |
 | `Alt+Left` / `Alt+Right` | Previous / next HDRI |
 | `F12` | Save a screenshot under `progress/` |
+| `Space` | Command line: type a command (Rhino or Fusion name), Enter runs; empty Enter repeats; `name = expr` sets a parameter |
+| `Shift+F` / `Shift+S` | Fillet the selected edges / shell the selected faces or body (exact documents) |
+| `Shift+R` / `Shift+W` / `Shift+L` | Revolve / sweep the open sketch / loft through sketches |
+| `Shift+B` / `Shift+C` | Box / NURBS curve through points |
+| Timeline (bottom) | Click a chip to edit it, double-click a sketch to reopen it, right-click for more; `|< < > >|` move the marker |
+| Enter, sketch open, nothing hot | Finish the sketch into the timeline (exact documents) |
 
 `FILE > EXPORT BLENDER PACKAGE` writes a new sibling hand-off directory; it
 never overwrites an existing Blender package or the imported source.
@@ -394,7 +451,17 @@ python3 tools/carbon_review_session.py --scenario cockpit --out /tmp/review
 python3 tools/carbon_review_session.py --scenario sketch --out /tmp/review
 python3 tools/carbon_review_session.py --scenario boxlight --out /tmp/review
 python3 tools/carbon_review_session.py --scenario components --out /tmp/review
+python3 tools/carbon_review_session.py --scenario cad --out /tmp/review
 ```
+
+The `cad` scenario is the exact modeler end to end: BOX from the command
+line, a sketch on its top face cut through, `Shift+F` fillet, `len = 80` on
+the command line driving the box from the feature editor (hole and fillet
+follow by name), `Shift+S` shell, the marker back and forward, undo/redo, a
+NURBS curve extruded into a surface and thickened, a revolve on XZ, exact
+STEP export, `.carbon` save, and `cad_check` replaying the saved file. The
+`sketch`, `boxlight` and `components` scenarios run in a mesh document
+(`CARBON_MESH_DOCUMENT=1`), where the older sketch-feature list lives.
 
 The `sketch` scenario walks the parametric loop (plane, rectangle, hover
 relations, typed rows, extrude, sketch on the new face, cut, retype a

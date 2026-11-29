@@ -43,7 +43,9 @@ const char* plane_name(PlaneKind k) {
     return "origin";
 }
 
-J sketch_to_json(const Sketch& s) {
+} // namespace
+
+alu::JValue sketch_to_json(const Sketch& s) {
     J o = J::make_object();
     J points = J::make_array();
     for (const Point& p : s.points) {
@@ -87,6 +89,8 @@ J sketch_to_json(const Sketch& s) {
     return o;
 }
 
+namespace {
+
 bool finite_number(const J* v, double* out) {
     if (!v || v->kind != J::Kind::Number || !std::isfinite(v->number)) return false;
     *out = v->number;
@@ -108,7 +112,9 @@ bool read_vec3(const J* v, glm::dvec3* out) {
     return true;
 }
 
-bool sketch_from_json(const J& o, Sketch* out, std::string* error) {
+} // namespace
+
+bool sketch_from_json(const alu::JValue& o, Sketch* out, std::string* error) {
     auto fail = [&](const std::string& why) {
         if (error) *error = why;
         return false;
@@ -199,8 +205,6 @@ bool sketch_from_json(const J& o, Sketch* out, std::string* error) {
     *out = std::move(s);
     return true;
 }
-
-} // namespace
 
 alu::JValue part_to_json(const Part& part) {
     J doc = J::make_object();

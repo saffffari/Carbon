@@ -320,6 +320,11 @@ void App::push_undo() {
     ws_undo_.push_back(tree_snapshot());
     if (ws_undo_.size() > kUndoCap) ws_undo_.erase(ws_undo_.begin());
     ws_redo_.clear();
+    // The exact timeline rides along too: emesh_ is its tessellation, and
+    // the face tables that map picks to exact faces belong to that mesh.
+    cad_undo_.push_back({cad_doc_, cad_ev_, cad_face_body_, cad_face_local_, cad_curves_, cad_mode_});
+    if (cad_undo_.size() > kUndoCap) cad_undo_.erase(cad_undo_.begin());
+    cad_redo_.clear();
     nurbs_capture_undo();
 }
 
@@ -387,6 +392,13 @@ void App::undo() {
         ws_rev = ws_undo_.back();
         ws_undo_.pop_back();
     }
+    if (!cad_undo_.empty()) {
+        cad_redo_.push_back({cad_doc_, cad_ev_, cad_face_body_, cad_face_local_, cad_curves_, cad_mode_});
+        CadRev rev = std::move(cad_undo_.back());
+        cad_undo_.pop_back();
+        cad_restore(std::move(rev));
+        sketch_clear();
+    }
     sel_.clear();
     hover_ = -1;
     dirty_ = true;
@@ -426,6 +438,13 @@ void App::redo() {
         ws_undo_.push_back(tree_snapshot());
         ws_rev = ws_redo_.back();
         ws_redo_.pop_back();
+    }
+    if (!cad_redo_.empty()) {
+        cad_undo_.push_back({cad_doc_, cad_ev_, cad_face_body_, cad_face_local_, cad_curves_, cad_mode_});
+        CadRev rev = std::move(cad_redo_.back());
+        cad_redo_.pop_back();
+        cad_restore(std::move(rev));
+        sketch_clear();
     }
     sel_.clear();
     hover_ = -1;
@@ -566,6 +585,10 @@ void App::paste_clipboard() {
 
 void App::delete_selection() {
     if (transform_active() || sel_.empty()) return;
+    if (cad_mode_) {
+        cad_delete_selection();
+        return;
+    }
     if (sel_kind_ == EditMode::Object || sel_kind_ == EditMode::Face) {
         std::vector<uint32_t> targets;
         for (uint32_t id : sel_) {
@@ -619,6 +642,16 @@ void App::begin_drag_flags() {
 
 void App::start_command(Cmd c) {
     if (transform_active()) return;
+    if (c == Cmd::Cad) return; // exact tools start through start_cad_tool
+    // Rails build a frame document. An exact document that is still empty
+    // gives way to one; one with features keeps its timeline.
+    if (is_frame_cmd(c) && cad_mode_) {
+        if (!cad_doc_.empty()) {
+            hint_ = "RAILS LIVE IN A FRAME DOCUMENT \xC2\xB7 NEW FRAME: SPACE, NEW, THEN W";
+            return;
+        }
+        cad_mode_ = false;
+    }
     if (is_sketch_cmd(c)) {
         start_sketch_command(c); // sketching works in an empty document too
         return;
@@ -716,6 +749,11 @@ void App::cancel_command(bool restore) {
     // cmd_. They still need their backup restored and moving flags cleared on
     // Escape or a click-release with no motion.
     if (!transform_active()) return;
+    if (cmd_ == Cmd::Cad) {
+        cad_tool_ = CadTool::None;
+        cad_pts_.clear();
+        cad_picks_.clear();
+    }
     // Sketch paths are disposable; finishing/canceling them changes no mesh.
     if (is_sketch_cmd(cmd_)) {
         reset_transform_state();
@@ -738,6 +776,11 @@ void App::commit_edit(const glm::mat4& M, bool keep_selection) {
     // duplicate is still an intentional result.
     if (cmd_ != Cmd::Copy && near_identity(M)) {
         cancel_command(true);
+        return;
+    }
+    // An exact document records the move (or press-pull) as a feature.
+    if (cad_mode_) {
+        cad_commit_edit(M);
         return;
     }
     // Ordinary transforms do not change triangle identity. Preserve logical
@@ -930,6 +973,10 @@ void App::apply_numeric() {
 }
 
 void App::advance_command() {
+    if (cmd_ == Cmd::Cad) {
+        cad_click();
+        return;
+    }
     if (is_sketch_cmd(cmd_)) {
         sketch_click();
         return;
@@ -1332,16 +1379,23 @@ void App::update_editor(int fb_w, int fb_h) {
     // click selects them. A click that lands on nothing of the sketch falls
     // through to ordinary selection below.
     sketch_update_hover();
+    cad_update_hover();
     if (sketch_idle() && click_pending_ && !click_ctrl_ && sketch_idle_click())
         click_pending_ = false;
     if (emesh_.empty()) {
         // Sketching (and its clicks) must work before any body exists — a
         // grid sketch plus Extrude is how a part starts from nothing. Frame
-        // rails likewise (W on the empty grid starts a frame).
+        // rails likewise (W on the empty grid starts a frame), and the exact
+        // tools that place points (a box, a curve).
+        if (cmd_ == Cmd::Cad) {
+            if (const size_t cut = hint_.find("  > "); cut != std::string::npos) hint_.erase(cut);
+            if (!numbuf_.empty()) hint_ += "  > " + numbuf_;
+        }
         if (click_pending_) {
             click_pending_ = false;
             if (is_sketch_cmd(cmd_)) sketch_click();
             else if (is_frame_cmd(cmd_)) frame_click();
+            else if (cmd_ == Cmd::Cad) cad_click();
         }
         return;
     }
@@ -1563,6 +1617,21 @@ void App::update_editor(int fb_w, int fb_h) {
             if (id >= 0) ++selection_epoch_;
             if (sel_kind_ != edit_mode_) sel_.clear();
             sel_kind_ = edit_mode_;
+            // An exact edge is picked whole: every segment it was tessellated into.
+            if (cad_mode_ && edit_mode_ == EditMode::Edge && id >= 0 && !cad_edge_group((uint32_t)id).empty()) {
+                const std::vector<uint32_t>& group = cad_edge_group((uint32_t)id);
+                const bool had = std::find(sel_.begin(), sel_.end(), (uint32_t)id) != sel_.end();
+                if (!click_shift_) sel_.clear();
+                for (uint32_t g : group) {
+                    auto it = std::find(sel_.begin(), sel_.end(), g);
+                    if (click_shift_ && had) {
+                        if (it != sel_.end()) sel_.erase(it);
+                    } else if (it == sel_.end()) {
+                        sel_.push_back(g);
+                    }
+                }
+                return;
+            }
             if (id < 0) {
                 if (!click_shift_) sel_.clear();
             } else if (click_shift_) {
@@ -1585,6 +1654,7 @@ void App::draw_editor_overlay() {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     draw_sketch_overlay(dl); // sketches exist independently of bodies
     draw_frame_overlay(dl);  // rails/joints/slot guides likewise
+    draw_cad_overlay(dl);    // curves, finished sketches, picks of exact tools
     if (emesh_.empty()) return;
 
     auto world_px = [&](glm::vec3 p, glm::vec2* out) {
@@ -1707,10 +1777,14 @@ void App::draw_editor_overlay() {
             }
             case EditMode::Edge:
                 if ((size_t)hover_ < emesh_.edges.size()) {
-                    glm::vec2 a, b;
-                    if (world_px(vert_pos(emesh_.edges[hover_].v0), &a) &&
-                        world_px(vert_pos(emesh_.edges[hover_].v1), &b))
-                        dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), u32(GREEN), 4.0f);
+                    std::vector<uint32_t> one = {(uint32_t)hover_};
+                    const std::vector<uint32_t>& group =
+                        cad_mode_ && !cad_edge_group((uint32_t)hover_).empty() ? cad_edge_group((uint32_t)hover_) : one;
+                    for (uint32_t e : group) {
+                        glm::vec2 a, b;
+                        if (world_px(vert_pos(emesh_.edges[e].v0), &a) && world_px(vert_pos(emesh_.edges[e].v1), &b))
+                            dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), u32(GREEN), 4.0f);
+                    }
                 }
                 break;
             case EditMode::Point: {

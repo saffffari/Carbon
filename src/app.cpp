@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "cad/document_json.hpp"
 #include "format_io.hpp"
 #include "alu/part_mesh.hpp"
 #include <map>
@@ -102,6 +103,11 @@ void App::run(const std::string& initial_file, bool autoshot, int start_mode,
         rebuild_grid();
         hint_.clear();
         dirty_ = false; // pristine default; closing untouched must not prompt
+        // A blank document is an exact timeline: sketch, extrude, fillet,
+        // curves and surfaces commit features. W still starts a frame (the
+        // empty timeline gives way). CARBON_MESH_DOCUMENT keeps the mesh
+        // document for the legacy sketch-feature scenarios.
+        if (!std::getenv("CARBON_MESH_DOCUMENT")) cad_new();
     }
     // Automation hook for the same App method used by FILE > EXPORT BLENDER
     // PACKAGE. Together with --shot this exercises the final command path.
@@ -423,21 +429,33 @@ void App::load_file(const std::string& path) {
         for (auto& c : lower) c = (char)std::tolower((unsigned char)c);
         if (std::filesystem::path(lower).extension() == ".carbon-surface") {
             cancel_step_load();
+            cad_mode_ = false;
             open_nurbs(path);
             return;
         }
         if (lower.size() > 9 && lower.compare(lower.size() - 9, 9, ".aluframe") == 0) {
             cancel_step_load();
+            cad_mode_ = false;
             alu_open(path);
             return;
         }
         // .carbon-part documents replay from their sketch features.
         if (std::filesystem::path(lower).extension() == ".carbon-part") {
             cancel_step_load();
+            cad_mode_ = false;
             part_open(path);
             return;
         }
+        // .carbon is the exact timeline (GEOMETRY.md "Exact modeling core").
+        if (std::filesystem::path(lower).extension() == ".carbon") {
+            cancel_step_load();
+            cad_open(path);
+            return;
+        }
     }
+    // Everything else opens as a mesh (STEP/IGES through the fast cached
+    // viewer path; the first exact tool turns it into a timeline).
+    cad_mode_ = false;
     const bool synchronous_automation =
         autoshot_ || mat_all_ >= 0 ||
         std::getenv("SIXP_BLENDER_EXPORT") != nullptr;
@@ -702,6 +720,10 @@ void App::open_file_dialog() {
 
 void App::add_primitive(int kind, float a, float b, float c) {
     if (transform_active()) return;
+    if (cad_mode_) {
+        cad_add_primitive(kind, a, b, c);
+        return;
+    }
     Mesh soup;
     const char* names[5] = {"BOX", "CYLINDER", "SPHERE", "CONE", "PLANE"};
     switch (kind) {
@@ -766,6 +788,32 @@ bool writable_mesh_path(const std::string& path) {
 // is binary STL). update_current rebinds the document to the new path (Save);
 // exports leave the current file untouched.
 bool App::write_mesh_file(const std::string& path, bool update_current) {
+    // The exact timeline and its exact exports.
+    {
+        const std::string e = lower_ext(path);
+        if (e == ".carbon") {
+            const bool ok = cad_save(path, update_current && path == cad_path_);
+            if (ok && quit_after_save_) {
+                quit_confirmed_ = true;
+                glfwSetWindowShouldClose(window_, GLFW_TRUE);
+            }
+            quit_after_save_ = false;
+            return ok;
+        }
+        if (cad_mode_ && (e == ".step" || e == ".stp" || e == ".iges" || e == ".igs" || e == ".brep" ||
+                          e == ".stl")) {
+            std::string err;
+            const cad::Model& m = cad_ev_.model;
+            const bool ok = e == ".step" || e == ".stp" ? m.export_step(path, {}, &err)
+                            : e == ".iges" || e == ".igs" ? m.export_iges(path, {}, &err)
+                            : e == ".brep" ? m.export_brep(path, {}, &err)
+                                           : m.export_stl(path, {}, 3.0, &err);
+            hint_ = ok ? "EXPORTED " + std::filesystem::path(path).filename().string() +
+                             (e == ".stl" ? " (FROM EXACT BODIES)" : " (EXACT)")
+                       : "EXPORT FAILED: " + err;
+            return ok;
+        }
+    }
     // .aluframe saves records, never meshes (ALUFRAME.md: the parametric
     // store is the document; solids are derived caches).
     if (lower_ext(path) == ".aluframe") {
@@ -889,6 +937,26 @@ void App::save_file_dialog(const std::string& suggest, int purpose) {
 }
 
 void App::save_document(bool save_as) {
+    // An exact document saves its timeline (.carbon), never a mesh.
+    if (cad_mode_ && !transform_active() && !cad_doc_.empty()) {
+        if (!save_as && !cad_path_.empty()) {
+            cad_save(cad_path_, true);
+            if (quit_after_save_) {
+                quit_confirmed_ = true;
+                glfwSetWindowShouldClose(window_, GLFW_TRUE);
+            }
+            quit_after_save_ = false;
+            return;
+        }
+        std::string suggest;
+        if (!cad_path_.empty()) suggest = cad_path_;
+        else if (current_path_.find('/') == std::string::npos) {
+            const char* home = std::getenv("HOME");
+            suggest = std::string(home ? home : ".") + "/untitled.carbon";
+        } else suggest = edited_path(current_path_, ".carbon");
+        save_file_dialog(suggest, 1);
+        return;
+    }
     if (emesh_.empty() || transform_active()) {
         quit_after_save_ = false; // a SAVE & QUIT that cannot save must not
         return;                   // arm a later unrelated save to quit
@@ -1148,6 +1216,13 @@ std::string App::recovery_path() {
 // logical face ids, and source path. V1 remains readable for older recovery
 // slots, though it did not contain exact imported face identity.
 void App::save_recovery() {
+    // An exact document's recovery is its timeline, beside the mesh slot.
+    if (cad_mode_ && !cad_doc_.empty()) {
+        std::filesystem::create_directories(std::filesystem::path(recovery_path()).parent_path());
+        std::string err;
+        cad::save_document(recovery_path() + ".carbon", cad_doc_, true, &err);
+        return;
+    }
     if (emesh_.empty()) return;
     // Copy and PushPull prepare topology before the user commits. During any
     // live transform, recovery must serialize the last committed mesh rather
@@ -1190,6 +1265,23 @@ bool App::load_recovery() {
         hint_ = "FINISH OR CANCEL THE ACTIVE TRANSFORM FIRST";
         return false;
     }
+    {
+        // A timeline recovery wins over an older mesh dump.
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const std::string timeline = recovery_path() + ".carbon";
+        const bool have_timeline = fs::exists(timeline, ec);
+        const bool have_mesh = fs::exists(recovery_path(), ec);
+        if (have_timeline && (!have_mesh || fs::last_write_time(timeline, ec) >= fs::last_write_time(recovery_path(), ec))) {
+            if (!cad_open(timeline)) return false;
+            cad_path_.clear(); // the recovery slot is not the document's file
+            current_path_.clear();
+            file_name_ = "RECOVERED";
+            dirty_ = true;
+            return true;
+        }
+    }
+    cad_mode_ = false;
     std::ifstream f(recovery_path(), std::ios::binary);
     const char* explicit_recovery = std::getenv("CARBON_RECOVERY_PATH");
     if (!f && !(explicit_recovery && *explicit_recovery))
@@ -1461,6 +1553,7 @@ void App::main_loop() {
             part_detached_ = false; part_path_.clear();
             sel_.clear(); solid_hidden_.clear(); solid_locked_.clear(); hover_ = -1;
             current_path_ = "workshop-view.stl"; file_name_ = "WORKSHOP VIEW";
+            cad_mode_ = false; // the assembly view is a mesh scene of its own
             scene_radius_ = std::max(emesh_.radius(), 1e-4f); camera_.set_scene_scale(scene_radius_);
             rebuild_render_data(); rebuild_grid(); refit(); dirty_ = true;
             workshop_base_materials_ = emesh_.tri_material;
@@ -1666,6 +1759,17 @@ void App::main_loop() {
                                         ? std::to_string(parts - tree_sel_.size()) + " PARTS CARRIED"
                                         : std::string();
             }
+            if (cad_mode_ && !workshop_bound_) {
+                // An exact document: the browser (parameters, bodies, sketches,
+                // the exact tools) replaces the flat object list.
+                sb.tree_panel = [this] { draw_cad_browser(); };
+                sb.tree_rows = 18 + (int)cad_ev_.model.bodies().size() + (int)cad_doc_.params.size() +
+                               (int)std::count_if(cad_doc_.features.begin(), cad_doc_.features.end(),
+                                                  [](const cad::Feature& f) {
+                                                      return std::holds_alternative<cad::SketchF>(f.data) ||
+                                                             std::holds_alternative<cad::CurveF>(f.data);
+                                                  });
+            }
             if (workshop_bound_) {
                 sb.tree_panel = [this] { draw_tree_panel(); };
                 sb.tree_rows = (int)rechner::tree_rows(workshop_.document(), tree_view_).size() + 1;
@@ -1785,6 +1889,29 @@ void App::main_loop() {
                 }
             }
             sb.alu_bom_line = ui_bom_summary_;
+            if (cad_mode_ && !cad_doc_.empty()) sb.alu_available = false; // rails need a frame document
+            if (cad_mode_ && !workshop_bound_) {
+                sb.tree_title = "BROWSER";
+                // The selection reads as exact bodies, not triangles.
+                const std::vector<cad::BodyKey> keys = cad_selected_bodies();
+                if (sel_kind_ == EditMode::Object && !keys.empty()) {
+                    double vol = 0.0;
+                    uint32_t faces = 0;
+                    std::string name;
+                    for (const cad::BodyInfo& b : cad_ev_.model.bodies())
+                        if (std::find(keys.begin(), keys.end(), b.key) != keys.end()) {
+                            vol += b.volume;
+                            faces += b.faces;
+                            name = b.name;
+                        }
+                    const double u = unit_scale();
+                    sb.selection_title = keys.size() == 1 ? name : std::to_string(keys.size()) + " BODIES";
+                    char note[96];
+                    std::snprintf(note, sizeof note, "EXACT \xC2\xB7 %u FACES \xC2\xB7 %.2f %s3", faces,
+                                  vol / (u * u * u), unit_label());
+                    sb.selection_note = note;
+                }
+            }
             sb.exit_prompt = exit_prompt_;
             exit_prompt_ = false; // one-shot: the popup owns itself after open
             ui_.main_menu(sb, &show_ui_);
@@ -1795,6 +1922,7 @@ void App::main_loop() {
             draw_sketch_chips(); // what can be said about the entity under the cursor
             draw_part_panel();   // the same sketch and the feature list as text
             draw_tree_overlay(); // where you are in the assembly, and how the selected part is held
+            draw_cad_ui();       // the command line, and in an exact document the timeline
             if (sb.sketch_plane >= 0 && !transform_active()) sketch_set_plane(sb.sketch_plane);
             if (sb.set_function >= 0)
                 set_frame_function(sb.set_function_solid,
@@ -1892,6 +2020,9 @@ void App::main_loop() {
                 case SidebarAction::SkOffset: start_command(Cmd::SkOffset); break;
                 case SidebarAction::SkTrim: start_command(Cmd::SkTrim); break;
                 case SidebarAction::Extrude: start_command(Cmd::Extrude); break;
+                case SidebarAction::NewExact: run_command("new"); break;
+                case SidebarAction::ExportStep: run_command("exportstep"); break;
+                case SidebarAction::ExportIges: run_command("exportiges"); break;
                 case SidebarAction::FrRail: start_command(Cmd::FrRail); break;
                 case SidebarAction::FrBracket: start_command(Cmd::FrBracket); break;
                 case SidebarAction::FrMount: start_command(Cmd::FrMount); break;
@@ -2537,6 +2668,9 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
     }
     if (app->ui_.shortcut_key(key, mods, app->shortcuts_)) return;
     if (app->ui_.wants_keyboard()) return;
+    // A running exact tool owns a few letters (X / Y / Z axes, C closes a
+    // curve, Backspace drops its last point) before shortcuts see them.
+    if (action == GLFW_PRESS && app->cmd_ == Cmd::Cad && app->cad_key(key, mods)) return;
     // Resting on a sketch entity, the key printed on an offered relation
     // applies it (H horizontal, V vertical, ...). Any other key falls through.
     if (action == GLFW_PRESS && (mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SUPER)) == 0 &&
@@ -2610,8 +2744,12 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             }
             break;
         case GLFW_KEY_F:
-            if (alt) app->refit();          // alt+F: frame ALL, always
+            if (shift) app->start_cad_tool(CadTool::Fillet);
+            else if (alt) app->refit();     // alt+F: frame ALL, always
             else app->refit_selection();    // F: frame selection (all if none)
+            break;
+        case GLFW_KEY_SPACE:
+            app->cad_line_focus_ = true;    // the command line takes the keyboard
             break;
         case GLFW_KEY_O:
             if (ctrl) app->open_file_dialog();
@@ -2626,10 +2764,12 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             else app->start_command(Cmd::SkArc);
             break;
         case GLFW_KEY_L:
-            if (!ctrl) app->start_command(Cmd::SkLine);
+            if (shift) app->start_cad_tool(CadTool::Loft);
+            else if (!ctrl) app->start_command(Cmd::SkLine);
             break;
         case GLFW_KEY_B:
-            if (!ctrl) app->start_command(Cmd::SkRect);
+            if (shift) app->start_cad_tool(CadTool::Box);
+            else if (!ctrl) app->start_command(Cmd::SkRect);
             break;
         case GLFW_KEY_K:
             if (!ctrl) app->start_command(Cmd::SkCircle);
@@ -2666,6 +2806,7 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
         // --- frame commands (editor_frame.cpp, ALUFRAME.md) -----------------
         case GLFW_KEY_W:
             if (ctrl) glfwSetWindowShouldClose(w, GLFW_TRUE);
+            else if (shift) app->start_cad_tool(CadTool::Sweep);
             else app->start_command(Cmd::FrRail);
             break;
         case GLFW_KEY_J:
@@ -2699,15 +2840,18 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             break;
         case GLFW_KEY_C:
             if (ctrl) app->copy_selection();
+            else if (shift) app->start_cad_tool(CadTool::Curve);
             else app->start_command(alt ? Cmd::CircPattern : Cmd::Copy);
             break;
         case GLFW_KEY_R:
-            if (!ctrl) app->start_command(alt ? Cmd::Rotate3D : Cmd::Rotate);
+            if (shift) app->start_cad_tool(CadTool::Revolve);
+            else if (!ctrl) app->start_command(alt ? Cmd::Rotate3D : Cmd::Rotate);
             break;
         case GLFW_KEY_S:
             // ctrl+S: save (picker for new/non-mesh docs); ctrl+shift+S:
             // save as. STEP stays import-only by design — saves are mesh.
             if (ctrl) app->save_document(shift);
+            else if (shift) app->start_cad_tool(CadTool::Shell);
             else app->start_command(alt ? Cmd::Scale1D : Cmd::Scale);
             break;
         case GLFW_KEY_P:
@@ -2715,7 +2859,9 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
             break;
         case GLFW_KEY_ENTER:
         case GLFW_KEY_KP_ENTER:
-            if (App::is_sketch_cmd(app->cmd_)) {
+            if (app->cmd_ == Cmd::Cad) {
+                app->cad_enter();
+            } else if (App::is_sketch_cmd(app->cmd_)) {
                 app->sketch_enter(); // empty numbuf closes/commits
             } else if (App::is_geom_cmd(app->cmd_)) {
                 app->geom_enter(); // empty numbuf is meaningful (e.g. THROUGH)
@@ -2725,7 +2871,9 @@ void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {
                 if (!app->numbuf_.empty()) app->apply_numeric();
                 else if (app->preview_active_) app->advance_command();
             } else if (app->sketch_idle()) {
-                app->sketch_idle_enter(); // a number typed onto the hot entity
+                // a number typed onto the hot entity; in an exact document a
+                // bare Enter finishes the sketch into the timeline
+                if (!app->sketch_idle_enter() && app->cad_mode_) app->cad_finish_sketch();
             } else {
                 app->tree_enter(); // commit a hold, set a typed value, or go into a part
             }

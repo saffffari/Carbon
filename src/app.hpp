@@ -18,6 +18,7 @@
 #include "snap.hpp"
 #include "ssao.hpp"
 #include "sketch/part.hpp"
+#include "cad/model.hpp"
 #include "step_import_job.hpp"
 #include "ui.hpp"
 #include "workshop.hpp"
@@ -64,7 +65,19 @@ enum class Cmd {
     LinPattern, CircPattern,
     SkLine, SkRect, SkCircle, SkSlot, SkArc, SkOffset, SkTrim, Extrude,
     FrRail, FrBracket, FrMount, FrConnect, FrGap,
-    SkPlane
+    SkPlane,
+    Cad // an exact-timeline tool (editor_cad.cpp); the tool itself is cad_tool_
+};
+
+// Exact-document tools that are not lowered from the mesh commands
+// (editor_cad.cpp). Each one gathers picks and typed values, then commits one
+// timeline feature.
+enum class CadTool {
+    None, Fillet, Shell, Draft, Revolve, Sweep, Loft,
+    Curve, Polyline, ControlCurve, Circle3D, Helix,
+    Box, Cylinder, Sphere, Cone, Torus,
+    LoftSrf, PlanarSrf, Patch, EdgeSrf, ExtrudeCrv, RevolveSrf, Sweep1,
+    Thicken, OffsetSrf
 };
 
 // The Carbon application: one window, the Vulkan context, a mesh renderer, an
@@ -513,6 +526,7 @@ private:
     // them (carbon_part status).
     std::vector<std::pair<std::string, glm::vec2>> ui_targets_;
     void ui_target(const std::string& name);  // records the last ImGui item
+    std::string sketch_plane_name(double unit) const; // "XY", "BOX1 F1.TOP", ...
     std::vector<PartRev> part_undo_, part_redo_;
     void part_clear();
     // Replay `candidate` from the seed and publish mesh + list as one undo
@@ -706,6 +720,96 @@ private:
 
     int width_ = 1600;
     int height_ = 950;
+
+    // --- exact document (editor_cad.cpp; GEOMETRY.md "Exact modeling core") ---
+    // When cad_mode_ is on, cad_doc_ (the timeline) is the source of truth and
+    // emesh_ is its tessellation: one solid per body, one logical face per
+    // exact face (EditMesh::Face::seed indexes cad_face_body_/_local_). The
+    // mesh commands keep their pointer flow and commit timeline features.
+    bool cad_mode_ = false;
+    cad::Document cad_doc_;
+    std::unique_ptr<cad::Evaluator> cad_eval_;
+    cad::Evaluation cad_ev_;
+    std::vector<uint32_t> cad_face_body_, cad_face_local_;
+    std::vector<cad::Tessellation::Curve> cad_curves_; // curve features and sketch outlines
+    std::string cad_path_;                              // the .carbon this document lives in
+    struct CadRev {
+        cad::Document doc;
+        cad::Evaluation ev;
+        std::vector<uint32_t> face_body, face_local;
+        std::vector<cad::Tessellation::Curve> curves;
+        bool mode = false;
+    };
+    std::vector<CadRev> cad_undo_, cad_redo_;
+    uint32_t cad_sel_feature_ = 0;   // the timeline chip that is selected
+    uint32_t cad_edit_feature_ = 0;  // the feature whose fields are open
+    uint32_t cad_sk_edit_ = 0;       // the sketch feature being re-edited
+    cad::PlaneRef cad_sk_plane_;     // what the open sketch's plane is
+    cad::PlaneRef cad_plane_pick_;   // a plane a running tool picked (draft neutral)
+    CadTool cad_tool_ = CadTool::None;
+    std::vector<glm::dvec3> cad_pts_;          // clicked points of the running tool
+    std::vector<cad::CurveRef> cad_picks_;     // clicked curves of the running tool
+    std::vector<double> cad_vals_;             // typed values of the running tool
+    geom::PlaneFrame cad_place_;               // where a primitive or curve sits
+    int cad_axis_ = 2;                         // X / Y / Z for revolve axes
+    uint32_t cad_axis_entity_ = 0;             // a sketch line as the revolve axis
+    int cad_hover_curve_ = -1;                 // index into cad_curves_
+    std::array<char, 256> cad_line_{};         // the command line
+    bool cad_line_focus_ = false;              // Space put the cursor there
+    bool cad_line_open_ = false;
+    int cad_line_pick_ = 0;                    // highlighted completion
+    std::string cad_last_command_;
+    std::vector<std::string> cad_history_;
+    std::array<char, 128> cad_field_{};        // the edit panel's active text cell
+    std::string cad_field_key_;
+    bool cad_timeline_drag_ = false;
+    bool cad_params_open_ = true;
+    std::array<char, 160> cad_param_row_{};
+    void cad_new();
+    bool cad_open(const std::string& path);
+    bool cad_save(const std::string& path, bool replace);
+    bool cad_make_exact();
+    // Evaluate `candidate` and publish it with one undo step. A new feature
+    // (`added`) that does not build is refused and nothing changes; an edit
+    // that breaks a later feature is published and the failure is named.
+    bool cad_commit(cad::Document candidate, const std::string& ok_hint, uint32_t added = 0);
+    void cad_publish(bool refit);
+    void cad_restore(CadRev rev);
+    bool cad_commit_geom_op(const geom::GeometryOp& op, const std::string& ok_hint);
+    bool cad_commit_edit(const glm::mat4& M);
+    bool cad_delete_selection();
+    void cad_add_primitive(int kind, float a, float b, float c);
+    cad::BodyKey cad_body_of_solid(uint32_t solid) const;
+    bool cad_face_of(uint32_t emesh_face, uint32_t* body, uint32_t* face) const;
+    bool cad_edge_ref_of(uint32_t emesh_edge, cad::EdgeRef* out) const;
+    bool cad_face_ref_of(uint32_t emesh_face, const glm::dvec3& point, cad::FaceRef* out) const;
+    std::vector<cad::BodyKey> cad_selected_bodies() const;
+    bool cad_sketch_begin(const cad::PlaneRef& plane, uint32_t body);
+    bool cad_pin_face(int face);
+    bool cad_pin_origin(int axis, double offset);
+    void cad_extrude_commit(double distance);
+    bool cad_finish_sketch(uint32_t* id = nullptr);
+    bool cad_edit_sketch(uint32_t feature);
+    cad::SketchF cad_open_sketch() const;
+    void start_cad_tool(CadTool t);
+    void cad_click();
+    void cad_enter();
+    bool cad_key(int key, int mods);
+    void cad_update_hover();
+    bool cad_place_point(glm::dvec3* out) const;
+    bool cad_value(double* out, cad::Dim dim);
+    bool run_command(const std::string& text);
+    void draw_cad_ui();
+    void draw_cad_browser();
+    void draw_cad_editor();
+    void draw_cad_overlay(struct ImDrawList* dl);
+    alu::JValue cad_status_json();
+    std::string cad_label(double mm) const;
+    // Every mesh edge of the exact edge `e` lies on (same two exact faces): a
+    // click or a hover means the whole edge, as in Rhino and Fusion.
+    const std::vector<uint32_t>& cad_edge_group(uint32_t e) const;
+    mutable std::unordered_map<uint64_t, std::vector<uint32_t>> cad_edge_groups_;
+    mutable uint64_t cad_edge_groups_rev_ = ~0ull;
 };
 
 } // namespace photon

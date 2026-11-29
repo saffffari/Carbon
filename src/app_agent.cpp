@@ -113,11 +113,12 @@ void parameters(const std::string& method, const J& p) {
         {"carbon_material",{"ids","preset","expected_revision"}},
         {"carbon_workshop",{"action","path","expected_revision","expected_record_revision","document","instance","enabled","source_solid"}}, {"carbon_catalog",{"query","offset","limit"}},
         {"carbon_part",{"action","plane","face","offset","units","row","feature","relation","value","distance","through","mode","path","name","expected_revision"}},
-        {"carbon_tree",{"action","instance","holder","kind","origin","axis","value","lower","upper","add","open","visible","stack","expected_revision"}}
+        {"carbon_tree",{"action","instance","holder","kind","origin","axis","value","lower","upper","add","open","visible","stack","expected_revision"}},
+        {"carbon_cad",{"action","line"}}
     };
     const auto found=allowed.find(method);
     if(found==allowed.end())throw std::runtime_error("Unknown Carbon tool");
-    static const std::set<std::string> strings={"kind","display","frame","path","units","name","number","action","query","output_directory","title","client","studio","revision_label","stamp_path","notes","key","text","plane","row","mode","stack"};
+    static const std::set<std::string> strings={"kind","display","frame","path","units","name","number","action","query","output_directory","title","client","studio","revision_label","stamp_path","notes","key","text","plane","row","mode","stack","line"};
     for(size_t i=0;i<p.keys.size();++i){
         const auto& key=p.keys[i];const auto& value=p.array[i];
         if(!found->second.count(key))throw std::runtime_error("Unknown parameter: "+key);
@@ -158,7 +159,17 @@ alu::JValue App::agent_request(const J& request) {
             if(id<solid_locked_.size() && solid_locked_[id]) throw std::runtime_error("Body is locked");
             if(id<solid_hidden_.size() && solid_hidden_[id]) throw std::runtime_error("Body is hidden");
         };
-        if(method=="carbon_status") {
+        if(method=="carbon_cad") {
+            // The exact timeline: its features, bodies, parameters and this
+            // frame's click targets; "run" types one command-line entry.
+            const auto action=p.str("action","status");
+            if(action=="run") {
+                const bool ok=run_command(p.str("line"));
+                result=cad_status_json(); result.set("ran",J::of(ok));
+            } else if(action=="status") {
+                result=cad_status_json();
+            } else throw std::runtime_error("carbon_cad action is status or run");
+        } else if(method=="carbon_status") {
             result.set("file",J::of(current_path_)); result.set("units",J::of("mm"));
             result.set("display_units",J::of(unit_label())); result.set("geometry",J::of("evaluated mesh; exact B-rep edit/export unavailable"));
             const size_t live_bodies=ui_stats_revision_==geometry_rev_ ? ui_solid_cache_.size() : std::set<uint32_t>(emesh_.tri_solid.begin(),emesh_.tri_solid.end()).size();

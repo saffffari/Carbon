@@ -49,6 +49,14 @@ void Shortcuts::reset() {
     add("offset", "Offset profile", "Sketch", GLFW_KEY_O, A);
     add("trim", "Trim profiles", "Sketch", GLFW_KEY_T, A);
     add("extrude", "Extrude profile", "Solid", GLFW_KEY_E);
+    add("command_line", "Command line (type any command)", "Model", GLFW_KEY_SPACE);
+    add("fillet", "Fillet selected edges", "Solid", GLFW_KEY_F, S);
+    add("shell", "Shell (hollow) a body", "Solid", GLFW_KEY_S, S);
+    add("revolve", "Revolve the open sketch", "Solid", GLFW_KEY_R, S);
+    add("sweep", "Sweep the open sketch along a curve", "Solid", GLFW_KEY_W, S);
+    add("loft", "Loft through sketches", "Solid", GLFW_KEY_L, S);
+    add("box", "Box", "Solid", GLFW_KEY_B, S);
+    add("curve", "NURBS curve through points", "Surface", GLFW_KEY_C, S);
     add("pushpull", "Push / pull face", "Solid", GLFW_KEY_P);
     add("hole", "Hole", "Solid", GLFW_KEY_D);
     add("pocket", "Pocket / boss", "Solid", GLFW_KEY_I);

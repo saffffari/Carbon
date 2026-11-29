@@ -49,7 +49,9 @@ enum class SidebarAction {
     // FRAME (aluframe) actions
     FrRail, FrBracket, FrMount, FrExportBom, FrCycleProfile, FrConnect, FrGap, Workshop, Shortcuts, DrawingExport,
     ExportObj, ExportOff, ExportGlb, Export3mf, Nurbs,
-    SkPlane
+    SkPlane,
+    // exact timeline (editor_cad.cpp)
+    NewExact, ExportStep, ExportIges
 };
 
 // One object-tree row.
@@ -123,6 +125,7 @@ struct SidebarState {
     // object list (a Workshop assembly is bound; DESIGN.md "One tree").
     std::function<void()> tree_panel;
     int tree_rows = 0;
+    std::string tree_title = "COMPONENTS"; // header over tree_panel
     // Headline of the selection panel when the selection is a component.
     std::string selection_title, selection_note;
     bool* show_grid = nullptr;

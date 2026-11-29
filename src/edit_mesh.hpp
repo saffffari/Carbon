@@ -45,6 +45,9 @@ struct EditMesh {
         glm::vec3 center{0.0f};      // area-weighted centroid
         uint32_t solid = 0;          // owning solid (connected component)
         bool planar = false;         // true if all member tris are coplanar-ish
+        // The seed id this face was grouped by (an exact B-rep face index from
+        // a STEP or exact-model tessellation); kNone for region-grown faces.
+        uint32_t seed = kNone;
     };
     std::vector<Face> faces;
 

@@ -15,42 +15,51 @@ code and tests before reporting status.
 
 ## Product invariant
 
-Carbon is an extremely fast manufacturing viewer and surgical geometry
-editor. It is not a general parametric CAD application.
+Carbon is both Rhino and Fusion: an exact CAD modeler with a Rhino command
+line and free NURBS curves and surfaces, and a Fusion timeline with
+constrained sketches, solid features and named parameters, in Carbon's
+instrument language. It stays extremely fast and zero-config, and it still
+opens anything.
 
-The canonical user loop is:
+The canonical user loops are:
 
 > Open anything. Select the problem. Type the change. Save.
 
-Optimize for frequent minor edits: holes, clearance, face offsets, pockets,
-slots, bosses, tabs, trimming, straight chamfers, transforms, and export.
+> Sketch, constrain, extrude, fillet, shell; retype anything later.
 
-Do not broaden the product toward assemblies, drawings, full feature history,
-general NURBS surfacing, arbitrary loft/shell/fillet systems, or a constraint
-solver without an explicit user decision. Do not make Parasolid, OpenCASCADE,
-or any other external kernel define the product interaction model.
+> Curve through points, loft, sweep, patch, join, thicken.
 
-Explicit decisions on record: September 2026 (static sourced assemblies,
-electronics, drawings, bounded NURBS) and 2026-11-21 (a bounded 2D sketch
-solver and a flat list of replayable sketch features; see "Parametric sketch
-features" in `GEOMETRY.md`). Neither one opens the neighbouring ground:
-arcs/tangency in the solver, a feature tree, or history for the direct tools
-still need their own decision.
+**Explicit decision, 2026-11-29.** Alex: "we need to fully rework and
+overhaul Carbon. I want it to be both Rhino and Fusion." This lifts the
+earlier narrow-editor boundaries: general NURBS surfacing, loft / sweep /
+shell / fillet / draft, a feature timeline with history, and parameters are
+now in scope. The exact document is a timeline (`cad::Document`) evaluated by
+OpenCASCADE behind `src/cad/kernel_*.cpp`; see "Exact modeling core" in
+`GEOMETRY.md` and "Timeline and command line" in `DESIGN.md`.
 
-Also 2026-11-21: Alex asked for "the fusion based component organization
-tree, activation, relationships and joints", made "easier to follow", with
-"dont need tons of capability need simple but good", pointing at CW&T's
-CADgang as the model of a tool built for its owner's work. That authorizes
-one component tree over the Workshop assembly, one active component, and one
-typed link per component (rigid, revolute, slider) evaluated as a kinematic
-tree; see "One tree" in `DESIGN.md` and "Component tree" in
-`docs/WORKSHOP.md`. It does not authorize an assembly constraint solver,
-closed kinematic loops, contact, motion studies, or more joint kinds.
+Earlier decisions still stand where they do not conflict: September 2026
+(static sourced assemblies, electronics, drawings), 2026-11-21 (the bounded
+2D sketch solver; the component tree with RIGID / REVOLUTE / SLIDER holds).
+The sketch solver still has no arcs, tangency or splines; extending it is the
+next sketch-side step and needs no new decision. Not authorized yet: an
+assembly constraint solver, CAM, simulation, sheet metal. Mesh documents
+(STL/OBJ/PLY/...) and frame documents (`.aluframe`) keep their own editors.
 
 ## Geometry rules
 
 - UI and command code submit typed operations through the Photon Geometry
   boundary; never scatter direct third-party-kernel calls through the app.
+- OpenCASCADE types appear only in `src/cad/kernel.hpp` and
+  `src/cad/kernel_*.cpp`. The app talks to `cad::Document`, `cad::Model` and
+  `cad::Evaluator` (`src/cad/model.hpp`), which name no kernel type.
+- In an exact document the timeline is the source of truth; `emesh_` is its
+  tessellation and is never edited directly. Every commit is a candidate
+  timeline, evaluated, published with one undo step. A new feature that does
+  not build is refused; an edit that breaks a later feature is published and
+  the failure is named in the timeline (Fusion's rule, made visible).
+- Faces and edges are referenced by topological name (`cad::FaceRef`,
+  `cad::EdgeRef`), never by index; names come from feature history. Add a
+  naming test for every new feature kind.
 - Canonical operation intent and future canonical geometry use double
   precision. Single-precision render meshes are derived caches.
 - Preserve stable body/face/edge identity for unaffected geometry.
@@ -71,8 +80,11 @@ closed kinematic loops, contact, motion studies, or more joint kinds.
   permissive component evaluates an operation.
 - New geometry dependencies must be isolated behind adapters, pinned to a
   reviewed version, and accompanied by a license/redistribution note.
-- Manifold is the planned solid-mesh evaluator; Clipper2 is planned for 2D
-  clipping/offset only; OpenCASCADE is currently the STEP/IGES bridge.
+- Manifold is the solid-mesh evaluator for mesh documents; Clipper2 is for
+  2D clipping/offset only; OpenCASCADE (LGPL-2.1 with exception, already
+  vendored and pinned at V7_9_1 under `third_party/occt`) is the exact
+  B-rep kernel and the STEP/IGES bridge. A build without it still works as a
+  mesh editor; exact documents then report that they cannot evaluate.
 - Do not use Clipper2 triangulation without independent adversarial validation.
 - Do not add GPL or other product-affecting copyleft code without explicit
   authorization.
@@ -80,6 +92,28 @@ closed kinematic loops, contact, motion studies, or more joint kinds.
   `assets/imperfections/LICENSE-NOTE.md`.
 
 ## Current implementation facts
+
+- `src/cad/` is the exact modeling core, pure apart from the kernel files:
+  `expr.*` (typed values and named parameters), `document.*` (the timeline:
+  every feature kind, references, bodies named by the feature that made
+  them), `document_json.*` (`.carbon`, schema `2photon.carbon/v1`),
+  `model.hpp` (the evaluated model, the incremental `Evaluator`),
+  `kernel_naming.cpp` (topological names and their resolution),
+  `kernel_sketch.cpp` (sketches as exact edges, profiles and regions, planes,
+  axes, curves), `kernel_features.cpp` (every feature), `kernel_model.cpp`
+  (model queries, tessellation, STEP/IGES/BREP/STL exchange) and
+  `kernel_stub.cpp` (no-OCCT builds). Tests: `cad_test`; headless reader and
+  converter: `cad_check file.carbon [--trace] [--step out.step]`.
+- `src/editor_cad.cpp` is the app side: `cad_commit`, the translation of the
+  mesh commands into features (`cad_commit_geom_op`, `cad_commit_edit`,
+  `cad_delete_selection`, the sketch hooks), the exact tools (`CadTool`,
+  `Cmd::Cad`), the command line (`run_command`), the timeline and feature
+  editor, the browser, and `carbon_cad` agent status. A blank window is an
+  exact document unless `CARBON_MESH_DOCUMENT` is set; W on an empty exact
+  document gives way to a frame document. On screen:
+  `tools/carbon_review_session.py --scenario cad`.
+- `EditMesh::Face::seed` keeps the exact face a viewport face came from;
+  `cad_face_of` / `cad_edge_ref_of` turn picks into references.
 
 - `EditMesh` in `src/edit_mesh.*` is currently the editable welded triangle
   model with logical faces, feature edges, and persistent solid IDs.
@@ -146,19 +180,20 @@ facts change.
 
 ## Immediate implementation priority
 
-Follow the order in `GEOMETRY.md`:
+The exact core is the product now. In order:
 
-1. Operation/revision boundary, failure codes, validation, benchmarks.
-2. Lightweight 2D profiles and offsets.
-3. Extrude Add/Cut/Intersect behind a robust adapter.
-4. Hole, pocket, slot, boss, tab, and planar PushPull conveniences.
-5. Straight-edge chamfer and analytic metadata retention.
-6. Then the approved TARGET roadmap, `GEOMETRY.md` P5–P10: construction
-   geometry and snaps, threads and fasteners, editable operations, the
-   derived modifier pass, inspection and repair, hand-off exports.
+1. Sketch fidelity: arcs, tangency, splines and symmetry in the solver;
+   projecting body edges into a sketch; region picking in the viewport.
+2. Off-thread evaluation with the previous model shown until the new one is
+   ready (fillets and shells on large parts exceed the frame budget).
+3. Live feature previews (drag a depth, see the fillet) evaluated on a
+   worker and drawn as disposable meshes.
+4. Exact technical drawings (hidden-line removal from the exact bodies).
+5. Exact bodies in Workshop assemblies; `.carbon-part` and mesh bodies as
+   timeline features, so no document kind needs its own editor.
 
-Avoid polishing a broad collection of half-working operations. Finish and
-validate one vertical slice before starting the next.
+Earlier mesh-side roadmap items (threads, finishing pass, inspection) carry
+over; build them on exact bodies first.
 
 ## Coding and verification
 
@@ -173,6 +208,7 @@ validate one vertical slice before starting the next.
 ```sh
 cmake --build build -j
 ./build/edit_test
+./build/cad_test
 ```
 
 - Run `git diff --check` before handoff.

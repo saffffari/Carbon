@@ -275,6 +275,7 @@ bool App::sketch_set_plane(int plane) {
         hint_ = "FINISH OR DISCARD THE SKETCH BEFORE CHANGING PLANE";
         return false;
     }
+    if (cad_mode_) return cad_pin_origin(plane, 0.0);
     sketch::PlaneRef ref;
     ref.kind = sketch::PlaneKind::Origin;
     ref.axis = plane;
@@ -299,6 +300,18 @@ void App::sketch_finish_path(std::vector<glm::dvec2> path, bool closed) {
 
 bool App::sketch_pin_plane() {
     if (sketch_active_) return true;
+    if (cad_mode_) {
+        const int face = emesh_.empty() ? -1 : pick(EditMode::Face);
+        if (face >= 0 && (uint32_t)face < emesh_.faces.size() && emesh_.faces[face].planar &&
+            cad_pin_face(face))
+            return true;
+        glm::vec3 ro, rd;
+        cursor_ray(&ro, &rd);
+        double height = 0.0;
+        if (cur_snap_.valid()) height = cur_snap_.point.z;
+        else if (std::fabs(rd.z) <= 1e-6f || -ro.z / rd.z <= 0.0f) return false;
+        return cad_pin_origin(0, height);
+    }
 
     // Planar face under the cursor pins its plane (and remembers the body so
     // Extrude knows what to union into / cut from).
@@ -616,6 +629,18 @@ void App::plane_pick_click() {
     const double typed = numbuf_.empty() ? 0.0 : std::strtod(numbuf_.c_str(), &tail);
     if (!numbuf_.empty() && (!tail || *tail || !std::isfinite(typed))) {
         hint_ = "ENTER A FINITE OFFSET IN DOCUMENT UNITS";
+        return;
+    }
+    if (cad_mode_) {
+        bool ok = false;
+        if (plane_hover_face_ >= 0) ok = cad_pin_face(plane_hover_face_);
+        else if (plane_hover_axis_ >= 0) ok = cad_pin_origin(plane_hover_axis_, typed * (double)unit_scale());
+        else hint_ = "SKETCH: POINT AT XY / XZ / YZ OR A FLAT FACE";
+        if (ok) {
+            const std::string h = hint_;
+            cancel_command(false);
+            hint_ = h;
+        }
         return;
     }
     sketch::PlaneRef ref;
@@ -1219,6 +1244,10 @@ bool App::sketch_idle_enter() {
 // ---------------------------------------------------------------------------
 
 void App::extrude_commit(double distance) {
+    if (cad_mode_) {
+        cad_extrude_commit(distance);
+        return;
+    }
     using sketch::FeatureMode;
     if (!extrude_through_ && (!std::isfinite(distance) || distance == 0.0)) {
         hint_ = "EXTRUDE: DISTANCE MUST BE NON-ZERO";

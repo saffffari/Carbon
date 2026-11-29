@@ -2,18 +2,60 @@
 
 ## Product thesis
 
-Carbon is the fastest path from an existing part to a small manufacturing
-change. It is not a general CAD environment.
+Carbon is both Rhino and Fusion (Alex, 2026-11-29), and it still feels like
+an instrument: no workbenches to activate, no setup dialogs, no modes to
+enter before touching geometry.
 
 > Open anything. Select the problem. Type the change. Save. Never "enter CAD."
 
-The application should feel closer to a camera, instrument, or hand tool than
-an engineering suite. There are no workbenches to activate, trees to rebuild,
-or setup dialogs before the user can touch geometry.
+From Rhino it takes the **command line** (type any command, by its Rhino or
+Fusion name), free **NURBS curves and surfaces**, and direct moves that just
+happen. From Fusion it takes the **timeline** (every change is a feature you
+can click, retype, suppress or roll back to), constrained **sketches on
+faces**, solid features, and **named parameters**. Neither tradition's
+menus come along: one selection, one command, one number, and Enter is
+still the whole interaction.
 
-The product wins when a modification that would require launching and
-navigating a full CAD system becomes one selection, one command, one number,
-and Enter.
+## Timeline and command line
+
+**CURRENT (2026-11-29).** A blank window is an exact document.
+
+1. **The command line** sits at the top of the viewport, beside the axes
+   strip. `Space` puts the cursor there; letters complete to commands
+   (`bo` → BOX, `fil` → FILLET, `interpcrv` → CURVE), arrows choose, `Enter`
+   runs, an empty `Enter` repeats the last command. While a command runs the
+   same field takes its value, and the value may be an expression that names
+   parameters (`len / 2`). `name = expression` defines or retypes a
+   parameter from anywhere. The line to its right is the prompt: what the
+   running command wants, in orange, or the last status.
+2. **The timeline** runs along the bottom of the viewport: one small chip
+   per feature in order (`BX SK EX FI SH ...`, two letters, the full name in
+   the tooltip), and a white bar, the marker, after the last active one.
+   `|< < > >|` move the marker; features after it are rolled back (dim). A
+   click selects a chip (orange) and lights up the bodies it made; a
+   double-click on a sketch reopens it; right-click offers edit, suppress,
+   roll back here, delete. A failed feature is red with a red underline and
+   says why on hover; a suppressed one is struck through.
+3. **The feature editor** opens at the bottom right when a chip is
+   selected: every number of the feature as a text cell (type `12`, or
+   `len`, or `len / 2 + 3`), its settings as rows of words (DIST SYM TWO
+   THRU; NEW JOIN CUT INTER), and SUPPRESS / ROLL BACK HERE / DELETE.
+   Enter replays. Nothing is a modal dialog.
+4. **The browser** replaces the object list in the sidebar: the document,
+   its PARAMETERS (and a row to type a new one), its BODIES (an eye each,
+   volume or SURFACE), its SKETCHES & CURVES, and the EXACT TOOLS by name.
+5. **The mesh commands keep their hands.** Q sketches on a face, E extrudes,
+   X chamfers, D drills, P push-pulls, U combines, the gumball moves; in an
+   exact document each of those commits a feature. New keys: `Shift+F`
+   fillet, `Shift+S` shell, `Shift+R` revolve, `Shift+W` sweep, `Shift+L`
+   loft, `Shift+B` box, `Shift+C` curve.
+
+Rules that keep this an instrument: a new feature that cannot be built is
+refused and nothing changes; an edit that breaks a later feature is
+published, the broken chip turns red and says why, and `Ctrl+Z` takes it
+back; orange stays selection (the selected chip, the picked curve); the
+timeline and the command line are solid neutral panels with one hairline,
+like everything else.
 
 ## Interaction contract
 
@@ -92,7 +134,8 @@ the only orange is the selected entity. `Esc` backs out one step at a time
 
 ### Operations are surgical
 
-The primary modeling vocabulary is:
+In a mesh document (STL, OBJ, PLY, a STEP file opened for viewing) the
+primary modeling vocabulary is:
 
 - Offset or PushPull a supported face.
 - Add, Cut, or Intersect an extruded profile.
@@ -133,8 +176,11 @@ files.
 
 ## Product boundaries
 
-Carbon is designed for high-frequency minor edits such as hole clearance,
-face offsets, pockets, slots, tabs, stock removal, trimming, and chamfers.
+Since 2026-11-29 Carbon is a full modeler in exact documents (see "Timeline
+and command line" and GEOMETRY.md "Exact modeling core"); the paragraphs
+below describe the mesh editor, which keeps its narrow scope. It is designed
+for high-frequency minor edits such as hole clearance, face offsets,
+pockets, slots, tabs, stock removal, trimming, and chamfers.
 
 The approved September 2026 extension includes static sourced assemblies,
 electronics inspection, technical drawing hand-off and bounded native NURBS

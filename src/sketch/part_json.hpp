@@ -13,6 +13,11 @@ namespace photon::sketch {
 
 constexpr const char* kPartSchema = "2photon.carbon-part/v1";
 
+// One sketch as JSON (points, entities, relations, id counters). Loading
+// re-solves and refuses a sketch whose relations cannot be satisfied.
+alu::JValue sketch_to_json(const Sketch& sketch);
+bool sketch_from_json(const alu::JValue& value, Sketch* out, std::string* error = nullptr);
+
 alu::JValue part_to_json(const Part& part);
 bool part_from_json(const alu::JValue& value, Part* out, std::string* error = nullptr);
 

@@ -45,6 +45,10 @@ endif()
 # local minimal build (see README) is preferred over a system install.
 list(APPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/third_party/occt")
 find_package(OpenCASCADE QUIET)
+# Toolkits the importer and the exact modeling kernel (src/cad/kernel_*.cpp) use.
+set(SIXP_OCCT_LIBS TKDESTEP TKDEIGES TKDESTL TKMesh TKTopAlgo TKBRep TKernel TKMath TKG2d
+  TKG3d TKGeomBase TKGeomAlgo TKXSBase TKShHealing TKPrim TKBO TKBool TKFillet TKOffset TKFeat)
+file(GLOB SIXP_CAD_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/cad/*.cpp)
 
 FetchContent_Declare(vk_bootstrap
   GIT_REPOSITORY https://github.com/charles-lunarg/vk-bootstrap
@@ -439,11 +443,31 @@ if(OpenCASCADE_FOUND)
   message(STATUS "carbon: OpenCASCADE ${OpenCASCADE_VERSION} found — STEP import enabled")
   target_compile_definitions(carbon PRIVATE SIXP_HAS_OCCT)
   target_include_directories(carbon PRIVATE ${OpenCASCADE_INCLUDE_DIR})
-  target_link_libraries(carbon PRIVATE TKDESTEP TKDEIGES TKMesh TKTopAlgo TKBRep TKernel TKMath TKG3d TKXSBase TKShHealing)
+  target_link_libraries(carbon PRIVATE ${SIXP_OCCT_LIBS})
   set_target_properties(carbon PROPERTIES BUILD_RPATH "${OpenCASCADE_LIBRARY_DIR}")
 else()
-  message(STATUS "carbon: OpenCASCADE not found — building without STEP import")
+  message(STATUS "carbon: OpenCASCADE not found — building without STEP import or exact modeling")
 endif()
+
+# Exact modeling core (GEOMETRY.md "Exact modeling core"): the timeline
+# document, typed expressions and the OpenCASCADE kernel adapter. cad_test is
+# the headless contract; cad_check replays a .carbon file, prints its
+# timeline and bodies, and converts it (--step / --iges / --stl / --brep).
+foreach(CARBON_CAD_TOOL cad_test cad_check)
+  add_executable(${CARBON_CAD_TOOL} tools/${CARBON_CAD_TOOL}.cpp ${SIXP_CAD_SOURCES}
+    ${SIXP_SKETCH_SOURCES} ${SIXP_GEOM_SOURCES} src/alu/jsonio.cpp src/edit_mesh.cpp
+    src/primitives.cpp)
+  target_include_directories(${CARBON_CAD_TOOL} PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_compile_definitions(${CARBON_CAD_TOOL} PRIVATE
+    GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
+  target_link_libraries(${CARBON_CAD_TOOL} PRIVATE glm::glm manifold::manifold)
+  if(OpenCASCADE_FOUND)
+    target_compile_definitions(${CARBON_CAD_TOOL} PRIVATE SIXP_HAS_OCCT)
+    target_include_directories(${CARBON_CAD_TOOL} PRIVATE ${OpenCASCADE_INCLUDE_DIR})
+    target_link_libraries(${CARBON_CAD_TOOL} PRIVATE ${SIXP_OCCT_LIBS})
+    set_target_properties(${CARBON_CAD_TOOL} PROPERTIES BUILD_RPATH "${OpenCASCADE_LIBRARY_DIR}")
+  endif()
+endforeach()
 
 # Headless STEP/IGES ingestion benchmark. This deliberately links only the
 # importer and editable mesh path: Vulkan, GLFW, item24 SQLite, and the Carbon

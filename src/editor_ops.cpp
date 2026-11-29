@@ -68,6 +68,8 @@ static void selected_bodies(const App&, const EditMesh& em,
 
 bool App::commit_geom_op(const geom::GeometryOp& op, const std::string& ok_hint,
                          const EditMesh* base) {
+    // An exact document commits the same command as a timeline feature.
+    if (cad_mode_) return cad_commit_geom_op(op, ok_hint);
     EditMesh snapshot = base ? *base : emesh_;
     geom::OperationResult r = geom::evaluate(snapshot, op);
     if (!r.ok()) {

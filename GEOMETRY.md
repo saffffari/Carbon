@@ -6,18 +6,129 @@ Implementation status is explicit: **CURRENT** describes code that exists;
 
 ## Mission
 
-Photon Geometry is a narrow manufacturing-edit system, not a general CAD
-kernel. It exists to make a small set of common changes to existing parts with
-extreme speed and predictable behavior.
+Photon Geometry is Carbon's geometry layer. Since 2026-11-29 it has two
+halves: the **exact modeling core** (`src/cad/`, a feature timeline over
+exact B-rep bodies, evaluated by OpenCASCADE) that makes Carbon both Rhino
+and Fusion, and the **mesh editor** (`EditMesh` + Manifold) that keeps
+editing what only exists as triangles. Owning it still means owning the
+document model, operation semantics, topology identity, validation behavior
+and interaction latency; the kernel evaluates, Carbon decides.
 
-The system must support the product loop:
+The product loops:
 
 > Open anything. Select the problem. Type the change. Save.
+
+> Sketch, constrain, extrude, fillet, shell; retype anything later.
+
+> Curve through points, loft, sweep, patch, join, thicken.
 
 Owning Photon Geometry means owning the document model, operation semantics,
 topology identity, validation behavior, interaction latency, and product
 economics. It does not require reimplementing every low-level computational
 geometry algorithm.
+
+## Exact modeling core
+
+**CURRENT (2026-11-29).** Alex: "fully rework and overhaul Carbon. I want it
+to be both Rhino and Fusion." This section is the contract for exact
+documents. Code: `src/cad/` (pure data and the kernel adapter) and
+`src/editor_cad.cpp` (the app). Tests: `cad_test` (headless contract),
+`tools/carbon_review_session.py --scenario cad` (the same through real
+pointer and keyboard events). `cad_check` replays a `.carbon` headless.
+
+### Document
+
+A `cad::Document` is an ordered timeline of features, named parameters,
+document units, a rollback marker and per-body display styles. Every number
+a feature holds is an `Expr`: the text typed (`40`, `len / 2 + 3`, `15 deg`)
+and its last value in millimetres or degrees. Parameters are Exprs that may
+name each other; cycles and unknown names fail by name. Bare numbers are
+document units in lengths and degrees in angles.
+
+Feature kinds (append-only numbering in the file):
+
+| Family | Features |
+|---|---|
+| Sketch | Sketch (plane reference + `sketch::Sketch` + fixed loops) |
+| Solid from profile | Extrude (distance, symmetric, two sides, through all; taper; new body / join / cut / intersect), Revolve, Sweep, Loft |
+| Modify | Fillet, Chamfer, Shell, Draft, Hole (simple, counterbore, countersink), Press Pull, Delete Face (remove and heal), Split |
+| Bodies | Combine (join / cut / intersect, keep tools), Mirror, Pattern (linear, circular), Move (copy), Delete, Import (exact STEP/IGES/BREP stored as BREP text) |
+| Primitives | Box, Cylinder, Sphere, Cone, Torus |
+| Curves (Rhino) | Interpolated, control-point, polyline, circle, arc, helix |
+| Surfaces (Rhino) | Loft, Sweep1, Sweep2, Revolve, Extrude curve, Planar, Patch, Edge surface, Offset; Join (sew, closed becomes solid), Cap, Thicken |
+
+A body is named by the feature that made it and a piece index (`B3`,
+`B3.1`), never by a list index. Join / Cut / Intersect keep the target's
+key; Combine consumes its tools unless told to keep them.
+
+### Names
+
+Every exact face has a stable name derived from history, and every
+reference to a face or edge stores that name plus a point hint:
+
+- A face keeps the name of the face it was modified from. A face a feature
+  creates is named by that feature: `F3.side.L2` (extruded from sketch line
+  L2), `F3.end`, `F7.fillet.<edge>`, `F9.inner.<face>`, `F12.h0.wall`.
+- A face that split becomes `name#k`, pieces in positional order; faces that
+  merged keep the oldest name.
+- An edge is named by its faces, sorted: `F1.front|F1.top`; repeats get
+  `#k`.
+- Resolution tries the exact name, then the name without piece tags or as a
+  prefix, choosing by the hint point. A reference that cannot be resolved
+  fails its feature with the name in the message (`EDGE ... IS GONE`).
+
+### Evaluation and publication
+
+`cad::Evaluator` replays the active features (before the marker) in order,
+caching the state after each one by a content hash, so retyping a late
+feature replays only from there. A feature that fails leaves the state as
+it was and the rest still evaluates. Results are validated (BRepCheck plus
+ShapeFix when fixable; inside-out solids are turned right way out;
+single-solid compounds are unwrapped).
+
+In the app every change is a candidate document: resolve parameters,
+evaluate, then publish document, model and tessellation together as one undo
+step. A **new** feature that does not build is refused and nothing changes.
+An **edit** that breaks a later feature is published and the failure is
+shown on its timeline chip and in the status line; `Ctrl+Z` takes it back.
+
+Evaluation runs on the interaction thread (TARGET: a worker, with the last
+model shown until the next is ready).
+
+### The mesh commands in an exact document
+
+The interaction is unchanged; the commit is a feature: Chamfer (X) →
+Chamfer, Hole (D) → Hole on the picked face, PushPull (P) → Press Pull,
+booleans (U) → Combine, Mirror / Split / patterns → their features, Inset →
+a sketch on the face plus an Extrude, the gumball / M / R / S / C → Move
+(whole bodies), Delete → Delete (objects) or Delete Face (faces). A sketch
+pinned with Q references the face by name, so it follows the face.
+
+### Persistence and exchange
+
+`.carbon` is JSON, schema `2photon.carbon/v1`, millimetres and degrees: the
+parameters, the timeline, the marker, body styles; imports carry their BREP
+text so the file stands alone. It stores no mesh. Loading validates every
+feature and refuses inputs that name a later feature. Save writes beside
+the file and renames over it; Save As never replaces.
+
+Exact export: STEP AP214 (mm), IGES, BREP; STL is tessellated from the exact
+bodies at export quality. A STEP/IGES file still opens through the fast
+cached mesh viewer; the first exact tool imports it as an Import feature and
+says so (picks made on the mesh view are made again on the exact view).
+
+### Known limits (visible in the UI)
+
+- Sketch entities are lines, circles and slots (exact), plus fixed loops;
+  no arcs, tangency or splines in the solver yet.
+- Profile regions: with no picks, the even-odd rule over closed loops; loops
+  that cross or branch are split into regions by the kernel. Region picking
+  in the viewport is TARGET.
+- Fillets and chamfers are constant; draft is a single angle; holes record a
+  thread designation but model no thread.
+- No live feature preview yet: a feature is seen when it is committed.
+- Exact documents are single-part: rails (`.aluframe`) and Workshop
+  assemblies stay in their own documents for now.
 
 ## Scope
 
@@ -174,15 +285,16 @@ import; it never silently alters a committed document.
 
 ### Explicit non-goals
 
-- Recreating Parasolid, OpenCASCADE, Rhino, or Fusion feature-for-feature.
-- Arbitrary trimmed NURBS solid construction or continuity-controlled surfacing;
-  a bounded native untrimmed patch authoring module is now approved.
-- General loft, sweep, shell, draft, or variable-radius blend support.
-- Deep parametric feature history and dependency solving. The approved
-  sketch-feature list is flat, ordered and replayed whole.
-- A general geometric constraint solver. The approved solver covers one 2D
-  sketch of lines, circles and slots with ten relation kinds; arcs, tangency,
-  splines, symmetry, patterns and 3D/assembly constraints are not in it.
+Superseded in part on 2026-11-29: general NURBS surfacing, loft / sweep /
+shell / draft and a feature timeline with history are now in scope (see
+"Exact modeling core"). What remains out:
+
+- Recreating Parasolid, OpenCASCADE, Rhino, or Fusion feature-for-feature;
+  Carbon takes the loops, not the menus.
+- Variable-radius blends and continuity-controlled (G2) surfacing tools.
+- A 3D / assembly constraint solver. The sketch solver is 2D and covers
+  lines, circles and slots with ten relation kinds; arcs, tangency, splines
+  and symmetry are the next step for it.
 - A reorderable, user-extensible modifier or node system.
 - Sheet-metal unfolding.
 - A general assembly constraint solver, simulation or CAM toolpaths in this
@@ -203,7 +315,15 @@ Fusion-class tools.
 
 | Area | Status | Contract |
 |---|---|---|
-| `EditMesh` welded mesh and logical topology | CURRENT | Editable CPU mesh; persistent object IDs; logical faces and feature edges |
+| Exact timeline document (`cad::Document`) | CURRENT | Features, Expr values, named parameters, marker, body styles; `.carbon` v1 |
+| Exact kernel adapter (OpenCASCADE) | CURRENT | Only in `src/cad/kernel_*.cpp`; every feature kind above; validation and fixing |
+| Topological naming | CURRENT | History-derived face names, edge names from faces, hint-point resolution; survives upstream retypes in `cad_test` |
+| Incremental evaluation | CURRENT | Prefix cache by content hash; failed features leave state unchanged |
+| Command line, timeline, feature editor, browser | CURRENT | `src/editor_cad.cpp`; Space opens the command line; Rhino and Fusion command names |
+| Exact STEP/IGES/BREP export, exact STEP import | CURRENT | STEP AP214 mm; imports stored as BREP text in `.carbon` |
+| Off-thread evaluation and live previews | TARGET | Evaluation is synchronous on the interaction thread |
+| Sketch arcs, tangency, splines | TARGET | Kernel takes exact arcs; the solver does not have them yet |
+| `EditMesh` welded mesh and logical topology | CURRENT | Editable CPU mesh; persistent object IDs; logical faces and feature edges; in exact documents the derived tessellation |
 | STEP/IGES import | CURRENT | OpenCASCADE tessellation with B-rep face/solid IDs retained |
 | `GeometryOp` boundary and evaluator | CURRENT | Typed ops + stable failure codes in `src/geom/`; `geom::evaluate` is pure, validated, timed; UI never calls Manifold directly |
 | Robust 3D booleans and extrusion | CURRENT | Manifold v3.5.2 (pinned) behind the adapter; face/material provenance via faceID; face coalescing preserves selection identity |
@@ -245,7 +365,7 @@ Fusion-class tools.
 | Import auto-repair | TARGET | Silent repair with status report; fail closed to view-only |
 | Hand-off exports | TARGET | DXF face outline, text engrave, headless conversion CLI |
 | Hollow for printing | OPTIONAL | Mesh-backed SDF offset, always labeled |
-| Exact supported STEP export | FUTURE | Bridge through OpenCASCADE or an optional precision backend |
+| Exact supported STEP export | CURRENT | From exact documents (see above); mesh documents still export meshes only |
 | Parasolid backend | OPTIONAL | Must not block or define the core product |
 
 ## Canonical document

@@ -185,6 +185,32 @@ void App::finish_inserted_item(EditMesh loaded,
         hint_ = "ITEM CAD LOAD FAILED: EMPTY GEOMETRY";
         return;
     }
+    // An exact document takes the vendor STEP as an exact Import feature: the
+    // part can be moved, cut, filleted and exported like anything drawn here.
+    if (cad_mode_) {
+        cad::ImportF im;
+        std::string err;
+        if (!cad::import_file(request.path, &im, &err)) {
+            hint_ = "ITEM CAD: " + err;
+            return;
+        }
+        cad::Document d = cad_doc_;
+        cad::Feature f{0, "", false, im};
+        if (!request.item_name.empty()) {
+            std::string name;
+            for (char ch : request.item_name)
+                if (std::isalnum((unsigned char)ch)) name.push_back(ch);
+            if (!name.empty()) f.name = name.substr(0, 32);
+        }
+        const uint32_t id = d.add(std::move(f));
+        if (cad_commit(std::move(d), "INSERTED " + (request.item_name.empty() ? std::string("ITEM") : request.item_name), id)) {
+            edit_mode_ = sel_kind_ = EditMode::Object;
+            for (uint32_t i = 0; i < (uint32_t)cad_ev_.model.bodies().size(); ++i)
+                if (cad_ev_.model.bodies()[i].key.feature == id) sel_.push_back(i);
+            if (request.begin_move && !sel_.empty()) start_command(Cmd::Move);
+        }
+        return;
+    }
     backup_ = emesh_;
     push_undo();
     const std::uint32_t first_solid = emesh_.solid_count;

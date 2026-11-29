@@ -32,7 +32,7 @@ W, H = 1600, 1000  # logical window size for every scenario
 
 
 class Session:
-    def __init__(self, binary, out, model=""):
+    def __init__(self, binary, out, model="", extra_env=None):
         self.out = Path(out)
         self.out.mkdir(parents=True, exist_ok=True)
         self.tmp = Path(tempfile.mkdtemp(prefix="carbon-review-"))
@@ -47,6 +47,7 @@ class Session:
             "CARBON_WINDOW_SIZE": f"{W}x{H}",
             "CARBON_NO_FOCUS": "1",
         })
+        env.update(extra_env or {})
         args = [str(binary)] + ([model] if model else [])
         self.log = open(self.out / "carbon.log", "w")
         self.proc = subprocess.Popen(args, env=env, stdout=self.log, stderr=subprocess.STDOUT,
@@ -1042,10 +1043,239 @@ def scenario_components(s):
     check(parents[diffuser] == engine, "the diffuser is still carried by LIGHT ENGINE in the records")
 
 
+def scenario_cad(s):
+    """The exact timeline, Rhino and Fusion at once, with real pointer and keys:
+    the command line makes a box; a sketch on its top face cuts a hole
+    through; Shift+F fillets an edge; a parameter typed on the command line
+    drives the box length from the timeline and the hole and fillet follow;
+    Shift+S shells it; the marker rolls back and forward; Ctrl+Z undoes; a
+    NURBS curve through four clicks is extruded into a surface and thickened
+    into a solid; a revolve on XZ; exact STEP export and .carbon save, and the
+    saved file replays headless through cad_check."""
+    import math
+    import subprocess
+    c = s.c
+
+    def cad():
+        return c.call("carbon_cad")
+
+    def check(cond, what):
+        line = ("ok   " if cond else "FAIL ") + what
+        s.notes.append(line)
+        print(line, flush=True)
+        if not cond:
+            raise RuntimeError(what)
+
+    def command(text):
+        """Space, type a command-line entry, Enter: the Rhino way in."""
+        c.key("space")
+        c.frames(2)
+        c.type_text(text)
+        c.frames(2)
+        c.key("enter")
+        c.frames(4)
+
+    def target(name):
+        t = cad()["targets"]
+        if name not in t:
+            raise RuntimeError(f"no click target {name!r}; this frame has {sorted(t)[:50]}")
+        c.click(*t[name])
+        c.frames(3)
+
+    def mode(want):
+        for _ in range(4):
+            if cad()["edit_mode"] == want:
+                return
+            c.key("tab")
+            c.frames(2)
+        check(cad()["edit_mode"] == want, f"Tab reaches {want} mode")
+
+    def features():
+        return {f["name"]: f for f in cad()["features"]}
+
+    def solid_volume():
+        return sum(b["volume"] for b in cad()["bodies"] if b["kind"] == "solid")
+
+    time.sleep(1.5)
+    c.call("carbon_cancel")
+    s.shot("blank", "a blank document is an exact timeline: command line top, timeline bottom")
+    check(cad()["exact"] and cad()["kernel"], "blank document is exact and the kernel is built in")
+
+    # --- the command line: BOX ---------------------------------------------------------
+    c.key("space")
+    c.frames(2)
+    c.type_text("bo")
+    c.frames(3)
+    s.shot("completions", "Space, 'bo': the command line completes BOX")
+    for _ in "bo":
+        c.key("backspace")
+    c.key("escape")
+    c.frames(2)
+    command("box")
+    check(cad()["tool"] == "BOX", "BOX from the command line asks for its corner")
+    c.world_click([0.0, 0.0, 0.0])
+    for v in ["60", "40", "20"]:
+        c.type_text(v)
+        c.key("enter")
+        c.frames(3)
+    check(abs(solid_volume() - 48000) < 1e-6, "60 x 40 x 20 box from three typed sizes")
+
+    # --- Fusion: sketch on the top face, cut a hole through ----------------------------
+    c.key("q")
+    c.frames(4)
+    c.world_click([30.0, 20.0, 20.0])
+    c.frames(4)
+    check(cad()["sketch_open"], "Q, then the top face, pins a sketch there")
+    c.key("k")
+    c.world_click([30.0, 20.0, 20.0])
+    c.world_click([36.0, 20.0, 20.0])
+    c.frames(4)
+    c.key("e")
+    c.frames(4)
+    target("mode:cut")
+    target("mode:through")
+    s.shot("cut", "E with CUT and THROUGH: the circle will go through")
+    c.key("enter")
+    time.sleep(0.5)
+    f = features()
+    check(f["Sketch1"]["state"] == "ok" and f["Extrude1"]["state"] == "ok", "sketch and extrude are timeline features")
+    hole = 48000 - solid_volume()
+    check(500 < hole < 4000, f"the cut removed a cylinder ({hole:.1f} mm3)")
+
+    # --- fillet an edge --------------------------------------------------------------------
+    mode("edge")
+    c.world_click([30.0, 0.0, 20.0])
+    c.frames(3)
+    check(c.status()["selection_kind"] == "edge" and c.status()["selection"], "the top front edge is selected")
+    c.key("f", mods=1)
+    c.frames(3)
+    c.type_text("3")
+    c.key("enter")
+    time.sleep(0.4)
+    check(features().get("Fillet1", {}).get("state") == "ok", "Shift+F, 3, Enter: Fillet1 in the timeline")
+    before = solid_volume()
+    s.shot("fillet", "R3 fillet, exact; the timeline reads BX SK EX FI")
+
+    # --- a parameter drives the box from the timeline ---------------------------------------
+    command("len = 80")
+    check(any(p["name"] == "len" and abs(p["value"] - 80) < 1e-9 for p in cad()["parameters"]),
+          "'len = 80' on the command line defines a parameter")
+    mode("object")
+    target("cad:chip:Box1")
+    c.frames(4)
+    target("cad:field:length")
+    c.type_text("len")
+    c.key("enter")
+    time.sleep(0.5)
+    f = features()
+    check(all(x["state"] == "ok" for x in f.values()), "after the retype every feature still builds")
+    # 20 more mm of box, less the R3 fillet's corner along those 20 mm
+    grown = before + 20 * 40 * 20 - (1 - math.pi / 4) * 9 * 20
+    check(abs(solid_volume() - grown) < 0.5, "the box grew by 20 mm; the hole and the fillet followed by name")
+    c.key("z")
+    c.frames(30)
+    s.shot("parameter", "Box1 length = len (80): replayed; hole and fillet kept")
+
+    # --- shell, opening the front face ----------------------------------------------------------
+    mode("face")
+    c.world_click([60.0, 0.0, 8.0])
+    c.frames(3)
+    c.key("s", mods=1)
+    c.frames(3)
+    c.type_text("2")
+    c.key("enter")
+    time.sleep(0.6)
+    check(features().get("Shell1", {}).get("state") == "ok", "Shift+S, 2: shelled with the front face open")
+    shelled = solid_volume()
+    s.shot("shell", "2 mm walls; the front face opened")
+    check(shelled < 0.5 * grown, f"the shell is hollow ({shelled:.0f} of {grown:.0f} mm3 left)")
+
+    # --- the marker -------------------------------------------------------------------------------
+    target("cad:back")
+    time.sleep(0.4)
+    check(cad()["marker"] == len(cad()["features"]) - 1 and solid_volume() > shelled,
+          "one step back: the shell is rolled back")
+    s.shot("rolled-back", "the marker sits before Shell1")
+    target("cad:end")
+    time.sleep(0.4)
+    check(abs(solid_volume() - shelled) < 1e-3, "to the end again: shelled")
+    c.key("z", mods=2)
+    time.sleep(0.4)
+    check(cad()["marker"] == len(cad()["features"]) - 1, "Ctrl+Z undoes the marker move")
+    c.key("z", mods=3)
+    time.sleep(0.4)
+    check(cad()["marker"] == len(cad()["features"]), "Ctrl+Shift+Z redoes it")
+
+    # --- Rhino: a NURBS curve, a surface, a thickened solid ---------------------------------------
+    mode("object")
+    command("curve")
+    for p in [[0.0, -30.0, 0.0], [25.0, -50.0, 0.0], [50.0, -30.0, 0.0], [75.0, -50.0, 0.0]]:
+        c.world_click(p)
+        c.frames(2)
+    c.key("enter")
+    c.frames(4)
+    curve = [x for x in cad()["features"] if x["kind"] == "CURVE"]
+    check(curve and curve[-1]["state"] == "ok", "a NURBS curve through four clicked points")
+    mid = [x for x in cad()["curves"] if x["feature"] == curve[-1]["id"]][0]["mid"]
+    command("extrudecrv")
+    c.world_move(mid)
+    c.frames(4)
+    c.world_click(mid)
+    c.type_text("25")
+    c.key("enter")
+    time.sleep(0.4)
+    srf = [b for b in cad()["bodies"] if b["kind"] == "surface"]
+    check(len(srf) == 1 and srf[0]["area"] > 25 * 75, "EXTRUDECRV: the curve swept up 25 mm is a surface")
+    s.shot("surface", "Rhino side: a curve through four points, extruded into a surface")
+    target("cad:body:" + srf[0]["name"])
+    command("thicken")
+    c.type_text("2")
+    c.key("enter")
+    time.sleep(0.4)
+    check(all(b["kind"] == "solid" for b in cad()["bodies"]), "THICKEN 2: the surface became a solid")
+
+    # --- revolve on XZ ----------------------------------------------------------------------------
+    c.key("q")
+    c.frames(4)
+    target("plane:xz")
+    c.key("b")
+    c.world_click([100.0, 0.0, 0.0])
+    c.world_click([110.0, 0.0, 30.0])
+    c.frames(4)
+    c.key("r", mods=1)
+    c.frames(3)
+    c.key("z")
+    c.key("enter")
+    time.sleep(0.6)
+    rev = features().get("Revolve1", {})
+    check(rev.get("state") == "ok", "a rectangle on XZ revolved about Z (Shift+R, Z, Enter)")
+    s.shot("revolve", "a ring turned about Z from a sketch on XZ")
+
+    # --- exact export, save, headless replay -----------------------------------------------------------
+    step = str(s.out / "review-exact.step")
+    carbon = str(s.out / "review-exact.carbon")
+    for path in (step, carbon):
+        if os.path.exists(path):
+            os.remove(path)
+    command("exportstep " + step)
+    command("save " + carbon)
+    check(os.path.getsize(step) > 1000, "exact STEP written")
+    check(os.path.getsize(carbon) > 500, "the timeline saved as .carbon")
+    root = Path(s.proc.args[0]).resolve().parent
+    r = subprocess.run([str(root / "cad_check"), carbon], capture_output=True, text=True)
+    s.notes.append(r.stdout)
+    print(r.stdout, flush=True)
+    check(r.returncode == 0 and "FAILED" not in r.stdout, "cad_check replays the saved timeline without a failure")
+    s.shot("final", "the whole timeline")
+
+
 SCENARIOS = {"select": ("data/cube.stl", scenario_select), "rails": ("", scenario_rails),
              "gap": ("", scenario_gap), "cockpit": ("", scenario_cockpit),
              "sketch": ("", scenario_sketch), "boxlight": ("", scenario_boxlight),
-             "components": ("", scenario_components)}
+             "components": ("", scenario_components), "cad": ("", scenario_cad)}
+# The sketch-feature list (.carbon-part) scenarios start from a mesh document;
+# a blank window is otherwise an exact timeline.
+LEGACY_MESH = {"sketch", "boxlight", "components"}
 
 
 def main():
@@ -1064,7 +1294,8 @@ def main():
     model, fn = SCENARIOS[a.scenario]
     if model:
         model = str((binary.parent.parent / model).resolve(strict=True))
-    s = Session(binary, a.out, model)
+    s = Session(binary, a.out, model,
+                {"CARBON_MESH_DOCUMENT": "1"} if a.scenario in LEGACY_MESH else None)
     try:
         fn(s)
     finally:

@@ -383,7 +383,10 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
             if (face_seed[t] == kNone) continue;
             const uint64_t key = ((uint64_t)face_seed[t] << 32) | tri_solid[t];
             auto [it, inserted] = face_for_seed.emplace(key, (uint32_t)faces.size());
-            if (inserted) faces.emplace_back();
+            if (inserted) {
+                faces.emplace_back();
+                faces.back().seed = face_seed[t];
+            }
             tri_face[t] = it->second;
             faces[it->second].tris.push_back(t);
         }

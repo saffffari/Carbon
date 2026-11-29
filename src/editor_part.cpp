@@ -40,6 +40,30 @@ bool value_cell(const char* id, double* value, float width, const char* format =
 
 } // namespace
 
+std::string App::sketch_plane_name(double unit) const {
+    if (!cad_mode_) return sketch::plane_label(part_, sk_plane_, unit);
+    const cad::PlaneRef& p = cad_sk_plane_;
+    std::string name;
+    switch (p.kind) {
+        case cad::PlaneKind::XY: name = "XY"; break;
+        case cad::PlaneKind::XZ: name = "XZ"; break;
+        case cad::PlaneKind::YZ: name = "YZ"; break;
+        case cad::PlaneKind::Fixed: name = "FIXED"; break;
+        case cad::PlaneKind::Face: {
+            const int bi = cad_ev_.model.body_index(p.face.body);
+            name = (bi >= 0 ? cad_ev_.model.bodies()[(size_t)bi].name : cad::body_label(p.face.body)) + " " + p.face.name;
+            for (auto& c : name) c = (char)std::toupper((unsigned char)c);
+            break;
+        }
+    }
+    if (p.offset.value != 0.0) {
+        char buf[32];
+        std::snprintf(buf, sizeof buf, " %+.2f", p.offset.value / unit);
+        name += buf;
+    }
+    return name;
+}
+
 void App::ui_target(const std::string& name) {
     const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
     ui_targets_.push_back({name, glm::vec2((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f)});
@@ -381,11 +405,11 @@ void App::draw_part_panel() {
             const sketch::SolveReport& rep = sk_report();
             ImGui::TextColored(lin(INK), "SKETCH");
             ImGui::SameLine();
-            if (sk_.empty()) ImGui::TextDisabled("%s", sketch::plane_label(part_, sk_plane_, unit).c_str());
+            if (sk_.empty()) ImGui::TextDisabled("%s", sketch_plane_name(unit).c_str());
             else if (rep.dof == 0)
-                ImGui::TextDisabled("%s \xC2\xB7 FULLY DEFINED", sketch::plane_label(part_, sk_plane_, unit).c_str());
+                ImGui::TextDisabled("%s \xC2\xB7 FULLY DEFINED", sketch_plane_name(unit).c_str());
             else
-                ImGui::TextDisabled("%s \xC2\xB7 DOF %d", sketch::plane_label(part_, sk_plane_, unit).c_str(), rep.dof);
+                ImGui::TextDisabled("%s \xC2\xB7 DOF %d", sketch_plane_name(unit).c_str(), rep.dof);
         } else {
             ImGui::TextColored(lin(INK), "FEATURES");
             ImGui::SameLine();
@@ -410,7 +434,7 @@ void App::draw_part_panel() {
         const sketch::SolveReport& rep = sk_report();
         ImGui::TextColored(lin(INK), "SKETCH");
         ImGui::SameLine();
-        ImGui::TextDisabled("%s%s", sketch::plane_label(part_, sk_plane_, unit).c_str(),
+        ImGui::TextDisabled("%s%s", sketch_plane_name(unit).c_str(),
                             sk_edit_feature_ ? (" \xC2\xB7 EDITING F" + std::to_string(sk_edit_feature_)).c_str() : "");
         {
             char dof[40];
@@ -725,7 +749,7 @@ alu::JValue App::part_status_json() {
     sk.set("active", J::of(sketch_active_));
     if (sketch_active_) {
         const sketch::SolveReport& rep = sk_report();
-        sk.set("plane", J::of(sketch::plane_label(part_, sk_plane_, 1.0)));
+        sk.set("plane", J::of(sketch_plane_name(1.0)));
         sk.set("offset_mm", J::of(sk_plane_.offset));
         sk.set("origin", vec(sketch_frame_.origin));
         sk.set("normal", vec(sketch_frame_.z));
