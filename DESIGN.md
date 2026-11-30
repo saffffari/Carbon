@@ -79,6 +79,29 @@ numeric entry for authority:
 Numeric input uses document units and never silently changes units, rounds a
 dimension, or bakes a preview before confirmation.
 
+### Snapping is a ladder, not a settings panel
+
+Every command that places a point asks one snap engine and takes the
+strongest thing near the pointer: a point on a body (END, MID, CEN, QUAD:
+real B-rep points in an exact document), then where two tracking lines cross
+(INT), then a tracking line through the command's own points or a point the
+pointer rested on (X / Y / Z, drawn dashed with its distance), then an edge,
+a face, and last the grid. The grid snap is soft: it takes a grid point of
+the decade on screen only when the pointer is near one, and is free in
+between, so precision comes from typing, never from fighting a magnet.
+`Alt` held is a free point. The glyph and its label say which rung won; no
+toggles, no snap toolbar.
+
+### A dropped file lands where it was dropped
+
+Dragging a file onto the window is how an asset enters a design: it lands on
+the face under the pointer or on the grid, footprint centred and resting on
+it, selected with the gumball for the next move, as one undo step. It never
+replaces the document (a `.carbon`, or a drop on an empty window, opens
+instead, like double-clicking). It keeps what the file carries: exact
+geometry stays exact, an OBJ's materials stay on its parts. Slow reads
+happen off the main thread with the elapsed time in the status line.
+
 ### Sketches live in the viewport, not in a workbench
 
 Polyline, rectangle, circle, arc, and slot tools operate on a pinned work

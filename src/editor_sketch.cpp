@@ -343,8 +343,12 @@ glm::dvec2 App::sketch_cursor() const {
     if (snap_on_) {
         // The fallback XY plane must never steal a pinned XZ/YZ/face plane.
         // Accept object features only when they actually lie on this plane.
+        // Points on bodies only: the sketch has its own grid-free inference
+        // (profile_snap, offered relations), so the construction grid and the
+        // tracking lines of the object snap stay out of it.
         if (cur_snap_.valid() && cur_snap_.type != SnapType::Plane &&
-            cur_snap_.type != SnapType::OnFace &&
+            cur_snap_.type != SnapType::OnFace && cur_snap_.type != SnapType::Grid &&
+            cur_snap_.type != SnapType::Track && cur_snap_.type != SnapType::Intersection &&
             std::abs(glm::dot(glm::dvec3(cur_snap_.point) - sketch_frame_.origin, n)) <=
                 std::max(double(scene_radius_) * 1e-6, 1e-8))
             result = sketch_frame_.to_plane(glm::dvec3(cur_snap_.point));

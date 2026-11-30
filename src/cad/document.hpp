@@ -17,6 +17,7 @@
 #include "expr.hpp"
 
 #include "../geom/profile.hpp"
+#include "../materials.hpp"
 #include "../sketch/sketch.hpp"
 
 #include <glm/glm.hpp>
@@ -254,6 +255,10 @@ struct DeleteBodyF {
 struct ImportF {
     std::string source;         // where it came from (provenance only)
     std::string brep;
+    // A mesh (OBJ, STL, PLY, FBX, ...): faces that carry only a triangulation,
+    // one per object or material group of the file, each its own body. They
+    // move, hide and export like any body; the kernel cannot cut them.
+    bool mesh = false;
 };
 
 enum class CurveKind : uint32_t {
@@ -325,12 +330,15 @@ struct Feature {
 struct BodyStyle {
     BodyKey body;
     std::string name;
-    int material = -1;          // materials.hpp preset, -1 default
+    int material = -1;          // materials.hpp preset; >= kMaterialCount: Document::materials; -1 default
     bool hidden = false;
 };
 
 struct Document {
     std::string name;
+    // Materials that came in with imported files (an OBJ's MTL), read-only:
+    // BodyStyle::material ids from kMaterialCount up index this table.
+    std::vector<ImportedMaterial> materials;
     int units = 0;              // 0 mm, 1 in, 2 m: display and bare numbers
     std::vector<Parameter> params;
     std::vector<Feature> features;

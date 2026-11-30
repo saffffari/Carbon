@@ -1,9 +1,12 @@
 #pragma once
+#include "materials.hpp"
 #include "mesh.hpp"
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace photon {
@@ -24,11 +27,18 @@ struct EditMesh {
     // --- geometry -----------------------------------------------------------
     std::vector<glm::vec3> pos;      // welded vertex positions
     std::vector<glm::uvec3> tris;    // triangles (indices into pos)
-    // Material preset per tri (index into materials.hpp; 0 = DEFAULT). ALWAYS
-    // sized == tris.size(); every topology op keeps it in sync. Assigned only
-    // through the per-face/per-solid helpers so a logical face stays uniform
+    // Material per tri: a preset id (materials.hpp; 0 = DEFAULT) or, from
+    // kMaterialCount up, an entry of imported_materials. ALWAYS sized ==
+    // tris.size(); every topology op keeps it in sync. Assigned only through
+    // the per-face/per-solid helpers so a logical face stays uniform
     // (to_render_mesh shares corners within a face).
     std::vector<uint8_t> tri_material;
+
+    // Read-only materials the source file brought (an OBJ's MTL): id
+    // kMaterialCount + i is entry i. One table per document; empty unless the
+    // source carried materials. Copies of the mesh carry it, append() merges
+    // tables, and applying a preset replaces an imported id like any other.
+    std::vector<ImportedMaterial> imported_materials;
 
     // PERSISTENT object identity: tri -> object id. Seeded from the B-rep
     // solid structure for STEP (one CAD solid = one object even when the
@@ -69,8 +79,11 @@ struct EditMesh {
     // crease-angle region growing. When solid seeds are present, weld_eps is
     // relative to each solid's own bbox so small parts in a large assembly do
     // not collapse; ordinary unseeded imports retain the complete-mesh bbox.
+    // A soup's per-triangle materials and imported table (OBJ + MTL) ride
+    // through the weld in lockstep with the surviving triangles.
     // Merge another welded mesh in as NEW objects: fresh stable solid ids
-    // starting at this mesh's solid_count. Rebuilds topology.
+    // starting at this mesh's solid_count; its imported materials merge into
+    // this table (adopt_materials). Rebuilds topology.
     void append(const EditMesh& other);
 
     static EditMesh from_mesh(const Mesh& soup, float rel_weld_eps = 1e-6f,
@@ -135,6 +148,18 @@ struct EditMesh {
     void set_material_faces(const std::vector<uint32_t>& face_ids, uint8_t m);
     void set_material_solids(const std::vector<uint32_t>& solid_ids, uint8_t m);
 
+    // Imported material lookups (unknown ids read as DEFAULT).
+    const char* material_name(uint8_t id) const {
+        return photon::material_name(imported_materials, id);
+    }
+    glm::vec3 material_albedo_srgb(uint8_t id) const {
+        return photon::material_albedo_srgb(imported_materials, id);
+    }
+    // Merge another document's imported table into this one (identical
+    // entries are shared). Returns the id remap for that document's
+    // tri_material values; presets map to themselves.
+    std::array<uint8_t, 256> adopt_materials(const std::vector<ImportedMaterial>& other);
+
     // PushPull topology prep: split the face's boundary verts away from its
     // neighbors and stitch zero-height side walls. Returns the verts that move
     // (the face's verts, now uniquely owned). Preview translates them along the
@@ -149,5 +174,12 @@ struct EditMesh {
     void delete_faces(const std::vector<uint32_t>& face_ids);
     void delete_solids(const std::vector<uint32_t>& solid_ids);
 };
+
+// Flat little-endian form of an imported material table, shared by the
+// recovery slot and .carpart snapshots. decode validates every length and
+// value and returns false (leaving *out untouched) on anything malformed.
+std::string encode_imported_materials(const std::vector<ImportedMaterial>& table);
+bool decode_imported_materials(const char* data, size_t size,
+                               std::vector<ImportedMaterial>* out);
 
 } // namespace photon

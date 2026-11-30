@@ -36,6 +36,7 @@ int Model::find_edge(const EdgeRef&, uint32_t*) const { return -1; }
 bool Model::sketch_frame(uint32_t, geom::PlaneFrame*) const { return false; }
 bool Model::resolve_plane(const PlaneRef&, geom::PlaneFrame*, std::string* error) const { return no(error); }
 Tessellation Model::tessellate(double) const { return {}; }
+std::vector<SnapPoint> Model::snap_points() const { return {}; }
 bool Model::export_step(const std::string&, const std::vector<BodyKey>&, std::string* error) const { return no(error); }
 bool Model::export_iges(const std::string&, const std::vector<BodyKey>&, std::string* error) const { return no(error); }
 bool Model::export_brep(const std::string&, const std::vector<BodyKey>&, std::string* error) const { return no(error); }
@@ -62,6 +63,10 @@ Evaluation evaluate(const Document& doc) {
 }
 
 bool import_file(const std::string&, ImportF*, std::string* error) { return no(error); }
+bool import_mesh(const std::vector<glm::vec3>&, const std::vector<glm::uvec3>&, const std::vector<uint32_t>&,
+                 const std::string&, ImportF*, std::string* error) {
+    return no(error);
+}
 
 } // namespace photon::cad
 

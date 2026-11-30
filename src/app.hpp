@@ -30,6 +30,7 @@
 #include "vk_context.hpp"
 
 #include <atomic>
+#include <future>
 #include <array>
 #include <functional>
 #include <memory>
@@ -144,6 +145,29 @@ private:
     struct PendingStepLoad;
     void load_file(const std::string& path);
     void poll_step_load();
+    // Drag and drop (app_drop.cpp): a dropped file comes in where it was
+    // dropped; a .carbon, or anything dropped on an empty window, opens.
+    struct DropResult {
+        bool ok = false;
+        cad::ImportF im;
+        std::string err;
+    };
+    struct DropJob {
+        std::string path, name;
+        glm::vec3 at{0.0f};
+        double t0 = 0.0;
+        std::future<DropResult> result;
+    };
+    std::vector<DropJob> drop_jobs_; // exact imports being read off the main thread
+    void drop_files(const std::vector<std::string>& files);
+    bool drop_point(glm::vec3* out) const;
+    bool insert_dropped(const std::string& path, const glm::vec3& at, float* width);
+    void place_on(EditMesh* m, const glm::vec3& at) const;
+    bool cad_insert_import(const cad::ImportF& im, const std::string& name, const glm::vec3& at, float* width,
+                           const std::vector<int>* piece_material = nullptr,
+                           const std::vector<ImportedMaterial>* table = nullptr);
+    bool cad_insert_mesh(const std::string& path, const glm::vec3& at, float* width);
+    void poll_drops();
     void cancel_step_load(const std::string& status = {});
     bool begin_step_load(PendingStepLoad request);
     void finish_loaded_file(const std::string& path, EditMesh loaded,
@@ -246,7 +270,6 @@ private:
     BgPass bg_;
     LineRenderer lines_;
     GridRenderer grid_;
-    float grid_ext_ = 1.0f;     // half extent of the grid quad, scene units
     bool show_grid_ = true;
     void rebuild_grid();
     float sidebar_w_px_ = 0.0f; // 0 = default (1/4 window); persisted
@@ -299,6 +322,8 @@ private:
         std::uint64_t geometry_revision = 0;
         bool append_to_frame = false;
         bool begin_move = false;
+        bool place = false;          // dropped: set its footprint on place_at
+        glm::vec3 place_at{0.0f};
         std::string item_name;
         std::string item_category;
         std::string item_supplier;
@@ -619,6 +644,19 @@ private:
     std::string numbuf_;                  // typed numeric entry
     std::string hint_;                    // command line hint
     SnapHit cur_snap_;
+    // Tracking anchors acquired by resting the cursor on a snap point while a
+    // command runs (most recent first), and the dwell that acquires one.
+    std::vector<glm::vec3> snap_acquired_;
+    glm::vec3 snap_dwell_p_{0.0f};
+    double snap_dwell_t0_ = -1.0;
+    Cmd snap_anchor_cmd_ = Cmd::None;
+    SnapContext snap_context() const; // construction plane, grid and anchors for this frame
+    // Ray accelerator over emesh_, rebuilt on the first cast after a geometry
+    // change (hover pick, ON-FACE snap, occlusion, placing points).
+    mutable RayBvh ray_bvh_;
+    mutable uint64_t ray_bvh_rev_ = ~0ull;
+    const RayBvh& bvh() const;
+    void snap_dwell(const SnapHit& h);
     std::vector<EditMesh> undo_stack_, redo_stack_;
 
     bool click_pending_ = false;
@@ -732,6 +770,8 @@ private:
     cad::Evaluation cad_ev_;
     std::vector<uint32_t> cad_face_body_, cad_face_local_;
     std::vector<cad::Tessellation::Curve> cad_curves_; // curve features and sketch outlines
+    std::vector<ExactSnapPoint> cad_snap_points_;      // B-rep snap points of the bodies
+    void cad_refresh_snaps();
     std::string cad_path_;                              // the .carbon this document lives in
     struct CadRev {
         cad::Document doc;

@@ -40,7 +40,9 @@ public:
     void init(VkContext& ctx);
     void shutdown(VkContext& ctx);
 
-    // (Re)upload a mesh to device-local vertex + index buffers. Synchronous.
+    // (Re)upload a mesh to device-local vertex + index buffers, and its
+    // imported material table (Mesh::materials) to the storage buffer
+    // mesh.frag reads at binding 2. Synchronous.
     void upload(VkContext& ctx, const Mesh& mesh);
 
     // Lit: opaque fill. Ghost: alpha-blended, depth-write-off (GHOSTED mode;
@@ -67,6 +69,7 @@ public:
 private:
     VkPipeline create_pipeline(VkContext& ctx, Pipe variant);
     void destroy_buffers();
+    void upload_materials(VkContext& ctx, const std::vector<ImportedMaterial>& table);
 
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = nullptr;
@@ -83,6 +86,11 @@ private:
     VkDescriptorSet dset_ = VK_NULL_HANDLE;
     VkBuffer ubo_ = VK_NULL_HANDLE;
     VmaAllocation ubo_alloc_ = nullptr;
+    // Imported material table (GpuImportedMaterials, fixed size, binding 2)
+    // and the last contents uploaded, so an unchanged table costs nothing.
+    VkBuffer mat_buf_ = VK_NULL_HANDLE;
+    VmaAllocation mat_alloc_ = nullptr;
+    std::vector<ImportedMaterial> mat_uploaded_;
 
     VkImage imp_image_ = VK_NULL_HANDLE; // combined imperfection maps (RGBA8)
     VmaAllocation imp_alloc_ = nullptr;

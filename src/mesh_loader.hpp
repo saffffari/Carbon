@@ -9,10 +9,19 @@ namespace photon {
 // Load a triangle mesh from a file. Supported:
 //   - PLY (ascii or binary) with a "face" element (vertex_indices); reads
 //     optional per-vertex normals (nx/ny/nz) and colors (red/green/blue or r/g/b).
-//   - Wavefront OBJ (v / vn / f, with f a/b/c, a/t/n, or a//n forms).
+//   - Wavefront OBJ (v / vn / f, with f a/b/c, a/t/n, or a//n forms), with its
+//     materials: mtllib (relative to the OBJ) and usemtl per face. The MTL's
+//     newmtl / Kd / Ks / Ns / d / Tr / Ke / illum / Pr / Pm / map_Kd become
+//     read-only imported materials (Mesh::materials + Mesh::tri_material).
+//     map_Kd (relative to the MTL) is flattened to the texture's mean colour.
 // If normals are absent they are computed per-vertex from face geometry.
 // On failure returns an empty mesh and sets *err (if non-null).
-Mesh load_mesh(const std::string& path, std::string* err = nullptr);
+// *note (if non-null) is cleared, then names what a successful load could
+// not honour: a missing or unreadable MTL, a material no MTL defines, an
+// unreadable texture, flattened textures. Those parts fall back (DEFAULT
+// material; a missing texture keeps the material's Kd) — never a failure.
+Mesh load_mesh(const std::string& path, std::string* err = nullptr,
+               std::string* note = nullptr);
 
 // PLY-only stream core (e.g. a mesh PLY embedded in memory): consumes the
 // stream from its current position. load_mesh's .ply branch delegates here;

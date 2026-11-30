@@ -178,6 +178,30 @@ assembly constraint solver, CAM, simulation, sheet metal. Mesh documents
 Keep `README.md` and the status map in `GEOMETRY.md` accurate whenever these
 facts change.
 
+- Speed rules (Alex, 2026-11-29: "it needs to be way faster"). Never
+  `vkDeviceWaitIdle` to replace geometry: retire old buffers with
+  `VkContext::retire` (freed once no frame in flight can read them) and fill
+  new ones with `VkContext::create_filled_buffer` (mapped device memory, or a
+  copy that waits only for itself). Every ray cast against the scene goes
+  through `App::bvh()` (`src/ray_bvh.*`), never a loop over triangles.
+  `make_model` reuses a body's derived data (maps, names, mass properties,
+  snap points) while its shape and face names are unchanged; bodies over 64
+  faces take their mass properties from the viewport triangulation.
+  `CARBON_TRACE=1` (`src/trace.hpp`) names the time of each edit step and
+  every frame over 8.4 ms: measure before and after any speed work.
+- Snapping (`src/snap.*`): `SnapContext` carries the construction plane (the
+  one the grid is drawn on), the soft grid, tracking anchors and the BVH;
+  exact documents hand in B-rep points (`cad::Model::snap_points`). The
+  sketcher accepts only snaps on bodies (its own inference does the rest).
+- Drag and drop: `src/app_drop.cpp`. Exact imports read on a worker thread
+  (`DropJob`), land as Import + Move; meshes are `ImportF{mesh = true}`:
+  triangulation-only faces, one body per object and material group, their
+  imported materials in `Document::materials` (ids from 19 in
+  `BodyStyle::material`). `carbon_input` action `drop` drives it in reviews.
+- Known failing before this work: the `boxlight` review scenario stops at
+  the first rectangle on the YZ origin plane (the tool is still running after
+  two clicks); it fails the same way on 55b5f53.
+
 ## Immediate implementation priority
 
 The exact core is the product now. In order:

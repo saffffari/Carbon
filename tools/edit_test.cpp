@@ -2,6 +2,7 @@
 // duplicate, delete, snap harvesting. Exits non-zero on any failure.
 #include "edit_mesh.hpp"
 #include "snap.hpp"
+#include "ray_bvh.hpp"
 #include "primitives.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -575,7 +576,8 @@ int main() {
                      (0.5f - c.y / c.w * 0.5f) * viewport.y);
         glm::vec3 ro(4, -4, 3);
         glm::vec3 rd = glm::normalize(glm::vec3(2, 1, 0.5f) - ro);
-        SnapHit h = snap.query(em, px, vp, viewport, ro, rd, 12.0f, 0.0f, nullptr);
+        const SnapContext sc; // world XY, grid on, no anchors
+        SnapHit h = snap.query(em, px, vp, viewport, ro, rd, sc, 12.0f, nullptr);
         CHECK(h.type == SnapType::End, "corner query snaps END");
         CHECK(glm::length(h.point - glm::vec3(2, 1, 0.5f)) < 1e-4f, "END snap point exact");
         CHECK(h.solid == 0, "snap retains source-solid ownership");
@@ -589,13 +591,121 @@ int main() {
         for (const auto& edge : em.edges) {
             if (!edge.feature) continue;
             const auto cursor = glm::mix(project(em.pos[edge.v0]), project(em.pos[edge.v1]), .27f);
-            const auto edge_hit = snap.query(em, cursor, vp, viewport, ro, rd, 2.0f);
+            const auto edge_hit = snap.query(em, cursor, vp, viewport, ro, rd, sc, 2.0f);
             if (edge_hit.type != SnapType::OnEdge) continue;
             ++edge_queries;
             projective_match &= glm::length(project(edge_hit.point) - edge_hit.px) < 1e-3f;
         }
         CHECK(edge_queries > 0 && projective_match,
               "perspective object-edge snaps reproject to their screen glyphs");
+
+        const glm::vec3 eye(4, -4, 3);
+        auto ray_to = [&](glm::vec3 p) { return glm::normalize(p - eye); };
+        // Empty plane: the point lands on the grid decade the view shows.
+        {
+            SnapContext g;
+            g.grid_base = 0.1f;
+            const glm::vec3 probe(-1.234f, -2.345f, 0.0f);
+            const float probe_pitch = SnapEngine::grid_pitch(g, vp, viewport, probe);
+            const glm::vec3 node(std::round(probe.x / probe_pitch) * probe_pitch,
+                                 std::round(probe.y / probe_pitch) * probe_pitch, 0.0f);
+            const glm::vec3 target = node + glm::vec3(0.05f * probe_pitch, -0.04f * probe_pitch, 0.0f);
+            const SnapHit gh = snap.query(em, project(target), vp, viewport, eye, ray_to(target), g);
+            const float pitch = SnapEngine::grid_pitch(g, vp, viewport, gh.point);
+            const float ku = gh.point.x / pitch, kv = gh.point.y / pitch;
+            CHECK(gh.type == SnapType::Grid, "empty construction plane snaps GRID");
+            CHECK(std::abs(ku - std::round(ku)) < 1e-3f && std::abs(kv - std::round(kv)) < 1e-3f &&
+                      std::abs(gh.point.z) < 1e-6f,
+                  "GRID point sits on a grid intersection of the plane");
+            const float lg = std::log10(pitch / g.grid_base);
+            CHECK(std::abs(lg - std::round(lg)) < 1e-4f, "grid pitch is a decade of the base pitch");
+            CHECK(glm::length(project(gh.point + glm::vec3(pitch, 0, 0)) - project(gh.point)) >= g.grid_cell_px * 0.999f,
+                  "grid snap pitch stays at least the cell size apart on screen");
+            const glm::vec3 between = node + glm::vec3(0.5f * probe_pitch, 0.5f * probe_pitch, 0.0f);
+            const SnapHit bh = snap.query(em, project(between), vp, viewport, eye, ray_to(between), g);
+            CHECK(bh.type == SnapType::Plane && glm::length(bh.point - between) < 1e-3f,
+                  "between grid points the plane point is free (the grid snap is soft)");
+            g.grid = false;
+            const SnapHit ph = snap.query(em, project(target), vp, viewport, eye, ray_to(target), g);
+            CHECK(ph.type == SnapType::Plane && glm::length(ph.point - target) < 1e-3f,
+                  "with the grid off the plane point is free");
+        }
+        // Tracking: in line with an anchor along the frame's y, in the air.
+        {
+            SnapContext t;
+            t.grid = false;
+            t.anchors = {glm::vec3(2, 1, 0.5f)};
+            const glm::vec3 target(2, 3, 0.5f);
+            const SnapHit th = snap.query(em, project(target) + glm::vec2(2, 1), vp, viewport, eye,
+                                          ray_to(target), t);
+            CHECK(th.type == SnapType::Track && th.axis == 1, "a point in line with an anchor snaps TRACK on y");
+            CHECK(std::abs(th.point.x - 2.0f) < 1e-3f && std::abs(th.point.z - 0.5f) < 1e-3f,
+                  "TRACK point lies on the anchor's line");
+            // Two anchors whose lines cross there: INT wins.
+            t.anchors.push_back(glm::vec3(-1, 3, 0.5f));
+            const SnapHit ih = snap.query(em, project(target) + glm::vec2(2, 1), vp, viewport, eye,
+                                          ray_to(target), t);
+            CHECK(ih.type == SnapType::Intersection && glm::length(ih.point - target) < 1e-3f,
+                  "two tracking lines crossing near the cursor snap INT at the crossing");
+            t.objects = false;
+            const SnapHit off = snap.query(em, project(target), vp, viewport, eye, ray_to(target), t);
+            CHECK(off.type != SnapType::Track && off.type != SnapType::Intersection,
+                  "with object snaps off nothing tracks");
+        }
+        // Exact points replace the tessellation's: centre and quadrant.
+        {
+            std::vector<ExactSnapPoint> exact = {{glm::vec3(-2, 2, 0), SnapType::Cen, 0},
+                                                 {glm::vec3(-1.5f, 2, 0), SnapType::Quad, 0}};
+            SnapEngine ex;
+            ex.rebuild(em, &exact);
+            const SnapContext e;
+            const glm::vec3 q(-1.5f, 2, 0), cpt(-2, 2, 0);
+            CHECK(ex.query(em, project(q), vp, viewport, eye, ray_to(q), e).type == SnapType::Quad,
+                  "an exact quadrant snaps QUAD");
+            CHECK(ex.query(em, project(cpt), vp, viewport, eye, ray_to(cpt), e).type == SnapType::Cen,
+                  "an exact centre snaps CEN");
+            const glm::vec3 corner(2, 1, 0.5f);
+            const SnapHit ch = ex.query(em, project(corner), vp, viewport, eye, ray_to(corner), e);
+            CHECK(ch.type != SnapType::End, "with exact points the tessellation's corners are not offered");
+        }
+    }
+
+    // --- ray BVH agrees with the brute-force cast -------------------------------------
+    {
+        EditMesh scene = EditMesh::from_mesh(make_box(100, 80, 40));
+        scene.append(EditMesh::from_mesh(make_cylinder(60, 100)));
+        RayBvh bvh;
+        bvh.build(scene);
+        uint32_t seed = 12345u;
+        auto rnd = [&] {
+            seed = seed * 1664525u + 1013904223u;
+            return (float)(seed >> 8) / 16777216.0f;
+        };
+        const int n = 3000;
+        int agree = 0, hits = 0;
+        for (int i = 0; i < n; ++i) {
+            const glm::vec3 ro(rnd() * 400 - 200, rnd() * 400 - 200, rnd() * 300 - 100);
+            const glm::vec3 target(rnd() * 120 - 40, rnd() * 100 - 30, rnd() * 110 - 5);
+            const glm::vec3 rd = glm::normalize(target - ro);
+            EditMesh::RayHit a, b;
+            const bool ha = scene.raycast(ro, rd, &a), hb = bvh.raycast(scene, ro, rd, &b);
+            if (ha) ++hits;
+            if (ha == hb && (!ha || a.tri == b.tri || std::abs(a.t - b.t) < 1e-3f)) ++agree;
+        }
+        CHECK(hits > n / 4, "BVH test rays hit the scene");
+        CHECK(agree == n, "BVH casts agree with the brute-force cast on every ray");
+        std::vector<uint8_t> skip(scene.solid_count, 0);
+        skip[0] = 1;
+        int skipped_ok = 0;
+        for (int i = 0; i < 200; ++i) {
+            const glm::vec3 ro(rnd() * 100, rnd() * 80, 500.0f);
+            EditMesh::RayHit a, b;
+            const bool ha = scene.raycast(ro, glm::vec3(0, 0, -1), &a, &skip);
+            const bool hb = bvh.raycast(scene, ro, glm::vec3(0, 0, -1), &b, &skip);
+            if (ha == hb && (!hb || scene.tri_solid[b.tri] != 0)) ++skipped_ok;
+        }
+        CHECK(skipped_ok == 200, "BVH casts pass through skipped solids like the brute-force cast");
+        CHECK(bvh.built_for(scene), "a built BVH knows the mesh it describes");
     }
 
     // --- primitives + append (MODEL > ADD) --------------------------------------

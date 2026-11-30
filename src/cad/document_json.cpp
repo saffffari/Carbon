@@ -2,6 +2,7 @@
 
 #include "../sketch/part_json.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -565,6 +566,7 @@ J feature_to_json(const Feature& f) {
             } else if constexpr (std::is_same_v<T, ImportF>) {
                 o.set("source", J::of(d.source));
                 o.set("brep", J::of(d.brep));
+                if (d.mesh) o.set("mesh", J::of(true));
             } else if constexpr (std::is_same_v<T, CurveF>) {
                 o.set("curve", num((double)d.kind));
                 o.set("points", points3(d.points));
@@ -748,6 +750,7 @@ bool feature_from_json(const J& o, Feature* out, std::string* error) {
         ImportF d;
         d.source = o.str("source");
         d.brep = o.str("brep");
+        d.mesh = o.flag("mesh");
         if (d.brep.empty()) ok = r.fail("an import needs its BREP text");
         f.data = std::move(d);
     } else if (kind == "curve") {
@@ -827,6 +830,27 @@ J document_to_json(const Document& doc) {
         styles.push(std::move(row));
     }
     o.set("bodies", std::move(styles));
+    if (!doc.materials.empty()) {
+        J mats = J::make_array();
+        for (const ImportedMaterial& m : doc.materials) {
+            J row = J::make_object();
+            auto rgb = [&](const glm::vec3& v) {
+                J a = J::make_array();
+                for (int k = 0; k < 3; ++k) a.push(num(v[k]));
+                return a;
+            };
+            row.set("name", J::of(m.name));
+            row.set("albedo", rgb(m.albedo)); // linear
+            row.set("roughness", num(m.roughness));
+            row.set("metallic", num(m.metallic));
+            if (m.opacity < 1.0f) row.set("opacity", num(m.opacity));
+            if (m.emission != glm::vec3(0.0f)) row.set("emission", rgb(m.emission));
+            if (!m.texture.empty()) row.set("texture", J::of(m.texture)); // provenance; albedo already averages it
+            if (m.texture_state != ImportedTexture::None) row.set("texture_state", num((double)m.texture_state));
+            mats.push(std::move(row));
+        }
+        o.set("materials", std::move(mats));
+    }
     return o;
 }
 
@@ -896,6 +920,26 @@ bool document_from_json(const J& o, Document* out, std::string* error) {
             s.material = (int)row.num("material", -1);
             s.hidden = row.flag("hidden");
             doc.styles.push_back(s);
+        }
+    }
+    if (const J* mats = o.get("materials")) {
+        if (!mats->is_array()) return fail("materials must be a list");
+        for (const J& row : mats->array) {
+            ImportedMaterial m;
+            m.name = row.str("name");
+            auto rgb = [&](const char* key, glm::vec3* v) {
+                const J* a = row.get(key);
+                if (!a || !a->is_array() || a->array.size() != 3) return;
+                for (int k = 0; k < 3; ++k) (*v)[k] = (float)a->array[k].number;
+            };
+            rgb("albedo", &m.albedo);
+            rgb("emission", &m.emission);
+            m.roughness = (float)row.num("roughness", m.roughness);
+            m.metallic = (float)row.num("metallic", m.metallic);
+            m.opacity = (float)row.num("opacity", 1.0);
+            m.texture = row.str("texture");
+            m.texture_state = (ImportedTexture)std::clamp((int)row.num("texture_state", 0), 0, 2);
+            doc.materials.push_back(std::move(m));
         }
     }
     std::vector<std::pair<uint32_t, std::string>> feature_errors;

@@ -3,6 +3,7 @@
 // entry, undo, and the ImGui glyph overlay. Rendering-side preview happens in
 // the vertex shaders via moving-flags + the preview matrix (no re-uploads
 // while dragging).
+#include "trace.hpp"
 #include "app.hpp"
 #include "edge_loop.hpp"
 
@@ -207,7 +208,7 @@ int App::pick(EditMode mode) const {
         // everything outside the active component: context is not in the way.
         const std::vector<uint8_t>* skip =
             workshop_bound_ && tree_skip_.size() == emesh_.solid_count ? &tree_skip_ : nullptr;
-        if (!emesh_.raycast(ro, rd, &rh, skip)) return -1;
+        if (!bvh().raycast(emesh_, ro, rd, &rh, skip)) return -1;
         uint32_t face = emesh_.tri_face[rh.tri];
         uint32_t solid = emesh_.faces[face].solid;
         if (solid < solid_hidden_.size() && (solid_hidden_[solid] || solid_locked_[solid]))
@@ -1344,11 +1345,17 @@ void App::update_occlusion() {
             }
     bool geo_changed = occl_rev_ != geometry_rev_;
     if (!view_changed && !geo_changed && vert_occluded_.size() == emesh_.pos.size()) return;
+    // While the view is being dragged, a model of any size keeps last frame's
+    // flags (stale dimming is invisible in motion); it refreshes when it stops.
+    if (view_changed && !geo_changed && (orbiting_ || panning_) && feature_verts_.size() > 2000 &&
+        vert_occluded_.size() == emesh_.pos.size())
+        return;
     // Occlusion dimming is COSMETIC. The brute-force cast is O(verts x tris);
     // past this budget it would stall the main thread for minutes on real
     // assemblies (the 396-solid rig froze here) — so heavy scenes simply skip
     // it and draw everything solid. Reliability over nicety, always.
-    if ((uint64_t)feature_verts_.size() * (uint64_t)emesh_.tris.size() > 150000000ull) {
+    // With the BVH a cast costs ~log(tris); the budget is now about rays.
+    if (feature_verts_.size() > 60000) {
         if (vert_occluded_.size() != emesh_.pos.size())
             vert_occluded_.assign(emesh_.pos.size(), 0);
         occl_vp_ = last_vp_;
@@ -1367,11 +1374,98 @@ void App::update_occlusion() {
         if (dist < 1e-9f) continue;
         d /= dist;
         EditMesh::RayHit rh;
-        if (emesh_.raycast(eye, d, &rh) && rh.t < dist - 1e-3f * scene_radius_)
+        if (bvh().raycast(emesh_, eye, d, &rh) && rh.t < dist - 1e-3f * scene_radius_)
             vert_occluded_[v] = 1;
     }
     occl_vp_ = last_vp_;
     occl_rev_ = geometry_rev_;
+}
+
+const RayBvh& App::bvh() const {
+    if (ray_bvh_rev_ != geometry_rev_ || !ray_bvh_.built_for(emesh_)) {
+        Trace t("bvh build", 1.0);
+        ray_bvh_.build(emesh_);
+        ray_bvh_rev_ = geometry_rev_;
+    }
+    return ray_bvh_;
+}
+
+SnapContext App::snap_context() const {
+    SnapContext sc;
+    sc.bvh = &bvh();
+    // Alt held: a free point, nothing snaps (Rhino's habit).
+    const bool alt = glfwGetKey(window_, GLFW_KEY_LEFT_ALT) == GLFW_PRESS ||
+                     glfwGetKey(window_, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS;
+    sc.objects = snap_on_ && !alt;
+    sc.grid = snap_on_ && !alt;
+    sc.grid_base = grid_step_;
+    // The plane the grid is drawn on (see the grid pass in app.cpp).
+    if (sketch_active_) {
+        sc.origin = glm::vec3(sketch_frame_.origin);
+        sc.x = glm::vec3(sketch_frame_.x);
+        sc.y = glm::vec3(sketch_frame_.y);
+        sc.n = glm::vec3(sketch_frame_.z);
+    } else if (camera_.ortho()) {
+        const glm::vec3 back = glm::abs(glm::vec3(glm::inverse(camera_.view())[2]));
+        if (back.x > back.y && back.x > back.z) { // side: YZ
+            sc.x = {0, 1, 0};
+            sc.y = {0, 0, 1};
+            sc.n = {1, 0, 0};
+        } else if (back.y > back.z) { // front: XZ
+            sc.x = {1, 0, 0};
+            sc.y = {0, 0, 1};
+            sc.n = {0, -1, 0};
+        }
+    }
+    // Later points of a command stay on the plane of its first one: a box's
+    // far corner at its base corner's height, a move at its base point's.
+    glm::vec3 base(0.0f);
+    bool has_base = false;
+    if (cmd_ == Cmd::Cad && !cad_pts_.empty()) {
+        base = glm::vec3(cad_pts_.front());
+        has_base = true;
+    } else if (cmd_ != Cmd::Cad && cmd_stage_ >= 1) {
+        base = cmd_base_;
+        has_base = true;
+    }
+    if (has_base && !sketch_active_) sc.origin += sc.n * glm::dot(base - sc.origin, sc.n);
+    // Tracking anchors: the command's own points (latest first), then the
+    // points the cursor rested on.
+    if (cmd_ == Cmd::Cad)
+        for (auto it = cad_pts_.rbegin(); it != cad_pts_.rend(); ++it) sc.anchors.push_back(glm::vec3(*it));
+    else if (is_sketch_cmd(cmd_) && sketch_active_)
+        for (auto it = sketch_pts_.rbegin(); it != sketch_pts_.rend(); ++it)
+            sc.anchors.push_back(glm::vec3(sketch_frame_.to_world(*it)));
+    else if (has_base)
+        sc.anchors.push_back(base);
+    for (const glm::vec3& a : snap_acquired_) sc.anchors.push_back(a);
+    return sc;
+}
+
+void App::snap_dwell(const SnapHit& h) {
+    if (cmd_ != snap_anchor_cmd_) { // a new command starts with no acquired points
+        snap_acquired_.clear();
+        snap_anchor_cmd_ = cmd_;
+        snap_dwell_t0_ = -1.0;
+    }
+    const bool point = h.type == SnapType::End || h.type == SnapType::Mid || h.type == SnapType::Cen ||
+                       h.type == SnapType::Quad || h.type == SnapType::Intersection;
+    if (!point) {
+        snap_dwell_t0_ = -1.0;
+        return;
+    }
+    const float same = 1e-6f * std::max(1.0f, scene_radius_);
+    const double now = glfwGetTime();
+    if (snap_dwell_t0_ < 0.0 || glm::length(h.point - snap_dwell_p_) > same) {
+        snap_dwell_p_ = h.point;
+        snap_dwell_t0_ = now;
+        return;
+    }
+    if (now - snap_dwell_t0_ < 0.3) return; // rest a moment to acquire it
+    for (const glm::vec3& a : snap_acquired_)
+        if (glm::length(a - h.point) <= same) return;
+    snap_acquired_.insert(snap_acquired_.begin(), h.point);
+    if (snap_acquired_.size() > 3) snap_acquired_.pop_back();
 }
 
 void App::update_editor(int fb_w, int fb_h) {
@@ -1379,14 +1473,29 @@ void App::update_editor(int fb_w, int fb_h) {
     // click selects them. A click that lands on nothing of the sketch falls
     // through to ordinary selection below.
     sketch_update_hover();
-    cad_update_hover();
+    {
+        Trace t("    cad hover", 2.0);
+        cad_update_hover();
+    }
     if (sketch_idle() && click_pending_ && !click_ctrl_ && sketch_idle_click())
         click_pending_ = false;
     if (emesh_.empty()) {
         // Sketching (and its clicks) must work before any body exists — a
         // grid sketch plus Extrude is how a part starts from nothing. Frame
         // rails likewise (W on the empty grid starts a frame), and the exact
-        // tools that place points (a box, a curve).
+        // tools that place points (a box, a curve). They snap to the grid and
+        // track their own points here too: the first body starts on the grid.
+        if (cmd_ != Cmd::None) {
+            glm::vec3 ro, rd;
+            cursor_ray(&ro, &rd);
+            double mx = 0, my = 0;
+            cursor_pos(&mx, &my);
+            cur_snap_ = snap_.query(emesh_, glm::vec2((float)mx, (float)my), last_vp_, last_viewport_, ro, rd,
+                                    snap_context(), kPickTolPx);
+            snap_dwell(cur_snap_);
+        } else {
+            cur_snap_ = {};
+        }
         if (cmd_ == Cmd::Cad) {
             if (const size_t cut = hint_.find("  > "); cut != std::string::npos) hint_.erase(cut);
             if (!numbuf_.empty()) hint_ += "  > " + numbuf_;
@@ -1413,10 +1522,12 @@ void App::update_editor(int fb_w, int fb_h) {
         double mx = 0, my = 0;
         cursor_pos(&mx, &my);
         glm::vec2 cur((float)mx, (float)my);
-        cur_snap_ = snap_.query(emesh_, cur, last_vp_, last_viewport_, ro, rd,
-                                kPickTolPx,
-                                cmd_stage_ >= 1 ? cmd_base_.z : 0.0f,
-                                preview_active_ ? &moving_flags_ : nullptr);
+        {
+            Trace t("snap query", 1.0);
+            cur_snap_ = snap_.query(emesh_, cur, last_vp_, last_viewport_, ro, rd, snap_context(),
+                                    kPickTolPx, preview_active_ ? &moving_flags_ : nullptr);
+        }
+        snap_dwell(cur_snap_);
 
         // Live preview per command/stage.
         char buf[96];
@@ -1881,11 +1992,47 @@ void App::draw_editor_overlay() {
                 dl->AddLine(ImVec2(p.x - 6, p.y - 6), ImVec2(p.x + 6, p.y + 6), c, 2.0f);
                 dl->AddLine(ImVec2(p.x - 6, p.y + 6), ImVec2(p.x + 6, p.y - 6), c, 2.0f);
                 break;
+            case SnapType::Quad:
+                dl->AddQuad(ImVec2(p.x, p.y - 6), ImVec2(p.x + 6, p.y), ImVec2(p.x, p.y + 6),
+                            ImVec2(p.x - 6, p.y), c, 2.0f);
+                break;
+            case SnapType::Intersection:
+                dl->AddCircle(p, 7.0f, c, 0, 1.5f);
+                dl->AddLine(ImVec2(p.x - 4, p.y - 4), ImVec2(p.x + 4, p.y + 4), c, 2.0f);
+                dl->AddLine(ImVec2(p.x - 4, p.y + 4), ImVec2(p.x + 4, p.y - 4), c, 2.0f);
+                break;
+            case SnapType::Grid:
+                dl->AddLine(ImVec2(p.x - 5, p.y), ImVec2(p.x + 6, p.y), c, 1.5f);
+                dl->AddLine(ImVec2(p.x, p.y - 5), ImVec2(p.x, p.y + 6), c, 1.5f);
+                break;
             default:
                 dl->AddCircleFilled(p, 2.5f, c);
                 break;
         }
-        const char* nm = snap_name(cur_snap_.type);
+        // Tracking: a dashed line back to each anchor the point is in line with.
+        auto track_line = [&](const glm::vec3& from) {
+            glm::vec2 a;
+            if (!project_px(last_vp_, last_viewport_, from, &a)) return;
+            const ImVec2 A(a.x, a.y);
+            const float len = std::hypot(p.x - A.x, p.y - A.y);
+            const ImU32 faint = (c & 0x00ffffffu) | 0xb0000000u;
+            for (float s = 0.0f; s < len; s += 9.0f) {
+                const float e = std::min(s + 5.0f, len);
+                dl->AddLine(ImVec2(A.x + (p.x - A.x) * s / len, A.y + (p.y - A.y) * s / len),
+                            ImVec2(A.x + (p.x - A.x) * e / len, A.y + (p.y - A.y) * e / len), faint, 1.0f);
+            }
+            dl->AddCircleFilled(A, 2.5f, c);
+        };
+        if (cur_snap_.type == SnapType::Track || cur_snap_.type == SnapType::Intersection)
+            track_line(cur_snap_.from);
+        if (cur_snap_.type == SnapType::Intersection) track_line(cur_snap_.from2);
+        char track_label[48] = "";
+        if (cur_snap_.type == SnapType::Track) {
+            static const char* kAxis[3] = {"X", "Y", "Z"};
+            std::snprintf(track_label, sizeof track_label, "%s %.3f", kAxis[std::clamp(cur_snap_.axis, 0, 2)],
+                          glm::length(cur_snap_.point - cur_snap_.from) / unit_scale());
+        }
+        const char* nm = track_label[0] ? track_label : snap_name(cur_snap_.type);
         if (nm[0]) {
             ImVec2 ts = ImGui::CalcTextSize(nm);
             ImVec2 t0(p.x + 12, p.y - 9);

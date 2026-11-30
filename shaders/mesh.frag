@@ -1,7 +1,7 @@
 #version 450
 
 layout(location = 0) in vec3 v_normal;
-layout(location = 1) in vec3 v_color; // r = material preset id / 255 (materials.hpp)
+layout(location = 1) in vec3 v_color; // r = material id / 255 (presets, then imported)
 layout(location = 2) in float v_clip;
 layout(location = 3) in vec3 v_world;
 layout(location = 0) out vec4 frag_color;
@@ -17,6 +17,19 @@ layout(set = 0, binding = 0) uniform Env {
 // Packed imperfection maps: R = smudges, G = scratches, B = metal grain.
 // EVERY material runs through this layer — no clean-room CG look.
 layout(set = 0, binding = 1) uniform sampler2D imperfections;
+
+// Imported (read-only) materials, e.g. an OBJ's MTL: ids 19..255 address
+// entry id - 19 (GpuImportedMaterials in materials.hpp; rt.rchit has the
+// same block). An id past the table reads as DEFAULT.
+struct ImportedMat {
+    vec4 albedo_rough;   // LINEAR rgb, roughness
+    vec4 emission_metal; // LINEAR rgb radiance, metallic
+    vec4 extra;          // x = opacity (not drawn yet)
+};
+layout(std430, set = 0, binding = 2) readonly buffer Imported {
+    uvec4 imported_count; // x = entries
+    ImportedMat imported[];
+};
 
 layout(push_constant) uniform PC {
     mat4 mvp;
@@ -80,17 +93,33 @@ void main() {
     vec3 V = normalize(pc.eye_mode.xyz - v_world);
     if (dot(N, V) < 0.0) N = -N;
 
-    // --- material preset (id rides v_color.r; table mirrors materials.hpp) --
-    int mid = clamp(int(round(v_color.r * 255.0)), 0, 18);
-    vec3 albedo = env.mat_albedo[mid].rgb;
-    if (env.mat_mr[mid].w > 0.0) {
-        // The powered-source preview is independent of environment brightness.
-        // RENDERED traces actual emissive hits; raster mode displays the source.
-        frag_color = vec4(albedo * env.mat_mr[mid].w, 1.0);
-        return;
+    // --- material (id rides v_color.r): a preset (table mirrors
+    // materials.hpp) or an imported entry -----------------------------------
+    int mid = clamp(int(round(v_color.r * 255.0)), 0, 255);
+    int slot = mid - 19;
+    bool from_file = slot >= 0 && slot < int(imported_count.x);
+    if (mid > 18 && !from_file) mid = 0; // unknown id: DEFAULT
+    vec3 albedo;
+    float metal, rough, grain;
+    vec3 glow = vec3(0.0); // imported Ke: adds to the lit surface
+    if (from_file) {
+        albedo = imported[slot].albedo_rough.rgb;
+        rough = imported[slot].albedo_rough.w;
+        metal = imported[slot].emission_metal.w;
+        glow = imported[slot].emission_metal.rgb;
+        grain = env.mat_mr[0].z; // DEFAULT's imperfection weight
+    } else {
+        albedo = env.mat_albedo[mid].rgb;
+        if (env.mat_mr[mid].w > 0.0) {
+            // The powered-source preview is independent of environment brightness.
+            // RENDERED traces actual emissive hits; raster mode displays the source.
+            frag_color = vec4(albedo * env.mat_mr[mid].w, 1.0);
+            return;
+        }
+        metal = env.mat_mr[mid].x;
+        rough = env.mat_mr[mid].y;
+        grain = env.mat_mr[mid].z;
     }
-    float metal = env.mat_mr[mid].x;
-    float rough = env.mat_mr[mid].y;
 
     // --- forced imperfection layer: triplanar smudges/scratches/grain -------
     vec3 tw = pow(abs(N), vec3(4.0));
@@ -100,7 +129,7 @@ void main() {
              + texture(imperfections, v_world.xz * ts).rgb * tw.y
              + texture(imperfections, v_world.xy * ts).rgb * tw.z;
     rough = clamp(rough + (imp.r - 0.5) * 0.22 + imp.g * 0.18
-                  + (imp.b - 0.5) * 0.30 * env.mat_mr[mid].z, 0.04, 1.0);
+                  + (imp.b - 0.5) * 0.30 * grain, 0.04, 1.0);
     albedo *= (1.0 + (imp.g - 0.5) * 0.10 * metal)   // scratches catch light on metal
             * (1.0 + (imp.r - 0.5) * 0.06);          // faint smudge mottle on everything
 
@@ -149,6 +178,7 @@ void main() {
     // AMBIENT knob: flat white dome fill — lifts shadow floors without
     // touching the highlights, so harsh HDRIs soften instead of dimming.
     lit += albedo * (1.0 - metal * 0.6) * env.knobs.y;
+    lit += glow;
 
     float alpha = (pc.params.w > 0.0) ? pc.params.w : 1.0;
     if (alpha < 1.0) {

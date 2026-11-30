@@ -21,10 +21,10 @@ static_assert(sizeof(RtPush) == 128, "RtPush must match the shader push-constant
 
 // Hardware path tracer: BLAS/TLAS from the render mesh, a real rgen / rmiss /
 // rchit pipeline + SBT. rgen runs a progressive path trace (cosine diffuse +
-// rough conductor bounces from the material presets) lit by the active HDRI
-// (env sampler at binding 4; imperfection maps at binding 5); one jittered
-// sample per frame lands in the HDR target and AccumPass averages while the
-// view holds still.
+// rough conductor bounces from the material presets and the mesh's imported
+// materials, binding 7) lit by the active HDRI (env sampler at binding 4;
+// imperfection maps at binding 5); one jittered sample per frame lands in the
+// HDR target and AccumPass averages while the view holds still.
 class RtPass {
 public:
     bool init(VkContext& ctx);                     // load fn ptrs + pipeline/SBT; false if RT unusable
@@ -73,8 +73,9 @@ private:
     Buffer sbt_{};
     VkStridedDeviceAddressRegionKHR rgen_region_{}, miss_region_{}, hit_region_{}, call_region_{};
 
-    // Geometry + acceleration structures (rebuilt by upload()).
-    Buffer vbo_{}, ibo_{};
+    // Geometry + acceleration structures (rebuilt by upload()); mats_ is the
+    // mesh's imported material table (GpuImportedMaterials, binding 7).
+    Buffer vbo_{}, ibo_{}, mats_{};
     uint32_t index_count_ = 0;
     Buffer blas_buf_{}, tlas_buf_{}, instances_{};
     VkAccelerationStructureKHR blas_ = VK_NULL_HANDLE;

@@ -11,6 +11,7 @@
 // surfaces, primitives) live here, as do the command line, the timeline and
 // the browser.
 #include "app.hpp"
+#include "trace.hpp"
 
 #include "cad/document_json.hpp"
 #include "step_loader.hpp"
@@ -363,7 +364,12 @@ bool App::cad_commit(cad::Document candidate, const std::string& ok_hint, uint32
         hint_ = "PARAMETERS: " + why;
         return false;
     }
-    cad::Evaluation ev = cad_eval_->run(candidate, errs);
+    Trace t_commit("exact commit");
+    cad::Evaluation ev;
+    {
+        Trace t("  evaluate");
+        ev = cad_eval_->run(candidate, errs);
+    }
     if (added) {
         for (const cad::FeatureResult& r : ev.results)
             if (r.feature == added && r.state == cad::FeatureState::Failed) {
@@ -373,8 +379,11 @@ bool App::cad_commit(cad::Document candidate, const std::string& ok_hint, uint32
                 return false;
             }
     }
-    backup_ = emesh_;
-    push_undo();
+    {
+        Trace t("  undo snapshot");
+        backup_ = emesh_;
+        push_undo();
+    }
     cad_doc_ = std::move(candidate);
     cad_ev_ = std::move(ev);
     cad_mode_ = true;
@@ -392,7 +401,12 @@ bool App::cad_commit(cad::Document candidate, const std::string& ok_hint, uint32
 }
 
 void App::cad_publish(bool frame_view) {
-    cad::Tessellation t = cad_ev_.model.tessellate();
+    Trace t_pub("  publish");
+    cad::Tessellation t;
+    {
+        Trace tt("    tessellate");
+        t = cad_ev_.model.tessellate();
+    }
     const bool was_empty = emesh_.empty();
     const float old_radius = scene_radius_;
     emesh_ = std::move(t.mesh);
@@ -402,6 +416,7 @@ void App::cad_publish(bool frame_view) {
     const auto& bodies = cad_ev_.model.bodies();
     solid_hidden_.assign(emesh_.solid_count, 0);
     solid_locked_.assign(emesh_.solid_count, 0);
+    emesh_.imported_materials = cad_doc_.materials; // ids >= kMaterialCount in the styles below
     for (uint32_t i = 0; i < (uint32_t)bodies.size() && i < emesh_.solid_count; ++i) {
         if (const cad::BodyStyle* s = cad_doc_.style(bodies[i].key)) {
             if (s->hidden) solid_hidden_[i] = 1;
@@ -415,8 +430,25 @@ void App::cad_publish(bool frame_view) {
         camera_.set_scene_scale(scene_radius_);
     }
     rebuild_grid();
+    cad_refresh_snaps();
     rebuild_render_data();
     if (frame_view && !emesh_.empty() && (was_empty || scene_radius_ > old_radius * 3.0f)) refit();
+}
+
+void App::cad_refresh_snaps() {
+    cad_snap_points_.clear();
+    if (!cad_mode_) return;
+    for (const cad::SnapPoint& s : cad_ev_.model.snap_points()) {
+        SnapType t = SnapType::End;
+        switch (s.kind) {
+            case cad::SnapPoint::Vertex: t = SnapType::End; break;
+            case cad::SnapPoint::Mid: t = SnapType::Mid; break;
+            case cad::SnapPoint::Center:
+            case cad::SnapPoint::FaceCenter: t = SnapType::Cen; break;
+            case cad::SnapPoint::Quadrant: t = SnapType::Quad; break;
+        }
+        cad_snap_points_.push_back({glm::vec3(s.p), t, s.body});
+    }
 }
 
 void App::cad_restore(CadRev rev) {
@@ -435,6 +467,7 @@ void App::cad_restore(CadRev rev) {
         for (uint32_t i = 0; i < (uint32_t)bodies.size() && i < emesh_.solid_count; ++i)
             if (const cad::BodyStyle* s = cad_doc_.style(bodies[i].key); s && s->hidden) solid_hidden_[i] = 1;
     }
+    cad_refresh_snaps();
 }
 
 // --- picks -> references --------------------------------------------------------------
@@ -1010,7 +1043,7 @@ bool App::cad_place_point(glm::dvec3* out) const {
     cursor_ray(&ro, &rd);
     if (!emesh_.empty()) {
         EditMesh::RayHit h;
-        if (emesh_.raycast(ro, rd, &h, &tree_skip_)) {
+        if (bvh().raycast(emesh_, ro, rd, &h, &tree_skip_)) {
             *out = glm::dvec3(h.point);
             return true;
         }
@@ -1931,8 +1964,9 @@ void App::draw_cad_overlay(ImDrawList* dl) {
         for (const glm::dvec3& p : cad_pts_) {
             glm::vec2 s;
             if (!project(last_vp_, last_viewport_, glm::vec3(p), &s)) continue;
-            dl->AddCircleFilled(ImVec2(s.x, s.y), 3.5f, u32(ORANGE));
-            if (have) dl->AddLine(ImVec2(prev.x, prev.y), ImVec2(s.x, s.y), u32a(ORANGE, 0.8f), 1.4f);
+            // Ink, not orange: these points are being placed, not selected.
+            dl->AddCircleFilled(ImVec2(s.x, s.y), 3.5f, u32(INK));
+            if (have) dl->AddLine(ImVec2(prev.x, prev.y), ImVec2(s.x, s.y), u32a(INK, 0.8f), 1.4f);
             prev = s;
             have = true;
         }
@@ -1948,7 +1982,7 @@ void App::draw_cad_overlay(ImDrawList* dl) {
          cad_tool_ == CadTool::Helix)) {
         glm::vec2 s;
         if (project(last_vp_, last_viewport_, glm::vec3(cad_place_.origin), &s))
-            dl->AddCircle(ImVec2(s.x, s.y), 5.0f, u32(ORANGE), 0, 1.6f);
+            dl->AddCircle(ImVec2(s.x, s.y), 5.0f, u32(INK), 0, 1.6f);
     }
 }
 
@@ -2584,6 +2618,16 @@ alu::JValue App::cad_status_json() {
     o.set("path", J::of(cad_path_));
     o.set("hint", J::of(hint_));
     o.set("tool", J::of(cmd_ == Cmd::Cad ? tool_word(cad_tool_) : ""));
+    {
+        // What the cursor snaps to right now, for reviews and agents.
+        auto snap = J::make_object();
+        snap.set("type", J::of(snap_name(cur_snap_.type)));
+        auto pt = J::make_array();
+        for (int i = 0; i < 3; ++i) pt.push(J::of((double)cur_snap_.point[i]));
+        snap.set("point", pt);
+        snap.set("anchors", J::of((double)snap_acquired_.size()));
+        o.set("snap", snap);
+    }
     o.set("edit_mode", J::of(edit_mode_ == EditMode::Object ? "object" : edit_mode_ == EditMode::Point ? "point"
                              : edit_mode_ == EditMode::Edge ? "edge" : "face"));
     o.set("command", J::of((double)(int)cmd_));
@@ -2623,6 +2667,14 @@ alu::JValue App::cad_status_json() {
         c.push(J::of(b.centroid.y));
         c.push(J::of(b.centroid.z));
         row.set("centroid", std::move(c));
+        row.set("feature", J::of((double)b.key.feature));
+        J lo = J::make_array(), hi = J::make_array();
+        for (int i = 0; i < 3; ++i) {
+            lo.push(J::of(b.bmin[i]));
+            hi.push(J::of(b.bmax[i]));
+        }
+        row.set("bounds_min", std::move(lo));
+        row.set("bounds_max", std::move(hi));
         bodies.push(std::move(row));
     }
     o.set("bodies", std::move(bodies));

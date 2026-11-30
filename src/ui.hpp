@@ -62,6 +62,7 @@ struct SolidRow {
     std::string source;
     std::string details;
     int material = -1; // -1 unknown, -2 mixed
+    std::string material_name; // an imported material's own name (id >= kMaterialCount)
     uint32_t tris = 0;
     bool visible = true;
     bool locked = false;

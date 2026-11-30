@@ -1404,7 +1404,8 @@ void Ui::selection_details(SidebarState& s) {
                 ImGui::TextDisabled("+%zu MORE SELECTED", s.selected_solids->size() - 1);
         }
         const char* mat = row->material == -2 ? "MIXED" :
-            row->material >= 0 && row->material < kMaterialCount ? kMaterials[row->material].name : "NO MATERIAL";
+            row->material >= 0 && row->material < kMaterialCount ? kMaterials[row->material].name :
+            !row->material_name.empty() ? row->material_name.c_str() : "NO MATERIAL";
         ImGui::TextDisabled("%s \xC2\xB7 %u TRI%s%s", mat, row->tris,
                             row->visible ? "" : " \xC2\xB7 HIDDEN", row->locked ? " \xC2\xB7 LOCKED" : "");
         if (!row->group.empty()) ImGui::TextDisabled("IN %s", row->group.c_str());

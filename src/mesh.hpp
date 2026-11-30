@@ -1,4 +1,6 @@
 #pragma once
+#include "materials.hpp"
+
 #include <glm/glm.hpp>
 
 #include <cstdint>
@@ -23,6 +25,14 @@ struct Mesh {
     std::vector<uint32_t> indices;
     glm::vec3 bmin{0.0f};
     glm::vec3 bmax{0.0f};
+    // Imported materials (materials.hpp) that material ids >= kMaterialCount
+    // address: per vertex in color.r for render meshes, per triangle in
+    // tri_material for loader soups. Empty for sources without materials.
+    // The renderers upload it beside the geometry.
+    std::vector<ImportedMaterial> materials;
+    // Loader soups only: one material id per triangle (empty = all DEFAULT).
+    // EditMesh::from_mesh carries it through welding.
+    std::vector<uint8_t> tri_material;
 
     size_t vertex_count() const { return verts.size(); }
     size_t triangle_count() const { return indices.size() / 3; }

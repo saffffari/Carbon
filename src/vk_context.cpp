@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 namespace photon {
@@ -409,6 +410,9 @@ bool VkContext::begin_frame(FrameContext& out) {
 
     auto& fr = frames_[frame_index_];
     VK_CHECK(vkWaitForFences(device_, 1, &fr.in_flight, VK_TRUE, UINT64_MAX));
+    // This slot's previous frame is done: so is every frame before it.
+    ++frame_serial_;
+    collect_retired(false);
 
     uint32_t image_index = 0;
     VkResult acq = vkAcquireNextImageKHR(device_, swapchain_.swapchain, UINT64_MAX,
@@ -714,6 +718,7 @@ float VkContext::read_depth_window(int cx, int cy, int half) {
 void VkContext::shutdown() {
     if (!device_) return;
     vkDeviceWaitIdle(device_);
+    collect_retired(true);
 
     vkDestroyFence(device_, imm_fence_, nullptr);
     vkDestroyCommandPool(device_, imm_pool_, nullptr);
@@ -734,6 +739,68 @@ void VkContext::shutdown() {
     vkb::destroy_device(vkb_device_);
     vkb::destroy_instance(vkb_instance_);
     device_ = VK_NULL_HANDLE;
+}
+
+} // namespace photon
+
+namespace photon {
+
+void VkContext::retire(VkBuffer buffer, VmaAllocation alloc) {
+    if (buffer == VK_NULL_HANDLE) return;
+    retired_.push_back({buffer, alloc, frame_serial_});
+}
+
+void VkContext::collect_retired(bool all) {
+    // A buffer retired while frame S was the latest one begun may be read by
+    // frames up to S. Beginning frame S + FRAMES_IN_FLIGHT waited for the fence
+    // of S's slot, so S and everything before it has finished.
+    size_t keep = 0;
+    for (const Retired& r : retired_) {
+        if (all || frame_serial_ >= r.serial + FRAMES_IN_FLIGHT)
+            vmaDestroyBuffer(allocator_, r.buffer, r.alloc);
+        else
+            retired_[keep++] = r;
+    }
+    retired_.resize(keep);
+}
+
+void VkContext::create_filled_buffer(const void* data, VkDeviceSize bytes, VkBufferUsageFlags usage,
+                                     VkBuffer* out, VmaAllocation* out_alloc) {
+    VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bci.size = bytes;
+    bci.usage = usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    VmaAllocationCreateInfo aci{};
+    aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT |
+                VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VmaAllocationInfo info{};
+    VK_CHECK(vmaCreateBuffer(allocator_, &bci, &aci, out, out_alloc, &info));
+    VkMemoryPropertyFlags props = 0;
+    vmaGetAllocationMemoryProperties(allocator_, *out_alloc, &props);
+    if ((props & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) && info.pMappedData) {
+        std::memcpy(info.pMappedData, data, (size_t)bytes);
+        VK_CHECK(vmaFlushAllocation(allocator_, *out_alloc, 0, bytes));
+        return;
+    }
+    VkBufferCreateInfo sci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    sci.size = bytes;
+    sci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    VmaAllocationCreateInfo sai{};
+    sai.usage = VMA_MEMORY_USAGE_AUTO;
+    sai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VkBuffer staging{};
+    VmaAllocation staging_alloc{};
+    VmaAllocationInfo staging_info{};
+    VK_CHECK(vmaCreateBuffer(allocator_, &sci, &sai, &staging, &staging_alloc, &staging_info));
+    std::memcpy(staging_info.pMappedData, data, (size_t)bytes);
+    VK_CHECK(vmaFlushAllocation(allocator_, staging_alloc, 0, bytes));
+    const VkBuffer dst = *out;
+    immediate_submit([&](VkCommandBuffer cmd) {
+        VkBufferCopy region{0, 0, bytes};
+        vkCmdCopyBuffer(cmd, staging, dst, 1, &region);
+    });
+    vmaDestroyBuffer(allocator_, staging, staging_alloc);
 }
 
 } // namespace photon

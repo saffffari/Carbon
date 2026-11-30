@@ -248,7 +248,7 @@ bool similarity(const glm::dmat4& m, gp_Trsf* out) {
 // Apply a transform to a named body: returns the moved body with names kept.
 Body transformed(const Body& b, const gp_Trsf& t, const std::string& suffix = {}) {
     Body out = b;
-    BRepBuilderAPI_Transform tr(b.shape, t, Standard_True);
+    BRepBuilderAPI_Transform tr(b.shape, t, Standard_True, Standard_True); // mesh bodies keep their triangles
     if (!tr.IsDone()) refuse("TRANSFORM FAILED");
     out.shape = tr.Shape();
     out.face_names = remap({named(b)}, out.shape, history_of(tr), nullptr, "moved");
@@ -1161,7 +1161,11 @@ std::vector<BodyKey> import_bodies(State* st, uint32_t id, const ImportF& im) {
     std::vector<TopoDS_Shape> loose;
     for (TopExp_Explorer ex(shape, TopAbs_SHELL, TopAbs_SOLID); ex.More(); ex.Next()) loose.push_back(ex.Current());
     for (TopExp_Explorer ex(shape, TopAbs_FACE, TopAbs_SHELL); ex.More(); ex.Next()) loose.push_back(ex.Current());
-    if (!loose.empty()) add(loose.size() == 1 ? loose[0] : TopoDS_Shape(compound(loose)), BodyKind::Surface);
+    if (im.mesh) { // a mesh: each object / material group is its own body
+        for (const TopoDS_Shape& f : loose) add(f, BodyKind::Surface);
+    } else if (!loose.empty()) {
+        add(loose.size() == 1 ? loose[0] : TopoDS_Shape(compound(loose)), BodyKind::Surface);
+    }
     if (out.empty()) refuse("IMPORT HAS NO SOLIDS OR SURFACES");
     return out;
 }

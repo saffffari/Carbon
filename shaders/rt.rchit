@@ -9,6 +9,19 @@ layout(std430, binding = 3) readonly buffer Idx { uint idx[]; };
 // the same texture the raster path samples (mesh_renderer binding 1).
 layout(binding = 5) uniform sampler2D imperfections;
 
+// Imported (read-only) materials, e.g. an OBJ's MTL: ids 19..255 address
+// entry id - 19. Same block as mesh.frag binding 2 (GpuImportedMaterials in
+// materials.hpp). An id past the table reads as DEFAULT.
+struct ImportedMat {
+    vec4 albedo_rough;   // LINEAR rgb, roughness
+    vec4 emission_metal; // LINEAR rgb radiance, metallic
+    vec4 extra;          // x = opacity (not traced yet)
+};
+layout(std430, binding = 7) readonly buffer Imported {
+    uvec4 imported_count; // x = entries
+    ImportedMat imported[];
+};
+
 layout(push_constant) uniform PC {
     mat4 inv_viewproj;
     vec4 cam_pos;
@@ -81,13 +94,26 @@ void main() {
     vec3 gn = normalize(cross(vpos(i1) - vpos(i0), vpos(i2) - vpos(i0)));
     if (dot(gn, gl_WorldRayDirectionEXT) > 0.0) gn = -gn;
 
-    // Material preset id rides the r channel of the packed vertex color;
-    // faces are material-uniform, so the first corner suffices.
-    uint mid = min(floatBitsToUint(vtx[7u * i0 + 6u]) & 0xffu, 18u);
-    vec3 albedo = srgb_to_linear(MAT_ALBEDO[mid]);
-    pay.emission = albedo * MAT_EMISSION[mid];
-    float metal = MAT_MRI[mid].x;
-    float rough = MAT_MRI[mid].y;
+    // Material id rides the r channel of the packed vertex color; faces are
+    // material-uniform, so the first corner suffices.
+    uint raw = floatBitsToUint(vtx[7u * i0 + 6u]) & 0xffu;
+    vec3 albedo;
+    float metal, rough, grain;
+    if (raw >= 19u && raw - 19u < imported_count.x) {
+        ImportedMat m = imported[raw - 19u];
+        albedo = m.albedo_rough.rgb;
+        rough = m.albedo_rough.w;
+        metal = m.emission_metal.w;
+        pay.emission = m.emission_metal.rgb;
+        grain = MAT_MRI[0].z; // DEFAULT's imperfection weight
+    } else {
+        uint mid = raw < 19u ? raw : 0u; // unknown id: DEFAULT
+        albedo = srgb_to_linear(MAT_ALBEDO[mid]);
+        pay.emission = albedo * MAT_EMISSION[mid];
+        metal = MAT_MRI[mid].x;
+        rough = MAT_MRI[mid].y;
+        grain = MAT_MRI[mid].z;
+    }
 
     // Forced imperfection layer: triplanar at the hit point (same math as
     // mesh.frag so SHADED and RENDERED agree).
@@ -99,7 +125,7 @@ void main() {
              + texture(imperfections, wp.xz * ts).rgb * tw.y
              + texture(imperfections, wp.xy * ts).rgb * tw.z;
     rough = clamp(rough + (imp.r - 0.5) * 0.22 + imp.g * 0.18
-                  + (imp.b - 0.5) * 0.30 * MAT_MRI[mid].z, 0.04, 1.0);
+                  + (imp.b - 0.5) * 0.30 * grain, 0.04, 1.0);
     albedo *= (1.0 + (imp.g - 0.5) * 0.10 * metal)   // scratches catch light on metal
             * (1.0 + (imp.r - 0.5) * 0.06);          // faint smudge mottle on everything
 

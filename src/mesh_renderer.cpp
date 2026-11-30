@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -74,6 +75,39 @@ void make_texture(VkContext& ctx, VmaAllocator allocator, const void* pixels,
     VK_CHECK(vkCreateImageView(ctx.device(), &vci, nullptr, out_view));
 }
 
+// Copy `bytes` into an existing device-local buffer through a staging buffer,
+// then make the write visible to later fragment-shader storage reads.
+void copy_to_buffer(VkContext& ctx, VmaAllocator allocator, VkBuffer dst, const void* src,
+                    VkDeviceSize bytes) {
+    VkBufferCreateInfo sci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    sci.size = bytes;
+    sci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    VmaAllocationCreateInfo sai{};
+    sai.usage = VMA_MEMORY_USAGE_AUTO;
+    sai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VkBuffer staging{};
+    VmaAllocation staging_alloc{};
+    VmaAllocationInfo staging_info{};
+    VK_CHECK(vmaCreateBuffer(allocator, &sci, &sai, &staging, &staging_alloc, &staging_info));
+    std::memcpy(staging_info.pMappedData, src, (size_t)bytes);
+    vmaFlushAllocation(allocator, staging_alloc, 0, bytes);
+    ctx.immediate_submit([&](VkCommandBuffer cmd) {
+        VkBufferCopy region{0, 0, bytes};
+        vkCmdCopyBuffer(cmd, staging, dst, 1, &region);
+        VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+        mb.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+        mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        mb.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+        VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        di.memoryBarrierCount = 1;
+        di.pMemoryBarriers = &mb;
+        vkCmdPipelineBarrier2(cmd, &di);
+    });
+    vmaDestroyBuffer(allocator, staging, staging_alloc);
+}
+
 } // namespace
 
 void MeshRenderer::init(VkContext& ctx) {
@@ -138,7 +172,16 @@ void MeshRenderer::init(VkContext& ctx) {
         aci.usage = VMA_MEMORY_USAGE_AUTO;
         VK_CHECK(vmaCreateBuffer(allocator_, &bci, &aci, &ubo_, &ubo_alloc_, nullptr));
 
-        VkDescriptorSetLayoutBinding b[2]{};
+        // Imported material table: fixed size, starts empty (count 0), and is
+        // rewritten by upload() only when a mesh brings a different table.
+        VkBufferCreateInfo mci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        mci.size = sizeof(GpuImportedMaterials);
+        mci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        VK_CHECK(vmaCreateBuffer(allocator_, &mci, &aci, &mat_buf_, &mat_alloc_, nullptr));
+        const GpuImportedMaterials empty{};
+        copy_to_buffer(ctx, allocator_, mat_buf_, &empty, sizeof(empty));
+
+        VkDescriptorSetLayoutBinding b[3]{};
         b[0].binding = 0;
         b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         b[0].descriptorCount = 1;
@@ -147,16 +190,21 @@ void MeshRenderer::init(VkContext& ctx) {
         b[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         b[1].descriptorCount = 1;
         b[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        b[2].binding = 2; // imported material table
+        b[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        b[2].descriptorCount = 1;
+        b[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         VkDescriptorSetLayoutCreateInfo slci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        slci.bindingCount = 2;
+        slci.bindingCount = 3;
         slci.pBindings = b;
         VK_CHECK(vkCreateDescriptorSetLayout(device_, &slci, nullptr, &dsl_));
 
-        VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-                                      {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1}};
+        VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
+                                      {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1},
+                                      {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1}};
         VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         pci.maxSets = 1;
-        pci.poolSizeCount = 2;
+        pci.poolSizeCount = 3;
         pci.pPoolSizes = ps;
         VK_CHECK(vkCreateDescriptorPool(device_, &pci, nullptr, &dpool_));
         VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -167,7 +215,8 @@ void MeshRenderer::init(VkContext& ctx) {
 
         VkDescriptorBufferInfo bi{ubo_, 0, sizeof(EnvUbo)};
         VkDescriptorImageInfo ii{imp_sampler_, imp_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet w[2]{};
+        VkDescriptorBufferInfo mi{mat_buf_, 0, sizeof(GpuImportedMaterials)};
+        VkWriteDescriptorSet w[3]{};
         w[0] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w[0].dstSet = dset_;
         w[0].dstBinding = 0;
@@ -180,7 +229,13 @@ void MeshRenderer::init(VkContext& ctx) {
         w[1].descriptorCount = 1;
         w[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         w[1].pImageInfo = &ii;
-        vkUpdateDescriptorSets(device_, 2, w, 0, nullptr);
+        w[2] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        w[2].dstSet = dset_;
+        w[2].dstBinding = 2;
+        w[2].descriptorCount = 1;
+        w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        w[2].pBufferInfo = &mi;
+        vkUpdateDescriptorSets(device_, 3, w, 0, nullptr);
     }
 
     pipeline_ = create_pipeline(ctx, Pipe::Lit);
@@ -331,56 +386,37 @@ void MeshRenderer::destroy_buffers() {
 }
 
 // Make a device-local buffer of `bytes`, copy `src` into it via a staging buffer.
-static void upload_buffer(VkContext& ctx, VmaAllocator allocator, const void* src,
-                          VkDeviceSize bytes, VkBufferUsageFlags usage, VkBuffer* out_buf,
-                          VmaAllocation* out_alloc) {
-    VkBufferCreateInfo sci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    sci.size = bytes;
-    sci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    VmaAllocationCreateInfo sai{};
-    sai.usage = VMA_MEMORY_USAGE_AUTO;
-    sai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                VMA_ALLOCATION_CREATE_MAPPED_BIT;
-    VkBuffer staging{};
-    VmaAllocation staging_alloc{};
-    VmaAllocationInfo staging_info{};
-    VK_CHECK(vmaCreateBuffer(allocator, &sci, &sai, &staging, &staging_alloc, &staging_info));
-    std::memcpy(staging_info.pMappedData, src, (size_t)bytes);
-    vmaFlushAllocation(allocator, staging_alloc, 0, bytes); // non-coherent hosts (MoltenVK)
-
-    VkBufferCreateInfo dci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    dci.size = bytes;
-    dci.usage = usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-    VmaAllocationCreateInfo dai{};
-    dai.usage = VMA_MEMORY_USAGE_AUTO;
-    VK_CHECK(vmaCreateBuffer(allocator, &dci, &dai, out_buf, out_alloc, nullptr));
-
-    ctx.immediate_submit([&](VkCommandBuffer cmd) {
-        VkBufferCopy region{0, 0, bytes};
-        vkCmdCopyBuffer(cmd, staging, *out_buf, 1, &region);
-    });
-
-    vmaDestroyBuffer(allocator, staging, staging_alloc);
-}
-
 void MeshRenderer::upload(VkContext& ctx, const Mesh& mesh) {
     if (mesh.empty()) return;
-    vkDeviceWaitIdle(device_); // simplest correct way to retire the old buffers
-    destroy_buffers();
+    // Frames in flight may still draw the old buffers: retire them rather
+    // than wait for the GPU (an edit used to stall ~9 ms here).
+    ctx.retire(vbo_, vbo_alloc_);
+    ctx.retire(ibo_, ibo_alloc_);
+    vbo_ = ibo_ = VK_NULL_HANDLE;
+    vbo_alloc_ = ibo_alloc_ = nullptr;
+    index_count_ = 0;
 
     const VkDeviceSize vbytes = mesh.verts.size() * sizeof(MeshVertex);
     const VkDeviceSize ibytes = mesh.indices.size() * sizeof(uint32_t);
 
-    upload_buffer(ctx, allocator_, mesh.verts.data(), vbytes,
-                  VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &vbo_, &vbo_alloc_);
-    upload_buffer(ctx, allocator_, mesh.indices.data(), ibytes,
-                  VK_BUFFER_USAGE_INDEX_BUFFER_BIT, &ibo_, &ibo_alloc_);
+    ctx.create_filled_buffer(mesh.verts.data(), vbytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &vbo_, &vbo_alloc_);
+    ctx.create_filled_buffer(mesh.indices.data(), ibytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, &ibo_, &ibo_alloc_);
+    upload_materials(ctx, mesh.materials); // waits for the GPU only when the table changed
 
     index_count_ = (uint32_t)mesh.indices.size();
     std::printf("[photon] uploaded mesh: %zu verts, %zu tris (%.1f MB)\n",
                 mesh.verts.size(), mesh.triangle_count(), (vbytes + ibytes) / 1e6);
+}
+
+void MeshRenderer::upload_materials(VkContext& ctx, const std::vector<ImportedMaterial>& table) {
+    if (table == mat_uploaded_ || !mat_buf_) return;
+    // Frames in flight read this buffer; a new table (an import, a preset
+    // over imported faces) is rare enough to wait for them.
+    vkDeviceWaitIdle(device_);
+    auto packed = std::make_unique<GpuImportedMaterials>();
+    pack_imported_materials(table, packed.get());
+    copy_to_buffer(ctx, allocator_, mat_buf_, packed.get(), sizeof(GpuImportedMaterials));
+    mat_uploaded_ = table;
 }
 
 void MeshRenderer::update_env(VkCommandBuffer cmd, const EnvUbo& env) {
@@ -423,6 +459,9 @@ void MeshRenderer::shutdown(VkContext& ctx) {
     if (dpool_) vkDestroyDescriptorPool(device_, dpool_, nullptr);
     if (dsl_) vkDestroyDescriptorSetLayout(device_, dsl_, nullptr);
     if (ubo_) vmaDestroyBuffer(allocator_, ubo_, ubo_alloc_);
+    if (mat_buf_) vmaDestroyBuffer(allocator_, mat_buf_, mat_alloc_);
+    mat_buf_ = VK_NULL_HANDLE;
+    mat_uploaded_.clear();
     if (imp_sampler_) vkDestroySampler(device_, imp_sampler_, nullptr);
     if (imp_view_) vkDestroyImageView(device_, imp_view_, nullptr);
     if (imp_image_) vmaDestroyImage(allocator_, imp_image_, imp_alloc_);

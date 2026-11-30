@@ -5,32 +5,30 @@
 
 namespace photon {
 
-// Push constants consumed by grid.vert / grid.frag.
+// Push constants consumed by grid.frag.
 struct GridPush {
-    glm::mat4 mvp;      // plane -> clip
+    glm::mat4 inv_mvp;  // clip -> plane-local (the plane is local z = 0)
     glm::vec4 color;    // linear ink rgb, a = master opacity
-    glm::vec4 params;   // x base pitch, y half extent, z NDC depth bias, w axis alpha
-    glm::vec4 weights;  // alpha per lattice level: base/10, base, base*10, base*100
+    glm::vec4 params;   // x base pitch, y cell px of the finest decade, z NDC depth bias, w axis alpha
+    glm::vec4 weights;  // alpha per decade, finest to coarsest
 };
 
-// Construction grid as ONE antialiased quad on the work plane. The lattice is
-// resolved analytically per pixel (grid.frag), which gives smooth lines at any
-// zoom, a minor/major/axis hierarchy and a soft rim — none of which a GPU
-// line list can do. Depth-tested, never depth-writing, alpha-blended.
+// Construction grid as ONE fullscreen triangle. Each pixel's ray is cut with
+// the work plane and the lattice is resolved analytically there (grid.frag):
+// an endless plane with smooth lines at any zoom, decades that follow the
+// zoom and the distance, and a soft horizon. It writes its own depth so
+// geometry hides it, never writes the depth buffer, and is alpha-blended.
 class GridRenderer {
 public:
     void init(VkContext& ctx);
     void shutdown(VkContext& ctx);
     void draw(VkCommandBuffer cmd, const GridPush& push);
-    bool ready() const { return pipeline_ != VK_NULL_HANDLE && vbo_ != VK_NULL_HANDLE; }
+    bool ready() const { return pipeline_ != VK_NULL_HANDLE; }
 
 private:
     VkDevice device_ = VK_NULL_HANDLE;
-    VmaAllocator allocator_ = nullptr;
     VkPipelineLayout layout_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
-    VkBuffer vbo_ = VK_NULL_HANDLE;
-    VmaAllocation vbo_alloc_ = nullptr;
 };
 
 } // namespace photon

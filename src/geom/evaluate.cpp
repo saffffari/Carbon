@@ -141,6 +141,9 @@ OpStatus assemble(const EditMesh& in, const std::vector<uint8_t>& affected,
     out->tri_material.clear();
     out->tri_solid.clear();
     out->tri_face.clear();
+    // Imported material ids (faces and tool bodies) keep addressing the
+    // document's table.
+    out->imported_materials = in.imported_materials;
 
     // Untouched geometry: copy with a vertex remap, keep global face ids.
     std::unordered_map<uint32_t, uint32_t> vmap;

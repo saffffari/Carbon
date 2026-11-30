@@ -1043,6 +1043,211 @@ def scenario_components(s):
     check(parents[diffuser] == engine, "the diffuser is still carried by LIGHT ENGINE in the records")
 
 
+def scenario_grid(s):
+    """The construction grid on a blank exact document: it must reach the
+    horizon at a low angle, fill the screen at every zoom, and stay put in
+    the canonical and ortho views."""
+    c = s.c
+    s.shot("blank", "blank exact document, default view")
+    # From the level front view, a small RMB orbit each way: just above the
+    # plane, then just below it. Either way the grid must reach the horizon.
+    # (Dragging down raises the camera.)
+    c.call("carbon_view", preset="front")
+    c.drag(800, 500, 800, 530, button=1, steps=8)
+    s.shot("low-angle", "a little above the plane: the grid should run to the horizon")
+    c.drag(800, 500, 800, 440, button=1, steps=8)
+    s.shot("below", "a little below the plane, looking up at it as a ceiling")
+    c.drag(800, 500, 800, 535, button=1, steps=8)
+    s.shot("grazing", "nearly level with the plane, just above it")
+    for _ in range(12):
+        c.scroll(1)
+        c.frames(1)
+    s.shot("close", "dollied in close")
+    for _ in range(40):
+        c.scroll(-1)
+        c.frames(1)
+    s.shot("far", "dollied far out")
+    c.call("carbon_view", preset="top")
+    s.shot("top", "top view")
+    c.call("carbon_view", preset="front", ortho=True)
+    s.shot("front-ortho", "front ortho: the XZ plane")
+    c.call("carbon_view", preset="iso", ortho=False)
+    c.key("space")
+    c.frames(2)
+    c.type_text("box")
+    c.frames(2)
+    c.key("enter")
+    c.frames(4)
+    c.world_click([0.0, 0.0, 0.0])
+    for v in ("100", "60", "40"):
+        c.type_text(v)
+        c.key("enter")
+        c.frames(3)
+    c.call("carbon_view", frame="all")
+    c.drag(800, 400, 800, 540, button=1, steps=12)
+    s.shot("box-low", "a box at a low angle: the grid runs behind it and is hidden by it")
+
+
+def scenario_snap(s):
+    """Snapping on exact bodies with real pointer moves: the grid on the empty
+    plane, a box corner (END), a tracking line from a placed point, a circle's
+    centre and quadrant on a cylinder, and Alt for a free point."""
+    c = s.c
+
+    def check(cond, what):
+        line = ("ok   " if cond else "FAIL ") + what
+        s.notes.append(line)
+        print(line, flush=True)
+        if not cond:
+            raise RuntimeError(what)
+
+    def command(text):
+        c.key("space")
+        c.frames(2)
+        c.type_text(text)
+        c.frames(2)
+        c.key("enter")
+        c.frames(4)
+
+    def snap():
+        return c.call("carbon_cad").get("snap", {})
+
+    def near(a, b, tol=1e-3):
+        return all(abs(x - y) <= tol for x, y in zip(a, b))
+
+    command("box")
+    c.world_click([0.0, 0.0, 0.0])
+    for v in ("100", "60", "40"):
+        c.type_text(v)
+        c.key("enter")
+        c.frames(3)
+    command("cylinder")
+    c.world_click([160.0, 30.0, 0.0])
+    for v in ("40", "30"):
+        c.type_text(v)
+        c.key("enter")
+        c.frames(3)
+    c.key("escape")
+    c.frames(2)
+    c.call("carbon_view", preset="iso", frame="all")
+    c.frames(10)
+
+    command("interpcrv")
+    c.world_move([-100.0, -100.0, 0.0])
+    c.frames(4)
+    sn = snap()
+    check(sn.get("type") == "GRID" and near(sn["point"], [-100, -100, 0]),
+          "near a grid point on the empty plane, the point lands on it")
+    s.shot("grid", "a curve tool over the empty plane: GRID")
+    c.world_move([100.0, 0.0, 40.0])
+    c.frames(4)
+    sn = snap()
+    check(sn.get("type") == "END" and near(sn["point"], [100, 0, 40]), "a box corner snaps END")
+    s.shot("end", "the box's top corner: END")
+    c.world_click([100.0, 0.0, 40.0])
+    c.world_move([130.0, -1.0, 40.0])
+    c.frames(4)
+    sn = snap()
+    check(sn.get("type") == "TRACK" and abs(sn["point"][1]) < 1e-3 and abs(sn["point"][2] - 40) < 1e-3,
+          "moving along x from the placed corner tracks its line")
+    s.shot("track", "in line with the placed corner along X: TRACK with a dashed line")
+    c.world_move([160.0, 30.0, 30.0])
+    c.frames(4)
+    sn = snap()
+    check(sn.get("type") == "CEN" and near(sn["point"], [160, 30, 30]), "the cylinder's top circle snaps its centre")
+    s.shot("cen", "the cylinder's top centre: CEN")
+    c.world_move([180.0, 30.0, 30.0])
+    c.frames(4)
+    sn = snap()
+    check(sn.get("type") in ("QUAD", "END") and near(sn["point"], [180, 30, 30]), "a circle quadrant snaps")
+    s.shot("quad", "the cylinder's rim at +x: QUAD")
+    c.key("escape")
+    c.frames(2)
+
+
+def scenario_drop(s):
+    """Drag and drop into an exact document: a vendor STEP dropped on a box's
+    top face lands on it as an exact Import plus a Move (read off the main
+    thread); a PLY dropped on the grid lands there as a mesh body; one undo
+    takes a drop back out; the saved file replays headless."""
+    import subprocess
+    import time
+    c = s.c
+    repo = Path(__file__).resolve().parent.parent
+
+    def check(cond, what):
+        line = ("ok   " if cond else "FAIL ") + what
+        s.notes.append(line)
+        print(line, flush=True)
+        if not cond:
+            raise RuntimeError(what)
+
+    def command(text):
+        c.key("space")
+        c.frames(2)
+        c.type_text(text)
+        c.frames(2)
+        c.key("enter")
+        c.frames(4)
+
+    def bodies():
+        return c.call("carbon_cad").get("bodies", [])
+
+    command("box")
+    c.world_click([0.0, 0.0, 0.0])
+    for v in ("100", "60", "40"):
+        c.type_text(v)
+        c.key("enter")
+        c.frames(3)
+    c.key("escape")
+    c.call("carbon_view", preset="iso", frame="all")
+    c.frames(6)
+    check(len(bodies()) == 1, "one box to drop onto")
+
+    screw = repo / "data/box-light/cad/mcmaster/91290A111_Black-Oxide Alloy Steel Socket Head Screw.STEP"
+    c.call("carbon_input", action="drop", world=[50.0, 30.0, 40.0], paths=[str(screw)])
+    check("IMPORTING" in c.status().get("hint", ""), "a dropped STEP starts importing without blocking the window")
+    deadline = time.time() + 60
+    while time.time() < deadline and len(bodies()) < 2:
+        c.frames(5)
+    b = bodies()
+    check(len(b) >= 2, "the STEP landed as exact bodies")
+    new = [x for x in b if x.get("feature") != b[0].get("feature")] if isinstance(b[0], dict) and "feature" in b[0] else b[1:]
+    st = c.call("carbon_cad")
+    feats = [f.get("kind") for f in st.get("features", [])]
+    check(feats[-2:] == ["import", "move"] or feats[-2:] == ["IMPORT", "MOVE"] or ("import" in str(feats).lower() and "move" in str(feats).lower()),
+          "the drop is an Import and a Move on the timeline")
+    lo = [min(x["bounds_min"][i] for x in new) for i in range(3)] if new and "bounds_min" in new[0] else None
+    hi = [max(x["bounds_max"][i] for x in new) for i in range(3)] if new and "bounds_max" in new[0] else None
+    if lo and hi:
+        check(abs(lo[2] - 40.0) < 1e-3, "the screw rests on the box's top face")
+        check(abs(0.5 * (lo[0] + hi[0]) - 50.0) < 1e-2 and abs(0.5 * (lo[1] + hi[1]) - 30.0) < 1e-2,
+              "its footprint is centred on the drop point")
+    s.shot("step-dropped", "a socket head screw dropped on the box's top face")
+
+    n_before = len(bodies())
+    torus = repo / "data/torus.ply"
+    r = c.call("carbon_input", action="drop", world=[-150.0, 0.0, 0.0], paths=[str(torus)])
+    c.frames(6)
+    check(len(bodies()) > n_before, "a dropped PLY lands as a mesh body")
+    c.call("carbon_view", frame="all")
+    s.shot("mesh-dropped", "a torus mesh dropped on the grid beside the box")
+    c.key("z", mods=2)  # ctrl+z
+    c.frames(6)
+    check(len(bodies()) == n_before, "one undo takes the mesh drop back out")
+    c.key("y", mods=2)  # ctrl+y
+    c.frames(6)
+    check(len(bodies()) > n_before, "redo puts it back")
+
+    out = s.out / "dropped.carbon"
+    c.call("carbon_cad", action="run", line="save " + str(out))
+    c.frames(4)
+    if out.exists():
+        res = subprocess.run([str(repo / "build/cad_check"), str(out)], capture_output=True, text=True)
+        print(res.stdout[-1200:], flush=True)
+        check(res.returncode == 0, "the saved document replays headless with both drops")
+
+
 def scenario_cad(s):
     """The exact timeline, Rhino and Fusion at once, with real pointer and keys:
     the command line makes a box; a sketch on its top face cuts a hole
@@ -1272,7 +1477,10 @@ def scenario_cad(s):
 SCENARIOS = {"select": ("data/cube.stl", scenario_select), "rails": ("", scenario_rails),
              "gap": ("", scenario_gap), "cockpit": ("", scenario_cockpit),
              "sketch": ("", scenario_sketch), "boxlight": ("", scenario_boxlight),
-             "components": ("", scenario_components), "cad": ("", scenario_cad)}
+             "components": ("", scenario_components), "cad": ("", scenario_cad),
+             "grid": ("", scenario_grid),
+             "snap": ("", scenario_snap),
+             "drop": ("", scenario_drop)}
 # The sketch-feature list (.carbon-part) scenarios start from a mesh document;
 # a blank window is otherwise an exact timeline.
 LEGACY_MESH = {"sketch", "boxlight", "components"}

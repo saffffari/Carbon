@@ -107,8 +107,13 @@ pinned with Q references the face by name, so it follows the face.
 ### Persistence and exchange
 
 `.carbon` is JSON, schema `2photon.carbon/v1`, millimetres and degrees: the
-parameters, the timeline, the marker, body styles; imports carry their BREP
-text so the file stands alone. It stores no mesh. Loading validates every
+parameters, the timeline, the marker, body styles, and the materials that
+came with imported files (read-only, ids from 19 in a body style); imports
+carry their BREP text so the file stands alone. It stores no tessellation;
+the one exception is a mesh import (`"mesh": true`), whose BREP holds faces
+that are only a triangulation, one per object and material group of the
+source file, each its own body. Mesh bodies move, hide, take materials and
+export (STL); features that need surfaces (booleans, fillets) refuse them. Loading validates every
 feature and refuses inputs that name a later feature. Save writes beside
 the file and renames over it; Save As never replaces.
 
@@ -129,6 +134,9 @@ says so (picks made on the mesh view are made again on the exact view).
 - No live feature preview yet: a feature is seen when it is committed.
 - Exact documents are single-part: rails (`.aluframe`) and Workshop
   assemblies stay in their own documents for now.
+- Mass properties of bodies with more than 64 faces come from the viewport
+  triangulation (within a fraction of a percent); simpler bodies integrate
+  exactly. A mesh import has no units: it is read in millimetres.
 
 ## Scope
 
@@ -196,6 +204,10 @@ operation types in the operation model; none requires new architecture.
 - Intersection snap (line×line, line×circle) and tangent snap join the
   existing END/MID/CEN chain, so a circle can be centered on the
   intersection of two construction lines and consumed by Extrude or Hole.
+  (CURRENT since 2026-11-29 for the object snap: B-rep END/MID/CEN/QUAD in
+  exact documents, X/Y/Z tracking lines from placed and rested-on points and
+  INT where two cross, and a soft grid snap; `edit_test`, `--scenario snap`.
+  The sketcher's own chain is unchanged.)
 
 ### TARGET: threads and fasteners
 
@@ -359,6 +371,7 @@ Fusion-class tools.
 | Recorded cable display | CURRENT | `rechner/route_display.*` derives round tubes at recorded outer diameter, resolves host poses, checks single-wire pin endpoints and rounds recorded bends; shared routes are bundle envelopes; no conductor packing, obstacle clearance or fabrication acceptance |
 | Workshop structured authoring | CURRENT | Full native JSON read/validated replacement with expected record revision, one complete metadata undo entry and atomic failure; stale viewport ownership is cleared until explicit materialization; electrical/manufacturing findings remain separate audit results |
 | Material and wire palette | CURRENT | Nineteen stable presets: original eight, three relative-radiance emitters and eight non-emitting insulation colors; arbitrary source colors remain metadata with an explicit neutral display fallback |
+| Imported OBJ/MTL materials | CURRENT | Read-only `EditMesh::imported_materials` (ids 19–255, one table per document, merged on append); every topology op and the Manifold evaluator carry the ids; an imported material boundary stays a logical-face boundary; raster and path tracer read the same table; `map_Kd` flattened to its mean colour (no UVs), opacity stored but drawn opaque; persisted by undo, recovery (`6PREC3`) and `.carpart` (`CARPART2`) |
 | Electrically gated emission | CURRENT | Recorded powered emitters plus explicitly bound source solids drive relative emissive appearance; no calibrated photometry |
 | Technical drawing export | CURRENT | 11x17 PDF/SVG aligned orthographics and overall mesh dimensions, notes/BOM continuation, 5K technical views; no fabricated machining tolerances or approvals |
 | Local MCP boundary | CURRENT | Opt-in same-user transport invokes actual App handlers with revision/validation rules; no simulated document fallback |

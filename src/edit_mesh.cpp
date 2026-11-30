@@ -235,6 +235,12 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
     em.tris.reserve(soup.indices.size() / 3);
     std::vector<uint32_t> seeds; // filtered in sync with degenerate-tri drops
     std::vector<uint32_t> sseeds;
+    // Imported per-triangle materials (OBJ + MTL) ride the same filter. An id
+    // the soup's table cannot resolve falls back to DEFAULT here, once.
+    const bool mseeded = soup.tri_material.size() == input_tri_count;
+    const size_t mat_limit = kMaterialCount + std::min(soup.materials.size(),
+                                                       (size_t)kImportedMaterialMax);
+    std::vector<uint8_t> mats;
     uint32_t active_owner = kNone;
     const WeldSpace* active_space = nullptr;
     for (size_t i = 0; i + 2 < soup.indices.size(); i += 3) {
@@ -254,8 +260,18 @@ EditMesh EditMesh::from_mesh(const Mesh& soup, float rel_weld_eps, float crease_
         em.tris.push_back({a, b, c});
         if (seeded) seeds.push_back((*tri_face_seeds)[i / 3]);
         if (sseeded) sseeds.push_back((*tri_solid_seeds)[i / 3]);
+        if (mseeded) {
+            const uint8_t m = soup.tri_material[i / 3];
+            mats.push_back(m < mat_limit ? m : 0);
+        }
     }
-    em.tri_material.assign(em.tris.size(), 0); // everything starts DEFAULT
+    if (mseeded) {
+        em.tri_material = std::move(mats);
+        em.imported_materials.assign(soup.materials.begin(),
+                                     soup.materials.begin() + (mat_limit - kMaterialCount));
+    } else {
+        em.tri_material.assign(em.tris.size(), 0); // everything starts DEFAULT
+    }
 
     em.rebuild_topology(crease_deg, seeded ? &seeds : nullptr,
                         sseeded ? &sseeds : nullptr);
@@ -422,7 +438,15 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
             }
         }
     } else {
-        // Region-grow across smooth edges.
+        // Region-grow across smooth edges. An imported material's boundary is
+        // hard: it is a fact of the source (a sphere half chrome, half paint)
+        // and must not be harmonized away below. Preset ids keep merging
+        // across smooth edges as before (a pulled face's walls join the
+        // coplanar sides).
+        auto material_joins = [&](uint32_t a, uint32_t b) {
+            const uint8_t ma = tri_material[a], mb = tri_material[b];
+            return ma == mb || (!material_is_imported(ma) && !material_is_imported(mb));
+        };
         std::vector<uint32_t> stack;
         for (uint32_t t = 0; t < (uint32_t)tris.size(); ++t) {
             if (tri_face[t] != kNone) continue;
@@ -439,7 +463,7 @@ void EditMesh::rebuild_topology(float crease_deg, const std::vector<uint32_t>* s
                     const Edge& e = edges[eid];
                     uint32_t other = (e.t0 == cur) ? e.t1 : e.t0;
                     if (other != kNone && tri_face[other] == kNone &&
-                        tri_solid[other] == tri_solid[cur]) {
+                        tri_solid[other] == tri_solid[cur] && material_joins(other, cur)) {
                         tri_face[other] = fid;
                         stack.push_back(other);
                     }
@@ -564,6 +588,7 @@ Mesh EditMesh::to_render_mesh(std::vector<uint32_t>* out_tri_src,
     }
     m.bmin = bmin;
     m.bmax = bmax;
+    m.materials = imported_materials; // ids >= kMaterialCount in color.r
     return m;
 }
 
@@ -865,11 +890,12 @@ void EditMesh::append(const EditMesh& other) {
     }
     const uint32_t vbase = (uint32_t)pos.size();
     const uint32_t sbase = solid_count;
+    // The appended document's imported ids move into this table's numbering.
+    const std::array<uint8_t, 256> remap = adopt_materials(other.imported_materials);
     pos.insert(pos.end(), other.pos.begin(), other.pos.end());
     for (const glm::uvec3& t : other.tris)
         tris.push_back({t.x + vbase, t.y + vbase, t.z + vbase});
-    tri_material.insert(tri_material.end(), other.tri_material.begin(),
-                        other.tri_material.end());
+    for (uint8_t m : other.tri_material) tri_material.push_back(remap[m]);
     for (uint32_t s : other.tri_solid) tri_solid.push_back(sbase + s);
     solid_count = sbase + other.solid_count;
     rebuild_topology(30.0f, preserve_faces ? &face_seeds : nullptr);
@@ -903,6 +929,108 @@ void EditMesh::set_material_solids(const std::vector<uint32_t>& solid_ids, uint8
     for (const Face& f : faces)
         if (f.solid < take.size() && take[f.solid])
             for (uint32_t t : f.tris) tri_material[t] = m;
+}
+
+std::array<uint8_t, 256> EditMesh::adopt_materials(const std::vector<ImportedMaterial>& other) {
+    std::array<uint8_t, 256> remap{};
+    for (int id = 0; id < kMaterialCount; ++id) remap[id] = (uint8_t)id;
+    // Ids past the other table stay DEFAULT (remap is zero-initialized).
+    const size_t n = std::min(other.size(), (size_t)kImportedMaterialMax);
+    for (size_t i = 0; i < n; ++i)
+        remap[kMaterialCount + i] = intern_imported_material(imported_materials, other[i]);
+    return remap;
+}
+
+// --------------------------------------------------------------------------
+// Imported material table, flat form: "IMT1", u32 count, then per entry
+//   u32 name length, name bytes, f32 albedo[3], roughness, metallic, opacity,
+//   emission[3], u8 texture state, u32 texture length, texture bytes.
+namespace {
+constexpr uint32_t kMaxMaterialString = 4096;
+
+void put_u32(std::string& out, uint32_t v) {
+    for (int i = 0; i < 4; ++i) out.push_back((char)((v >> (8 * i)) & 0xffu));
+}
+void put_f32(std::string& out, float f) {
+    uint32_t v = 0;
+    std::memcpy(&v, &f, 4);
+    put_u32(out, v);
+}
+void put_str(std::string& out, const std::string& s) {
+    const uint32_t n = (uint32_t)std::min<size_t>(s.size(), kMaxMaterialString);
+    put_u32(out, n);
+    out.append(s.data(), n);
+}
+
+struct Reader {
+    const unsigned char* p;
+    size_t left;
+    bool u32(uint32_t* v) {
+        if (left < 4) return false;
+        *v = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+        p += 4;
+        left -= 4;
+        return true;
+    }
+    bool f32(float* f) {
+        uint32_t v = 0;
+        if (!u32(&v)) return false;
+        std::memcpy(f, &v, 4);
+        return std::isfinite(*f);
+    }
+    bool str(std::string* s) {
+        uint32_t n = 0;
+        if (!u32(&n) || n > kMaxMaterialString || n > left) return false;
+        s->assign(reinterpret_cast<const char*>(p), n);
+        p += n;
+        left -= n;
+        return true;
+    }
+};
+} // namespace
+
+std::string encode_imported_materials(const std::vector<ImportedMaterial>& table) {
+    std::string out = "IMT1";
+    const size_t n = std::min(table.size(), (size_t)kImportedMaterialMax);
+    put_u32(out, (uint32_t)n);
+    for (size_t i = 0; i < n; ++i) {
+        const ImportedMaterial& m = table[i];
+        put_str(out, m.name);
+        for (float f : {m.albedo.x, m.albedo.y, m.albedo.z, m.roughness, m.metallic, m.opacity,
+                        m.emission.x, m.emission.y, m.emission.z})
+            put_f32(out, f);
+        out.push_back((char)m.texture_state);
+        put_str(out, m.texture);
+    }
+    return out;
+}
+
+bool decode_imported_materials(const char* data, size_t size,
+                               std::vector<ImportedMaterial>* out) {
+    if (!data || size < 8 || std::memcmp(data, "IMT1", 4) != 0) return false;
+    Reader r{reinterpret_cast<const unsigned char*>(data) + 4, size - 4};
+    uint32_t n = 0;
+    if (!r.u32(&n) || n > (uint32_t)kImportedMaterialMax) return false;
+    std::vector<ImportedMaterial> table(n);
+    for (ImportedMaterial& m : table) {
+        float f[9];
+        if (!r.str(&m.name)) return false;
+        for (float& v : f)
+            if (!r.f32(&v)) return false;
+        if (r.left < 1 || r.p[0] > (unsigned char)ImportedTexture::Missing) return false;
+        m.texture_state = (ImportedTexture)r.p[0];
+        ++r.p;
+        --r.left;
+        if (!r.str(&m.texture)) return false;
+        m.albedo = glm::clamp(glm::vec3(f[0], f[1], f[2]), 0.0f, 1.0f);
+        m.roughness = std::clamp(f[3], 0.0f, 1.0f);
+        m.metallic = std::clamp(f[4], 0.0f, 1.0f);
+        m.opacity = std::clamp(f[5], 0.0f, 1.0f);
+        m.emission = glm::max(glm::vec3(f[6], f[7], f[8]), 0.0f);
+    }
+    if (r.left != 0) return false; // the block is exactly one table
+    *out = std::move(table);
+    return true;
 }
 
 } // namespace photon

@@ -120,7 +120,7 @@ bool validate_source(const EditMesh& em, std::string* err) {
             set_error(err, "mesh contains an out-of-range triangle index");
             return false;
         }
-        if (em.tri_material[t] >= kMaterialCount) {
+        if (em.tri_material[t] >= kMaterialCount + em.imported_materials.size()) {
             set_error(err, "mesh contains an unknown material preset");
             return false;
         }
@@ -595,13 +595,30 @@ bool write_manifest(const std::filesystem::path& path, const EditMesh& em,
         << "    \"provenance\": \"generated procedural noise; no separately licensed Carbon texture maps embedded\"\n"
         << "  },\n"
         << "  \"materials\": [\n";
+    // Presets, then the document's imported materials at their own ids, so a
+    // triangle's material id is its index in this list.
+    const size_t imported = std::min(em.imported_materials.size(), (size_t)kImportedMaterialMax);
+    const size_t listed = kMaterialCount + imported;
     for (int i = 0; i < kMaterialCount; ++i) {
         const MaterialPreset& m = kMaterials[i];
         out << "    {\"id\": " << i << ", \"name\": \"" << json_escape(m.name)
             << "\", \"base_color_srgb\": [" << m.albedo.r << ", " << m.albedo.g
             << ", " << m.albedo.b << "], \"metallic\": " << m.metallic
             << ", \"roughness\": " << m.roughness << ", \"imperfection\": "
-            << m.imperfection << "}" << (i + 1 == kMaterialCount ? "\n" : ",\n");
+            << m.imperfection << "}" << ((size_t)i + 1 == listed ? "\n" : ",\n");
+    }
+    for (size_t k = 0; k < imported; ++k) {
+        const ImportedMaterial& m = em.imported_materials[k];
+        const size_t id = kMaterialCount + k;
+        const glm::vec3 srgb = material_albedo_srgb(em.imported_materials, (int)id);
+        out << "    {\"id\": " << id << ", \"name\": \"" << json_escape(m.name)
+            << "\", \"base_color_srgb\": [" << srgb.r << ", " << srgb.g << ", " << srgb.b
+            << "], \"metallic\": " << m.metallic << ", \"roughness\": " << m.roughness
+            << ", \"imperfection\": " << kMaterials[0].imperfection
+            << ", \"imported\": true, \"texture\": \"" << json_escape(m.texture)
+            << "\", \"texture_flattened\": "
+            << (m.texture_state == ImportedTexture::Flattened ? "true" : "false") << "}"
+            << (id + 1 == listed ? "\n" : ",\n");
     }
     out << "  ],\n  \"geometries\": [\n";
     for (size_t i = 0; i < geometries.size(); ++i) {

@@ -112,12 +112,40 @@ still open and replay as before.
   bodies, exact STEP/IGES import as a timeline feature (a STEP file opens in
   the fast viewer first; the first exact tool makes it exact). Catalog items
   inserted into an exact document arrive as exact imports.
+- **Snapping** (zero-config, every command that places a point): END >
+  MID > CEN > QUAD on the bodies (exact documents snap to B-rep vertices,
+  true edge midpoints, circle centres and quadrants, planar face centroids,
+  not to tessellation facets) > INT where two tracking lines cross > X / Y / Z
+  tracking lines through the command's own points and through any snap point
+  the pointer rests on for a moment (dashed line, distance readout, whole grid
+  steps when near one) > on an edge > on a face > the grid: a grid point of
+  the decade on screen when the pointer is near one, free in between. Hold
+  `Alt` for a free point. The sketcher keeps its own inference.
+- **Grid**: one endless plane per view, drawn per pixel: it reaches the
+  horizon, fills the screen at every zoom and never depends on the far clip
+  plane; decades follow the zoom and the distance.
+- **Drag and drop**: a file dropped on the window lands where it was dropped,
+  on the face under the pointer or on the grid, footprint centred, resting on
+  it, selected with the gumball. In an exact document STEP / IGES / BREP are
+  read off the main thread and become an Import plus a Move (one undo step;
+  retype the Move later); OBJ / STL / PLY / FBX / 3DM become mesh bodies, one
+  per object and material, wearing the file's materials (kept in `.carbon`).
+  Mesh bodies move, hide and export; the kernel does not cut them. A
+  `.carbon`, or anything dropped on an empty window, opens instead.
 - **Headless**: `build/cad_check part.carbon [--trace] [--step out.step]`
   replays a document and prints its timeline and bodies.
+- **Speed**: `CARBON_TRACE=1 build/carbon` prints the time of every step of
+  an edit (evaluate, model, tessellate, upload, snap) and every frame over
+  8.4 ms. Geometry uploads never wait for the GPU, unchanged bodies keep
+  their derived data across edits, and every ray cast (hover, snap,
+  occlusion) goes through a BVH.
 
 Not yet: arcs/tangency/splines in the sketch solver, live feature previews,
-off-thread evaluation, exact drawings, exact bodies inside Workshop
-assemblies. See AGENTS.md "Immediate implementation priority".
+off-thread evaluation (heavy fillets and shells still take 10-30 ms on
+commit), exact drawings, exact bodies inside Workshop assemblies, textures
+on screen (imported textures are flattened to their mean colour), units for
+unitless meshes (an OBJ is read in millimetres). See AGENTS.md "Immediate
+implementation priority".
 
 ### Working now: the mesh editor and workshop
 
@@ -126,6 +154,14 @@ assemblies. See AGENTS.md "Immediate implementation priority".
 - STL, OBJ, PLY, FBX, OFF, bounded static embedded GLB 2.0, and Rhino `.3dm`
   mesh import; `.3dm` B-reps require saved
   render meshes because openNURBS does not tessellate them.
+- An OBJ that comes with an MTL keeps its materials, with no prompt or
+  setting: `mtllib` / `usemtl` per face; `Kd`, `Ks`, `Ns`, `d`/`Tr`, `Ke`,
+  `illum`, `Pr`/`Pm` and `map_Kd`. They are read-only imported materials
+  beside the presets (the sidebar shows their names; applying a preset
+  replaces one). `map_Kd` is flattened to the texture's mean colour (no UVs
+  reach the renderer); opacity is kept but drawn opaque. A missing or broken
+  MTL or texture never fails the load: the material falls back (DEFAULT, or
+  its `Kd` for a texture) and the hint says what was missing.
 - Unit-aware box, cylinder, sphere, cone, and plane creation.
 - Object, point, edge, and logical-face selection. Object selection reveals its
   folder path and row in the left tree and shows a right-side details panel
@@ -170,6 +206,10 @@ assemblies. See AGENTS.md "Immediate implementation priority".
   dimensions are explicitly relative to model size.
 - Nineteen material presets preserve the original eight IDs and add three
   relative-radiance emitters plus eight non-emitting wire insulation colors.
+  Imported materials take ids 19–255 in a per-document table; SHADED,
+  GHOSTED and RENDERED all draw them, and undo, recovery, `.carpart`
+  snapshots and the Blender package keep them. Other exports are geometry
+  only (OBJ export writes no MTL; PLY carries their colours).
 - Home opens searchable, editable shortcuts with saved bindings and duplicate
   conflict checks. Grid visibility and face/view-aligned grid orientation are
   independent of geometry; the object inspector reports mesh-derived dimensions.
@@ -384,6 +424,8 @@ editable shortcut reference; this table lists defaults.
 | `Alt+Left` / `Alt+Right` | Previous / next HDRI |
 | `F12` | Save a screenshot under `progress/` |
 | `Space` | Command line: type a command (Rhino or Fusion name), Enter runs; empty Enter repeats; `name = expr` sets a parameter |
+| `Alt` (held) | While placing a point: no snapping, a free point |
+| Drop a file | Inserts it where it lands (face under the pointer or the grid); a `.carbon` or a drop on an empty window opens it |
 | `Shift+F` / `Shift+S` | Fillet the selected edges / shell the selected faces or body (exact documents) |
 | `Shift+R` / `Shift+W` / `Shift+L` | Revolve / sweep the open sketch / loft through sketches |
 | `Shift+B` / `Shift+C` | Box / NURBS curve through points |
@@ -452,7 +494,16 @@ python3 tools/carbon_review_session.py --scenario sketch --out /tmp/review
 python3 tools/carbon_review_session.py --scenario boxlight --out /tmp/review
 python3 tools/carbon_review_session.py --scenario components --out /tmp/review
 python3 tools/carbon_review_session.py --scenario cad --out /tmp/review
+python3 tools/carbon_review_session.py --scenario grid --out /tmp/review
+python3 tools/carbon_review_session.py --scenario snap --out /tmp/review
+python3 tools/carbon_review_session.py --scenario drop --out /tmp/review
 ```
+
+`grid` looks at the construction grid at low angles, from below, close up,
+far out and in ortho views. `snap` checks GRID, END, TRACK, CEN and QUAD on a
+box and a cylinder with real pointer moves. `drop` drops a vendor STEP on a
+box's top face and a PLY on the grid (`carbon_input` action `drop`, the same
+path as a desktop drop), undoes and redoes, saves and replays the file.
 
 The `cad` scenario is the exact modeler end to end: BOX from the command
 line, a sketch on its top face cut through, `Shift+F` fillet, `len = 80` on

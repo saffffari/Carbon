@@ -62,6 +62,16 @@ public:
 
     void notify_resize() { resize_pending_ = true; }
     void immediate_submit(const std::function<void(VkCommandBuffer)>& fn);
+    // Retire a buffer that frames in flight may still read. It is destroyed
+    // once every frame that could have recorded it has finished, so replacing
+    // geometry never waits for the GPU.
+    void retire(VkBuffer buffer, VmaAllocation alloc);
+    // A new buffer holding `bytes` of `data`. Prefers memory the CPU writes
+    // directly (device-local and host-visible where the GPU has it) so an edit
+    // uploads without any GPU round trip; otherwise one staged copy that waits
+    // only for itself.
+    void create_filled_buffer(const void* data, VkDeviceSize bytes, VkBufferUsageFlags usage,
+                              VkBuffer* out, VmaAllocation* out_alloc);
 
     // Robust depth pick over a (2*half+1)^2 window: low-percentile of the valid
     // (non-background) samples, so a lone foreground splat can't hijack the pick.
@@ -158,6 +168,15 @@ private:
     std::array<PerFrame, FRAMES_IN_FLIGHT> frames_{};
     std::vector<VkSemaphore> render_finished_; // one per swapchain image
     uint32_t frame_index_ = 0;
+    // Frames begun so far; retired buffers wait FRAMES_IN_FLIGHT more.
+    uint64_t frame_serial_ = 0;
+    struct Retired {
+        VkBuffer buffer;
+        VmaAllocation alloc;
+        uint64_t serial;
+    };
+    std::vector<Retired> retired_;
+    void collect_retired(bool all);
     bool resize_pending_ = false;
 
     VkCommandPool imm_pool_{};

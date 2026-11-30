@@ -2,16 +2,13 @@
 
 #include "vk_util.hpp"
 
-#include <cstring>
-
 namespace photon {
 
 void GridRenderer::init(VkContext& ctx) {
     device_ = ctx.device();
-    allocator_ = ctx.allocator();
 
     VkPushConstantRange pcr{};
-    pcr.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    pcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     pcr.offset = 0;
     pcr.size = sizeof(GridPush);
     VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -32,20 +29,8 @@ void GridRenderer::init(VkContext& ctx) {
     stages[1].module = frag;
     stages[1].pName = "main";
 
-    VkVertexInputBindingDescription binding{};
-    binding.binding = 0;
-    binding.stride = sizeof(glm::vec2);
-    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-    VkVertexInputAttributeDescription attr{};
-    attr.location = 0;
-    attr.binding = 0;
-    attr.format = VK_FORMAT_R32G32_SFLOAT;
-    attr.offset = 0;
+    // No vertex buffer: grid.vert builds its fullscreen triangle from gl_VertexIndex.
     VkPipelineVertexInputStateCreateInfo vin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-    vin.vertexBindingDescriptionCount = 1;
-    vin.pVertexBindingDescriptions = &binding;
-    vin.vertexAttributeDescriptionCount = 1;
-    vin.pVertexAttributeDescriptions = &attr;
 
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -56,7 +41,7 @@ void GridRenderer::init(VkContext& ctx) {
 
     VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     rs.polygonMode = VK_POLYGON_MODE_FILL;
-    rs.cullMode = VK_CULL_MODE_NONE; // the plane is seen from both sides
+    rs.cullMode = VK_CULL_MODE_NONE;
     rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     rs.lineWidth = 1.0f;
 
@@ -65,7 +50,7 @@ void GridRenderer::init(VkContext& ctx) {
 
     VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     ds.depthTestEnable = VK_TRUE;
-    ds.depthWriteEnable = VK_FALSE; // the grid never occludes geometry
+    ds.depthWriteEnable = VK_FALSE; // the grid never occludes geometry; it tests gl_FragDepth
     ds.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
 
     VkPipelineColorBlendAttachmentState cba{};
@@ -109,56 +94,21 @@ void GridRenderer::init(VkContext& ctx) {
     VK_CHECK(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gp, nullptr, &pipeline_));
     vkDestroyShaderModule(device_, vert, nullptr);
     vkDestroyShaderModule(device_, frag, nullptr);
-
-    // One unit quad; the extent lives in the push constant.
-    const glm::vec2 quad[6] = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}};
-    const VkDeviceSize bytes = sizeof(quad);
-    VkBufferCreateInfo sci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    sci.size = bytes;
-    sci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    VmaAllocationCreateInfo sai{};
-    sai.usage = VMA_MEMORY_USAGE_AUTO;
-    sai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                VMA_ALLOCATION_CREATE_MAPPED_BIT;
-    VkBuffer staging{};
-    VmaAllocation staging_alloc{};
-    VmaAllocationInfo staging_info{};
-    VK_CHECK(vmaCreateBuffer(allocator_, &sci, &sai, &staging, &staging_alloc, &staging_info));
-    std::memcpy(staging_info.pMappedData, quad, (size_t)bytes);
-    vmaFlushAllocation(allocator_, staging_alloc, 0, bytes);
-
-    VkBufferCreateInfo dci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    dci.size = bytes;
-    dci.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    VmaAllocationCreateInfo dai{};
-    dai.usage = VMA_MEMORY_USAGE_AUTO;
-    VK_CHECK(vmaCreateBuffer(allocator_, &dci, &dai, &vbo_, &vbo_alloc_, nullptr));
-    ctx.immediate_submit([&](VkCommandBuffer cmd) {
-        VkBufferCopy region{0, 0, bytes};
-        vkCmdCopyBuffer(cmd, staging, vbo_, 1, &region);
-    });
-    vmaDestroyBuffer(allocator_, staging, staging_alloc);
 }
 
 void GridRenderer::draw(VkCommandBuffer cmd, const GridPush& push) {
     if (!ready()) return;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
-    VkDeviceSize offset = 0;
-    vkCmdBindVertexBuffers(cmd, 0, 1, &vbo_, &offset);
-    vkCmdPushConstants(cmd, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                       0, sizeof(GridPush), &push);
-    vkCmdDraw(cmd, 6, 1, 0, 0);
+    vkCmdPushConstants(cmd, layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(GridPush), &push);
+    vkCmdDraw(cmd, 3, 1, 0, 0);
 }
 
 void GridRenderer::shutdown(VkContext& ctx) {
     (void)ctx;
     if (!device_) return;
     vkDeviceWaitIdle(device_);
-    if (vbo_) vmaDestroyBuffer(allocator_, vbo_, vbo_alloc_);
     if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
     if (layout_) vkDestroyPipelineLayout(device_, layout_, nullptr);
-    vbo_ = VK_NULL_HANDLE;
-    vbo_alloc_ = nullptr;
     pipeline_ = VK_NULL_HANDLE;
     layout_ = VK_NULL_HANDLE;
 }

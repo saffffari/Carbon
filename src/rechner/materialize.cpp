@@ -575,13 +575,15 @@ FlattenedAssembly flatten_render_plan(const RenderPlan& plan) {
         out.mesh.pos.insert(out.mesh.pos.end(), transformed.begin(), transformed.end());
         const double determinant = glm::determinant(glm::dmat3(instance.world_from_asset));
         const bool reflected = determinant < 0.0;
+        // An asset's imported materials (OBJ + MTL) join the flattened table.
+        const auto material_remap = out.mesh.adopt_materials(asset.mesh.imported_materials);
         for (std::size_t triangle_index = 0; triangle_index < asset.mesh.tris.size();
              ++triangle_index) {
             glm::uvec3 triangle = asset.mesh.tris[triangle_index] +
                                   glm::uvec3(vertex_base);
             if (reflected) std::swap(triangle.y, triangle.z);
             out.mesh.tris.push_back(triangle);
-            std::uint8_t material_id = asset.mesh.tri_material[triangle_index];
+            std::uint8_t material_id = material_remap[asset.mesh.tri_material[triangle_index]];
             std::string preset = instance.materials.default_preset;
             for (const SolidMaterialOverride& rule : instance.materials.solid_overrides)
                 if (rule.source_solid == asset.mesh.tri_solid[triangle_index]) preset = rule.preset;

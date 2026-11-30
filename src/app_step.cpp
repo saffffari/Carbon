@@ -202,6 +202,10 @@ void App::finish_inserted_item(EditMesh loaded,
                 if (std::isalnum((unsigned char)ch)) name.push_back(ch);
             if (!name.empty()) f.name = name.substr(0, 32);
         }
+        if (request.place) { // dropped: set down where it was dropped
+            cad_insert_import(im, f.name.empty() ? std::string("Part") : f.name, request.place_at, nullptr);
+            return;
+        }
         const uint32_t id = d.add(std::move(f));
         if (cad_commit(std::move(d), "INSERTED " + (request.item_name.empty() ? std::string("ITEM") : request.item_name), id)) {
             edit_mode_ = sel_kind_ = EditMode::Object;
@@ -211,6 +215,7 @@ void App::finish_inserted_item(EditMesh loaded,
         }
         return;
     }
+    if (request.place) place_on(&loaded, request.place_at);
     backup_ = emesh_;
     push_undo();
     const std::uint32_t first_solid = emesh_.solid_count;

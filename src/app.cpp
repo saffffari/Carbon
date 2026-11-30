@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "trace.hpp"
 #include "cad/document_json.hpp"
 #include "format_io.hpp"
 #include "alu/part_mesh.hpp"
@@ -468,7 +469,7 @@ void App::load_file(const std::string& path) {
         return;
     }
     cancel_step_load();
-    std::string err;
+    std::string err, note; // note: what an OBJ's MTL could not supply
     EditMesh loaded;
     if (file_is_step(path)) {
         if (!load_step_cached(path, &loaded, &err)) {
@@ -494,7 +495,7 @@ void App::load_file(const std::string& path) {
             std::fprintf(stderr, "[carbon] %s: %s\n", path.c_str(), hint_.c_str());
             return;
         }
-        Mesh m = load_mesh(path, &err);
+        Mesh m = load_mesh(path, &err, &note);
         if (m.empty()) {
             std::fprintf(stderr, "[carbon] load failed: %s (%s)\n", path.c_str(),
                          err.empty() ? "unknown" : err.c_str());
@@ -523,7 +524,7 @@ void App::load_file(const std::string& path) {
         camera_.set_scene_scale(scene_radius_);
         rebuild_grid();
         rebuild_render_data();
-        hint_ = "IMPORTED \xC2\xB7 N MOUNTS IT ON A SLOT";
+        hint_ = note.empty() ? "IMPORTED \xC2\xB7 N MOUNTS IT ON A SLOT" : note;
         return;
     }
     sketch_clear(); // a work plane pinned to the old document is meaningless
@@ -538,7 +539,7 @@ void App::load_file(const std::string& path) {
     redo_stack_.clear();
     solid_hidden_.clear();
     solid_locked_.clear();
-    hint_.clear();
+    hint_ = note;
     dirty_ = false;
     emesh_ = std::move(loaded);
     if (mat_all_ >= 0) { // --mat N: whole-scene preset for headless smoke tests
@@ -578,7 +579,11 @@ void App::rebuild_render_data() {
             vert_solid_[emesh_.tris[t].y] = f.solid;
             vert_solid_[emesh_.tris[t].z] = f.solid;
         }
-    mesh_ = emesh_.to_render_mesh(&render_tri_src_, &vert_src_, &solid_hidden_);
+    Trace t_rd("    render data");
+    {
+        Trace t("      to_render_mesh");
+        mesh_ = emesh_.to_render_mesh(&render_tri_src_, &vert_src_, &solid_hidden_);
+    }
     // Everything outside the active component carries a flag in the spare
     // colour channel; the shaded pass draws it as a ghost (mesh.frag).
     const bool focus = tree_focus_ && tree_outside_.size() == emesh_.solid_count;
@@ -596,7 +601,10 @@ void App::rebuild_render_data() {
                 mesh_.verts[i].color.a = 0; // vertex shader applies the preview
         }
     }
-    mesh_renderer_.upload(ctx_, mesh_);
+    {
+        Trace t("      mesh upload");
+        mesh_renderer_.upload(ctx_, mesh_);
+    }
     // Context keeps its ghosted surface and gives up its edge ink.
     std::vector<uint8_t> unlined;
     if (focus) {
@@ -604,9 +612,12 @@ void App::rebuild_render_data() {
         for (size_t s = 0; s < unlined.size() && s < solid_hidden_.size(); ++s)
             if (solid_hidden_[s]) unlined[s] = 1;
     }
-    lines_.upload(ctx_, emesh_.feature_edge_lines(preview_active_ ? &moving_flags_ : nullptr,
-                                                   focus ? &unlined : &solid_hidden_));
-    feature_verts_ = emesh_.feature_verts();
+    {
+        Trace t("      edge lines");
+        lines_.upload(ctx_, emesh_.feature_edge_lines(preview_active_ ? &moving_flags_ : nullptr,
+                                                       focus ? &unlined : &solid_hidden_));
+        feature_verts_ = emesh_.feature_verts();
+    }
     // Edge ink must CONTRAST the fill: white-ish parts get dark technical
     // lines, dark parts get white ones (wireframe on the void stays white).
     // Vertex color now carries the material id, so sample preset albedos.
@@ -614,13 +625,15 @@ void App::rebuild_render_data() {
         double lum = 0.0;
         size_t n = std::min<size_t>(emesh_.tris.size(), 4096);
         for (size_t i = 0; i < n; ++i) {
-            const glm::vec3& a =
-                kMaterials[std::min<int>(emesh_.tri_material[i], kMaterialCount - 1)].albedo;
+            const glm::vec3 a = emesh_.material_albedo_srgb(emesh_.tri_material[i]);
             lum += 0.2126 * a.x + 0.7152 * a.y + 0.0722 * a.z;
         }
         light_object_ = n == 0 || (lum / (double)n) > 0.45;
     }
-    snap_.rebuild(emesh_);
+    {
+        Trace t("      snap rebuild");
+        snap_.rebuild(emesh_, cad_mode_ ? &cad_snap_points_ : nullptr);
+    }
     ++geometry_rev_;
     // A shaded open should not pay for acceleration structures that may never
     // be used. RENDERED mode builds them on demand in the frame loop.
@@ -630,11 +643,9 @@ void App::rebuild_render_data() {
 void App::rebuild_grid() {
     // Construction grid on world XY (z = 0), centered on the origin like every
     // CAD plane. The pitch is a real unit, not a function of scene size:
-    // 10 mm (1/10 in when the document reads in inches), with decades above
-    // and below resolved in grid.frag, which fades a level out as its cells
-    // get too dense. The quad only has to be big enough to reach the rim.
+    // 10 mm (1/10 in when the document reads in inches). grid.frag draws the
+    // decades above and below it that suit each pixel, out to the horizon.
     grid_step_ = units_ == 1 ? 2.54f : 10.0f;
-    grid_ext_ = std::max(scene_radius_ * 6.0f, 3000.0f);
 }
 
 void App::refit() {
@@ -861,11 +872,10 @@ bool App::write_mesh_file(const std::string& path, bool update_current) {
         ok = save_exchange(path, emesh_, &err);
     } else if (extension == ".ply") {
         // Render verts carry material ids in color.r — swap in the preset
-        // albedos so the PLY holds real colors.
+        // (or imported) albedos so the PLY holds real colors.
         Mesh pm = mesh_;
         for (auto& v : pm.verts) {
-            const glm::vec3& a =
-                kMaterials[std::min<int>(v.color.r, kMaterialCount - 1)].albedo;
+            const glm::vec3 a = emesh_.material_albedo_srgb(v.color.r);
             v.color = {(uint8_t)(a.x * 255.0f + 0.5f), (uint8_t)(a.y * 255.0f + 0.5f),
                        (uint8_t)(a.z * 255.0f + 0.5f), 255};
         }
@@ -1213,8 +1223,10 @@ std::string App::recovery_path() {
 }
 
 // 6PREC2: verbatim EditMesh state — positions, tris, materials, object ids,
-// logical face ids, and source path. V1 remains readable for older recovery
-// slots, though it did not contain exact imported face identity.
+// logical face ids, and source path. 6PREC3 appends the imported material
+// table (an OBJ's MTL) and is written only when there is one. V1 remains
+// readable for older recovery slots, though it did not contain exact
+// imported face identity.
 void App::save_recovery() {
     // An exact document's recovery is its timeline, beside the mesh slot.
     if (cad_mode_ && !cad_doc_.empty()) {
@@ -1237,7 +1249,10 @@ void App::save_recovery() {
         std::filesystem::path(recovery_path()).parent_path());
     std::ofstream f(recovery_path(), std::ios::binary | std::ios::trunc);
     if (!f) return;
-    char magic[8] = {'6', 'P', 'R', 'E', 'C', '2', 0, 0};
+    // 6PREC3 = 6PREC2 + the imported material table after the path.
+    const std::string table = recovery.imported_materials.empty()
+                                  ? std::string() : encode_imported_materials(recovery.imported_materials);
+    char magic[8] = {'6', 'P', 'R', 'E', 'C', table.empty() ? '2' : '3', 0, 0};
     uint32_t nv = (uint32_t)recovery.pos.size(), nt = (uint32_t)recovery.tris.size();
     uint32_t np = (uint32_t)current_path_.size(), sc = recovery.solid_count;
     f.write(magic, 8);
@@ -1251,6 +1266,7 @@ void App::save_recovery() {
     f.write((const char*)recovery.tri_solid.data(), (std::streamsize)nt * 4);
     f.write((const char*)recovery.tri_face.data(), (std::streamsize)nt * 4);
     f.write(current_path_.data(), (std::streamsize)np);
+    f.write(table.data(), (std::streamsize)table.size());
     last_autosave_ = glfwGetTime();
     std::printf("[carbon] recovery saved (%u verts, %u tris)\n", nv, nt);
 }
@@ -1291,7 +1307,8 @@ bool App::load_recovery() {
     uint32_t nv = 0, nt = 0, sc = 0, np = 0;
     f.read(magic, 8);
     const bool v1 = std::memcmp(magic, "6PREC1", 6) == 0;
-    const bool v2 = std::memcmp(magic, "6PREC2", 6) == 0;
+    const bool v3 = std::memcmp(magic, "6PREC3", 6) == 0; // v2 + imported materials
+    const bool v2 = v3 || std::memcmp(magic, "6PREC2", 6) == 0;
     if (!v1 && !v2) { hint_ = "RECOVERY FILE UNREADABLE"; return false; }
     f.read((char*)&nv, 4);
     f.read((char*)&nt, 4);
@@ -1310,7 +1327,8 @@ bool App::load_recovery() {
                               (uint64_t)nt * sizeof(glm::uvec3) +
                               (uint64_t)nt * (1 + 4 + (v2 ? 4 : 0)) + np;
     std::error_code size_ec;
-    if (std::filesystem::file_size(recovery_path(), size_ec) != expected || size_ec) {
+    const uint64_t size = std::filesystem::file_size(recovery_path(), size_ec);
+    if ((v3 ? size <= expected || size - expected > (1u << 24) : size != expected) || size_ec) {
         hint_ = "RECOVERY FILE TRUNCATED";
         return false;
     }
@@ -1328,7 +1346,13 @@ bool App::load_recovery() {
     if (v2) f.read((char*)em.tri_face.data(), (std::streamsize)nt * 4);
     std::string src(np, ' ');
     f.read(src.data(), (std::streamsize)np);
+    std::string table(v3 ? size - expected : 0, '\0');
+    f.read(table.data(), (std::streamsize)table.size());
     if (!f) { hint_ = "RECOVERY FILE TRUNCATED"; return false; }
+    if (v3 && !decode_imported_materials(table.data(), table.size(), &em.imported_materials)) {
+        hint_ = "RECOVERY FILE UNREADABLE";
+        return false;
+    }
     for (const glm::uvec3& tri : em.tris)
         if (tri.x >= nv || tri.y >= nv || tri.z >= nv) {
             hint_ = "RECOVERY FILE UNREADABLE";
@@ -1534,9 +1558,11 @@ void App::main_loop() {
 
     double prev_t = glfwGetTime();
     while (!glfwWindowShouldClose(window_)) {
+        Trace t_frame("slow frame", 8.4); // misses 120 Hz
         glfwPollEvents();
         poll_file_dialog();
         poll_step_load();
+        poll_drops();
         agent_bridge_.poll([this](const alu::JValue& request) { return agent_request(request); });
         if (workshop_bound_ && workshop_geometry_revision_ != geometry_rev_) {
             workshop_.invalidate_viewport(); workshop_bound_ = false;
@@ -1621,7 +1647,10 @@ void App::main_loop() {
             glfwGetWindowSize(window_, &ww, &wh);
             last_viewport_ = glm::vec2((float)std::max(ww, 1), (float)std::max(wh, 1));
         }
-        update_editor(fbw, fbh);
+        {
+            Trace t("  update_editor", 4.0);
+            update_editor(fbw, fbh);
+        }
 
         if (display_ == DisplayMode::PathTraced && rt_ok_ && !mesh_.empty() &&
             !preview_active_ && rt_geometry_rev_ != geometry_rev_) {
@@ -1632,6 +1661,7 @@ void App::main_loop() {
         FrameContext frame;
         if (!ctx_.begin_frame(frame)) continue;
 
+        Trace t_ui("  ui+render", 4.0);
         ui_.begin_frame();
 
         // Sidebar: all of the GUI (command line, modes, display, snap, object
@@ -1672,6 +1702,7 @@ void App::main_loop() {
                 row.id = si;
                 row.label = lbl;
                 row.material = solid_materials[si];
+                if (row.material >= kMaterialCount) row.material_name = emesh_.material_name((uint8_t)row.material);
                 const uint32_t entity = alu_of_solid(si);
                 if (const auto* rail = alu_.rail(entity)) {
                     row.label = rail->name.empty() ? "RAIL " + std::to_string(rail->id) : rail->name;
@@ -2445,11 +2476,13 @@ void App::main_loop() {
                     grid_plane[2] = {0, -1, 0, 0};
                 }
             }
-            gp.mvp = view_vps[v] * grid_plane;
+            // Inverted in double: the near plane is 1/1000 of the distance.
+            gp.inv_mvp = glm::mat4(glm::inverse(glm::dmat4(view_vps[v]) * glm::dmat4(grid_plane)));
             gp.color = glm::vec4(ink_lin, 1.0f);
             // Alphas are pre-tonemap: through ACES over the #0d0d0d clear
             // they land near #1a / #20 / #2d / #3c, axes #4a on screen.
-            gp.params = glm::vec4(grid_step_, grid_ext_, 2e-5f, 0.062f); // z: sit BEHIND coplanar faces
+            // y: the finest decade enters at 14 px between lines.
+            gp.params = glm::vec4(grid_step_, 14.0f, 2e-5f, 0.062f); // z: sit BEHIND coplanar faces
             gp.weights = glm::vec4(0.010f, 0.014f, 0.026f, 0.044f);
             grid_.draw(frame.cmd, gp);
         }
@@ -2531,6 +2564,7 @@ void App::main_loop() {
         if (capture_frame) {
             screenshot_pending_ = false;
             std::string out;
+            Trace t_shot("screenshot capture");
             if (save_swapchain_png(ctx_, frame, &out)) {
                 last_screenshot_path_ = out;
                 std::printf("[carbon] screenshot: %s\n", out.c_str());
@@ -2652,7 +2686,7 @@ void App::on_framebuffer_size(GLFWwindow* w, int, int) {
 
 void App::on_drop(GLFWwindow* w, int count, const char** paths) {
     auto* app = static_cast<App*>(glfwGetWindowUserPointer(w));
-    if (count > 0) app->load_file(paths[0]);
+    app->drop_files(std::vector<std::string>(paths, paths + std::max(count, 0)));
 }
 
 void App::on_key(GLFWwindow* w, int key, int, int action, int mods) {

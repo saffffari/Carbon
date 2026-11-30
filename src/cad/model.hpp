@@ -99,6 +99,16 @@ struct Tessellation {
     double ms = 0.0;
 };
 
+// A point worth snapping to on the exact bodies: a B-rep vertex, the true
+// midpoint of an edge, the centre of a circular or elliptical edge, a quadrant
+// of a circle, or the area centroid of a planar face.
+struct SnapPoint {
+    enum Kind : uint8_t { Vertex, Mid, Center, Quadrant, FaceCenter };
+    Kind kind = Vertex;
+    glm::dvec3 p{0.0};
+    uint32_t body = 0; // index into Model::bodies()
+};
+
 class Model {
 public:
     struct Impl;
@@ -134,6 +144,8 @@ public:
     // --- derived output ---------------------------------------------------------
     // quality 1 = viewport default; higher is finer.
     Tessellation tessellate(double quality = 1.0) const;
+    // Snap points of every body (see SnapPoint).
+    std::vector<SnapPoint> snap_points() const;
     // Exact export of every body (or only `only`). STEP AP214, millimetres.
     bool export_step(const std::string& path, const std::vector<BodyKey>& only = {},
                      std::string* error = nullptr) const;
@@ -184,5 +196,9 @@ Evaluation evaluate(const Document& doc);
 
 // Read STEP, IGES or BREP into an Import feature (exact).
 bool import_file(const std::string& path, ImportF* out, std::string* error = nullptr);
+// A triangle mesh as an Import: one mesh-only face (and body) per group id.
+bool import_mesh(const std::vector<glm::vec3>& pos, const std::vector<glm::uvec3>& tris,
+                 const std::vector<uint32_t>& group, const std::string& source, ImportF* out,
+                 std::string* error = nullptr);
 
 } // namespace photon::cad

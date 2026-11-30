@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 namespace photon {
@@ -117,8 +118,9 @@ void RtPass::destroy_buffer(Buffer& b) {
 
 void RtPass::create_pipeline() {
     // Descriptor set 0: TLAS, output image, vertex SSBO, index SSBO, env map,
-    // imperfection maps (shared with the raster path).
-    VkDescriptorSetLayoutBinding binds[7]{};
+    // imperfection maps (shared with the raster path), guide image, imported
+    // material table.
+    VkDescriptorSetLayoutBinding binds[8]{};
     binds[0] = {0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1,
                 VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR, nullptr};
     binds[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR, nullptr};
@@ -127,8 +129,9 @@ void RtPass::create_pipeline() {
     binds[4] = {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR, nullptr};
     binds[5] = {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR, nullptr};
     binds[6] = {6, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR, nullptr};
+    binds[7] = {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR, nullptr};
     VkDescriptorSetLayoutCreateInfo dci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dci.bindingCount = 7;
+    dci.bindingCount = 8;
     dci.pBindings = binds;
     VK_CHECK(vkCreateDescriptorSetLayout(device_, &dci, nullptr, &dsl_));
 
@@ -197,7 +200,7 @@ void RtPass::create_pipeline() {
     VkDescriptorPoolSize sizes[4] = {
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VkContext::FRAMES_IN_FLIGHT},
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 * VkContext::FRAMES_IN_FLIGHT},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * VkContext::FRAMES_IN_FLIGHT},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 * VkContext::FRAMES_IN_FLIGHT},
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * VkContext::FRAMES_IN_FLIGHT},
     };
     VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -267,6 +270,12 @@ void RtPass::upload(VkContext& ctx, const Mesh& mesh) {
         VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
     vbo_ = upload_device(ctx, mesh.verts.data(), vsize, geo_usage);
     ibo_ = upload_device(ctx, mesh.indices.data(), isize, geo_usage);
+    {
+        auto table = std::make_unique<GpuImportedMaterials>();
+        pack_imported_materials(mesh.materials, table.get());
+        mats_ = upload_device(ctx, table.get(), sizeof(GpuImportedMaterials),
+                              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    }
 
     // ---- BLAS (one triangle geometry) ----
     VkAccelerationStructureGeometryKHR geom{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
@@ -402,7 +411,8 @@ void RtPass::render(VkContext& ctx, const FrameContext& f, const RtPush& push,
     VkDescriptorImageInfo envInfo{env_sampler, env_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkDescriptorImageInfo impInfo{imp_sampler, imp_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkDescriptorImageInfo guideInfo{VK_NULL_HANDLE, guide_views_[f.frame_index], VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet w[7]{};
+    VkDescriptorBufferInfo mInfo{mats_.buf, 0, VK_WHOLE_SIZE};
+    VkWriteDescriptorSet w[8]{};
     w[0] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w[0].pNext = &asInfo;
     w[0].dstSet = set;
@@ -445,7 +455,13 @@ void RtPass::render(VkContext& ctx, const FrameContext& f, const RtPush& push,
     w[6].descriptorCount = 1;
     w[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     w[6].pImageInfo = &guideInfo;
-    vkUpdateDescriptorSets(device_, 7, w, 0, nullptr);
+    w[7] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    w[7].dstSet = set;
+    w[7].dstBinding = 7;
+    w[7].descriptorCount = 1;
+    w[7].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    w[7].pBufferInfo = &mInfo;
+    vkUpdateDescriptorSets(device_, 8, w, 0, nullptr);
 
     // HDR -> GENERAL for the storage write. UNDEFINED is fine: rgen writes every
     // pixel (rmiss for background, rchit for hits), so nothing needs preserving.
@@ -524,6 +540,7 @@ void RtPass::destroy_geometry() {
     destroy_buffer(instances_);
     destroy_buffer(vbo_);
     destroy_buffer(ibo_);
+    destroy_buffer(mats_);
     index_count_ = 0;
 }
 

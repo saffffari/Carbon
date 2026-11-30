@@ -1,18 +1,26 @@
 #include "mesh_loader.hpp"
 #include "format_io.hpp"
 
+#include <stb_image.h>
 #include <tinyply.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <istream>
 #include <limits>
+#include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <unordered_map>
 
 namespace photon {
@@ -58,9 +66,373 @@ std::string to_lower(std::string s) {
     return s;
 }
 
+// ----------------------------- MTL -----------------------------------------
+// An OBJ's materials arrive as read-only ImportedMaterial facts. Nothing in an
+// MTL can fail the OBJ: an unreadable library, a name no library defines or
+// an unreadable texture falls back and is named in the load note.
+
+namespace fs = std::filesystem;
+
+std::string trim_copy(std::string_view s) {
+    size_t a = 0, b = s.size();
+    while (a < b && std::isspace((unsigned char)s[a])) ++a;
+    while (b > a && std::isspace((unsigned char)s[b - 1])) --b;
+    return std::string(s.substr(a, b - a));
+}
+
+bool parse_number(std::string_view tok, float* out) {
+    if (!tok.empty() && tok.front() == '+') tok.remove_prefix(1);
+    float v = 0.0f;
+    const auto [end, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), v);
+    if (ec != std::errc() || end != tok.data() + tok.size() || !std::isfinite(v)) return false;
+    *out = v;
+    return true;
+}
+
+// Whitespace-separated tokens with their offsets (names may hold spaces, so
+// callers sometimes want "the rest of the line from token i").
+struct Token {
+    std::string_view text;
+    size_t at = 0;
+};
+std::vector<Token> tokens_of(std::string_view s) {
+    std::vector<Token> out;
+    size_t i = 0;
+    while (i < s.size()) {
+        while (i < s.size() && std::isspace((unsigned char)s[i])) ++i;
+        const size_t a = i;
+        while (i < s.size() && !std::isspace((unsigned char)s[i])) ++i;
+        if (i > a) out.push_back({s.substr(a, i - a), a});
+    }
+    return out;
+}
+
+// A statement's keyword (lower case) and its trimmed arguments.
+bool split_statement(std::string line, std::string* keyword, std::string* args) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    const std::vector<Token> t = tokens_of(line);
+    if (t.empty() || t[0].text[0] == '#') return false;
+    *keyword = to_lower(std::string(t[0].text));
+    *args = trim_copy(std::string_view(line).substr(t[0].at + t[0].text.size()));
+    return true;
+}
+
+// The file name of a map statement after its options (-s/-o/-t u [v [w]],
+// -mm base gain, -bm/-boost/-texres value, -blendu/-blendv/-clamp/-cc on|off,
+// -imfchan c, -type t). An unknown option swallows the numbers after it. The
+// name is the rest of the line, so it may contain spaces.
+std::string map_file_name(std::string_view args) {
+    const std::vector<Token> t = tokens_of(args);
+    size_t i = 0;
+    float num = 0.0f;
+    while (i < t.size() && t[i].text.size() > 1 && t[i].text[0] == '-' &&
+           !parse_number(t[i].text, &num)) {
+        const std::string opt = to_lower(std::string(t[i].text));
+        ++i;
+        int arity = 3;
+        bool word = false;
+        if (opt == "-mm") arity = 2;
+        else if (opt == "-bm" || opt == "-boost" || opt == "-texres") arity = 1;
+        else if (opt == "-blendu" || opt == "-blendv" || opt == "-clamp" || opt == "-cc" ||
+                 opt == "-imfchan" || opt == "-type") {
+            arity = 1;
+            word = true;
+        }
+        for (int k = 0; k < arity && i < t.size(); ++k) {
+            if (!word && !parse_number(t[i].text, &num)) break;
+            ++i;
+        }
+    }
+    return i < t.size() ? trim_copy(args.substr(t[i].at)) : std::string();
+}
+
+// A file an OBJ or MTL names, relative to `dir` unless absolute. Paths
+// written on another machine are common (C:\models\wood.png): backslashes
+// read as separators and the bare file name beside `dir` is tried last.
+fs::path resolve_beside(const fs::path& dir, std::string name) {
+    std::replace(name.begin(), name.end(), '\\', '/');
+    const fs::path p(name);
+    std::vector<fs::path> candidates{p.is_absolute() ? p : dir / p};
+    if (p.has_filename()) candidates.push_back(dir / p.filename());
+    std::error_code ec;
+    for (const fs::path& c : candidates)
+        if (fs::is_regular_file(c, ec)) return c;
+    return candidates.front(); // does not exist; named in the note
+}
+
+struct MtlSpec {
+    std::string name;
+    glm::vec3 kd{0.8f};
+    glm::vec3 ks{0.0f};
+    bool has_ks = false;
+    float ns = 0.0f;
+    bool has_ns = false;
+    float d = 1.0f;
+    bool has_d = false;
+    float tr = 0.0f;
+    bool has_tr = false;
+    glm::vec3 ke{0.0f};
+    int illum = -1;
+    float pr = -1.0f, pm = -1.0f;
+    std::string map_kd;
+};
+
+// "Kd r [g b]"; the spectral / xyz forms are not read (the statement keeps
+// its default).
+bool parse_color(std::string_view args, glm::vec3* out) {
+    const std::vector<Token> t = tokens_of(args);
+    float c[3] = {0.0f, 0.0f, 0.0f};
+    if (t.empty() || !parse_number(t[0].text, &c[0])) return false;
+    c[1] = c[2] = c[0];
+    for (size_t k = 1; k < 3 && k < t.size(); ++k)
+        if (!parse_number(t[k].text, &c[k])) return false;
+    *out = {c[0], c[1], c[2]};
+    return true;
+}
+
+// The first numeric argument ("d -halo 0.5" reads 0.5).
+bool parse_scalar(std::string_view args, float* out) {
+    for (const Token& t : tokens_of(args))
+        if (parse_number(t.text, out)) return true;
+    return false;
+}
+
+bool read_mtl(const fs::path& file, std::vector<MtlSpec>* out) {
+    std::error_code ec;
+    if (!fs::is_regular_file(file, ec)) return false;
+    std::ifstream in(file);
+    if (!in) return false;
+    std::string line, kw, args;
+    size_t cur = (size_t)-1;
+    while (std::getline(in, line)) {
+        if (!split_statement(line, &kw, &args)) continue;
+        if (kw == "newmtl") {
+            out->emplace_back();
+            out->back().name = args;
+            cur = out->size() - 1;
+            continue;
+        }
+        if (cur == (size_t)-1) continue; // statements before any newmtl
+        MtlSpec& s = (*out)[cur];
+        float v = 0.0f;
+        if (kw == "kd") parse_color(args, &s.kd);
+        else if (kw == "ks") s.has_ks = parse_color(args, &s.ks) || s.has_ks;
+        else if (kw == "ke") parse_color(args, &s.ke);
+        else if (kw == "ns") { if (parse_scalar(args, &v)) { s.ns = v; s.has_ns = true; } }
+        else if (kw == "d") { if (parse_scalar(args, &v)) { s.d = v; s.has_d = true; } }
+        else if (kw == "tr") { if (parse_scalar(args, &v)) { s.tr = v; s.has_tr = true; } }
+        else if (kw == "illum") { if (parse_scalar(args, &v)) s.illum = (int)v; }
+        else if (kw == "pr") { if (parse_scalar(args, &v)) s.pr = v; }
+        else if (kw == "pm") { if (parse_scalar(args, &v)) s.pm = v; }
+        else if (kw == "map_kd") s.map_kd = map_file_name(args);
+    }
+    return true;
+}
+
+// The mean colour of a texture, LINEAR, alpha-weighted so a cut-out's matte
+// does not tint it. Sampled on a <= 1024 x 1024 grid; images over 8192^2
+// pixels are refused rather than decoded.
+bool texture_mean_linear(const fs::path& file, glm::vec3* out) {
+    const std::string path = file.string();
+    int w = 0, h = 0, comp = 0;
+    if (!stbi_info(path.c_str(), &w, &h, &comp)) return false;
+    if (w <= 0 || h <= 0 || (uint64_t)w * (uint64_t)h > (1ull << 26)) return false;
+    stbi_uc* px = stbi_load(path.c_str(), &w, &h, &comp, 4);
+    if (!px) return false;
+    float lut[256];
+    for (int i = 0; i < 256; ++i) lut[i] = material_srgb_to_linear((float)i / 255.0f);
+    const int sx = std::max(1, w / 1024), sy = std::max(1, h / 1024);
+    double weighted[3] = {0.0, 0.0, 0.0}, plain[3] = {0.0, 0.0, 0.0}, wsum = 0.0;
+    uint64_t count = 0;
+    for (int y = 0; y < h; y += sy)
+        for (int x = 0; x < w; x += sx) {
+            const stbi_uc* p = px + 4 * ((size_t)y * (size_t)w + (size_t)x);
+            const double a = p[3] / 255.0;
+            for (int k = 0; k < 3; ++k) {
+                weighted[k] += lut[p[k]] * a;
+                plain[k] += lut[p[k]];
+            }
+            wsum += a;
+            ++count;
+        }
+    stbi_image_free(px);
+    if (count == 0) return false;
+    for (int k = 0; k < 3; ++k)
+        (*out)[k] = (float)(wsum > 1e-6 ? weighted[k] / wsum : plain[k] / (double)count);
+    return true;
+}
+
+struct MaterialReport {
+    std::vector<std::string> missing_mtl; // as the OBJ names them
+    std::vector<std::string> undefined;   // usemtl names no library defines
+    std::vector<std::string> missing_tex; // map_Kd as the MTL names them
+    int flattened = 0;
+    int folded = 0;
+    bool no_library = false;
+};
+
+struct TextureMeans {
+    std::unordered_map<std::string, bool> ok; // resolved path -> readable
+    std::unordered_map<std::string, glm::vec3> mean;
+};
+
+ImportedMaterial build_material(const MtlSpec& s, const fs::path& mtl_dir, TextureMeans* textures,
+                                MaterialReport* report) {
+    ImportedMaterial m;
+    m.name = s.name;
+    // Kd and Ke are taken as linear reflectance / radiance (Blender's reading).
+    m.albedo = glm::clamp(s.kd, 0.0f, 1.0f);
+    // Roughness: Pr when given; no highlight (illum 0/1, black Ks) is fully
+    // rough; otherwise Ns through Blender's mapping, so a Blender round trip
+    // keeps its value; DEFAULT's 0.55 when nothing says.
+    if (s.pr >= 0.0f)
+        m.roughness = std::clamp(s.pr, 0.0f, 1.0f);
+    else if (s.illum == 0 || s.illum == 1 ||
+             (s.has_ks && std::max({s.ks.x, s.ks.y, s.ks.z}) <= 1e-4f))
+        m.roughness = 1.0f;
+    else if (s.has_ns)
+        m.roughness = 1.0f - std::sqrt(std::clamp(s.ns, 0.0f, 1000.0f) / 1000.0f);
+    m.metallic = s.pm >= 0.0f ? std::clamp(s.pm, 0.0f, 1.0f) : 0.0f;
+    m.opacity = std::clamp(s.has_d ? s.d : s.has_tr ? 1.0f - s.tr : 1.0f, 0.0f, 1.0f);
+    m.emission = glm::max(s.ke, 0.0f);
+    if (!s.map_kd.empty()) {
+        // The renderer carries no UVs, so the map is flattened to its mean
+        // colour, which replaces Kd (exporters often write a placeholder Kd
+        // beside a map, and Blender's importer ignores it too). A map that
+        // cannot be read leaves Kd standing.
+        const fs::path tex = resolve_beside(mtl_dir, s.map_kd);
+        m.texture = tex.string();
+        auto [it, fresh] = textures->ok.emplace(m.texture, false);
+        if (fresh) {
+            glm::vec3 mean(0.0f);
+            it->second = texture_mean_linear(tex, &mean);
+            if (it->second) textures->mean[m.texture] = mean;
+        }
+        if (it->second) {
+            m.albedo = textures->mean[m.texture];
+            m.texture_state = ImportedTexture::Flattened;
+            ++report->flattened;
+        } else {
+            m.texture_state = ImportedTexture::Missing;
+            report->missing_tex.push_back(s.map_kd);
+        }
+    }
+    return m;
+}
+
+std::string material_note(const MaterialReport& r) {
+    auto first_plus = [](const std::vector<std::string>& v) {
+        return v.front() + (v.size() > 1 ? " +" + std::to_string(v.size() - 1) : std::string());
+    };
+    std::string note;
+    auto add = [&](const std::string& part) { note += (note.empty() ? "" : " \xC2\xB7 ") + part; };
+    if (!r.missing_mtl.empty()) add("MTL NOT FOUND: " + first_plus(r.missing_mtl));
+    if (!r.undefined.empty())
+        add((r.no_library ? "NO MTL FOR " : "NOT IN MTL: ") + first_plus(r.undefined));
+    if (!r.missing_mtl.empty() || !r.undefined.empty()) add("DEFAULT MATERIAL");
+    if (!r.missing_tex.empty()) add("TEXTURE NOT READ: " + first_plus(r.missing_tex));
+    if (r.flattened == 1) add("TEXTURE SHOWN AS ITS AVERAGE COLOR");
+    else if (r.flattened > 1) add(std::to_string(r.flattened) + " TEXTURES SHOWN AS AVERAGE COLOR");
+    if (r.folded > 0) add(std::to_string(r.folded) + " MATERIALS PAST 237 MERGED BY COLOR");
+    return note;
+}
+
+// Resolve the OBJ's usemtl names against its mtllib libraries into
+// mesh->materials + mesh->tri_material (tri_slot: the usemtl slot of every
+// triangle, -1 before any usemtl).
+void resolve_obj_materials(const std::string& obj_path, const std::vector<std::string>& mtllibs,
+                           const std::vector<std::string>& slot_names,
+                           const std::vector<int>& tri_slot, Mesh* mesh, std::string* note) {
+    const fs::path dir = fs::path(obj_path).parent_path();
+    MaterialReport report;
+    report.no_library = mtllibs.empty();
+    // Libraries in mtllib order; the first definition of a name wins.
+    std::vector<std::pair<MtlSpec, fs::path>> specs; // spec + the directory of its MTL
+    std::unordered_map<std::string, size_t> spec_of;
+    std::set<std::string> read_files;
+    for (const std::string& stmt : mtllibs) {
+        // "mtllib a.mtl b.mtl" names several libraries, yet one name may also
+        // contain spaces: the whole statement wins when it names a file.
+        std::vector<std::string> names;
+        std::error_code ec;
+        if (fs::is_regular_file(resolve_beside(dir, stmt), ec)) names.push_back(stmt);
+        else
+            for (const Token& t : tokens_of(stmt)) names.emplace_back(t.text);
+        for (const std::string& name : names) {
+            const fs::path file = resolve_beside(dir, name);
+            if (!read_files.insert(file.lexically_normal().string()).second) continue;
+            std::vector<MtlSpec> lib;
+            if (!read_mtl(file, &lib)) {
+                report.missing_mtl.push_back(name);
+                std::fprintf(stderr, "[carbon] %s: MTL not readable: %s\n", obj_path.c_str(),
+                             file.string().c_str());
+                continue;
+            }
+            for (MtlSpec& s : lib)
+                if (spec_of.emplace(s.name, specs.size()).second)
+                    specs.emplace_back(std::move(s), file.parent_path());
+        }
+    }
+
+    // Decoding dominates an open with textures: decode every texture the used
+    // materials name once, a few at a time, before building them.
+    TextureMeans textures;
+    {
+        std::vector<std::string> paths;
+        for (const std::string& name : slot_names) {
+            const auto it = spec_of.find(name);
+            if (it == spec_of.end() || specs[it->second].first.map_kd.empty()) continue;
+            std::string p = resolve_beside(specs[it->second].second,
+                                           specs[it->second].first.map_kd).string();
+            if (textures.ok.emplace(p, false).second) paths.push_back(std::move(p));
+        }
+        std::vector<glm::vec3> means(paths.size(), glm::vec3(0.0f));
+        std::vector<uint8_t> ok(paths.size(), 0);
+        std::atomic<size_t> next{0};
+        auto work = [&] {
+            for (size_t i; (i = next.fetch_add(1)) < paths.size();)
+                ok[i] = texture_mean_linear(paths[i], &means[i]) ? 1 : 0;
+        };
+        const size_t workers =
+            std::min<size_t>(paths.size(), std::clamp(std::thread::hardware_concurrency(), 1u, 4u));
+        std::vector<std::thread> pool;
+        for (size_t w = 1; w < workers; ++w) pool.emplace_back(work);
+        work();
+        for (std::thread& t : pool) t.join();
+        for (size_t i = 0; i < paths.size(); ++i) {
+            textures.ok[paths[i]] = ok[i] != 0;
+            if (ok[i]) textures.mean[paths[i]] = means[i];
+        }
+    }
+    std::vector<uint8_t> slot_id(slot_names.size(), 0);
+    for (size_t i = 0; i < slot_names.size(); ++i) {
+        const auto it = spec_of.find(slot_names[i]);
+        if (it == spec_of.end()) {
+            report.undefined.push_back(slot_names[i]);
+            std::fprintf(stderr, "[carbon] %s: material not defined by any MTL: %s\n",
+                         obj_path.c_str(), slot_names[i].c_str());
+            continue;
+        }
+        const ImportedMaterial m = build_material(specs[it->second].first,
+                                                  specs[it->second].second, &textures, &report);
+        if (m.texture_state == ImportedTexture::Missing)
+            std::fprintf(stderr, "[carbon] %s: texture not readable for %s: %s\n",
+                         obj_path.c_str(), m.name.c_str(), m.texture.c_str());
+        bool folded = false;
+        slot_id[i] = intern_imported_material(mesh->materials, m, &folded);
+        report.folded += folded ? 1 : 0;
+    }
+    if (!mesh->materials.empty()) {
+        mesh->tri_material.resize(tri_slot.size());
+        for (size_t t = 0; t < tri_slot.size(); ++t)
+            mesh->tri_material[t] = tri_slot[t] < 0 ? 0 : slot_id[(size_t)tri_slot[t]];
+    }
+    if (note) *note = material_note(report);
+}
+
 // ----------------------------- OBJ -----------------------------------------
 
-Mesh load_obj(const std::string& path, std::string* err) {
+Mesh load_obj(const std::string& path, std::string* err, std::string* note) {
     Mesh mesh;
     std::ifstream fs(path);
     if (!fs) {
@@ -71,6 +443,14 @@ Mesh load_obj(const std::string& path, std::string* err) {
     std::vector<glm::vec3> positions;
     std::vector<glm::vec3> normals;
     bool had_normals = false;
+
+    // Materials: mtllib statements as written, usemtl names in first-use
+    // order, and the active usemtl slot of every emitted triangle.
+    std::vector<std::string> mtllibs;
+    std::vector<std::string> slot_names;
+    std::unordered_map<std::string, int> slot_of;
+    std::vector<int> tri_slot;
+    int slot = -1;
 
     // Cache (posIdx,normIdx) -> emitted vertex index so shared verts are reused
     // (an OBJ vertex is the unique pairing of a position and a normal).
@@ -103,6 +483,20 @@ Mesh load_obj(const std::string& path, std::string* err) {
             ss >> nrm.x >> nrm.y >> nrm.z;
             normals.push_back(nrm);
             had_normals = true;
+        } else if (tag == "mtllib" || tag == "usemtl") {
+            // Names and paths are the rest of the line (they may hold spaces).
+            std::string rest;
+            std::getline(ss, rest);
+            rest = trim_copy(rest);
+            if (tag == "mtllib") {
+                if (!rest.empty()) mtllibs.push_back(rest);
+            } else if (rest.empty()) {
+                slot = -1;
+            } else {
+                auto [it, inserted] = slot_of.emplace(rest, (int)slot_names.size());
+                if (inserted) slot_names.push_back(rest);
+                slot = it->second;
+            }
         } else if (tag == "f") {
             // Parse the polygon's verts, then fan-triangulate.
             std::vector<uint32_t> face;
@@ -144,6 +538,7 @@ Mesh load_obj(const std::string& path, std::string* err) {
                 mesh.indices.push_back(face[0]);
                 mesh.indices.push_back(face[k - 1]);
                 mesh.indices.push_back(face[k]);
+                tri_slot.push_back(slot);
             }
         }
     }
@@ -154,6 +549,9 @@ Mesh load_obj(const std::string& path, std::string* err) {
         mesh.indices.clear();
         return mesh;
     }
+    // Only a file that assigns materials needs its libraries read.
+    if (!slot_names.empty())
+        resolve_obj_materials(path, mtllibs, slot_names, tri_slot, &mesh, note);
     finalize(mesh, !had_normals);
     return mesh;
 }
@@ -425,7 +823,8 @@ Mesh load_mesh_ply(std::istream& is, std::string* err) {
     return mesh;
 }
 
-Mesh load_mesh(const std::string& path, std::string* err) {
+Mesh load_mesh(const std::string& path, std::string* err, std::string* note) {
+    if (note) note->clear();
     std::string lower = to_lower(path);
     auto has_ext = [&](const char* e) {
         size_t n = std::strlen(e);
@@ -433,7 +832,7 @@ Mesh load_mesh(const std::string& path, std::string* err) {
     };
     if (has_ext(".off")) return load_off(path, err);
     if (has_ext(".glb")) return load_glb(path, err);
-    if (has_ext(".obj")) return load_obj(path, err);
+    if (has_ext(".obj")) return load_obj(path, err, note);
     if (has_ext(".stl")) return load_stl(path, err);
     return load_ply_mesh(path, err);
 }

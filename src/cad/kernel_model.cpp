@@ -1,6 +1,7 @@
 // The evaluated model, the incremental evaluator, tessellation and exact
 // exchange. OpenCASCADE stays inside src/cad/kernel_*.cpp.
 #ifdef SIXP_HAS_OCCT
+#include "trace.hpp"
 #include "kernel.hpp"
 
 #include "document_json.hpp"
@@ -41,6 +42,7 @@
 #include <TopoDS_Compound.hxx>
 
 #include <algorithm>
+#include <map>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -78,6 +80,7 @@ struct Model::Impl {
     State state;
     std::vector<BodyInfo> infos;
     std::vector<BodyCache> caches;
+    std::vector<std::vector<SnapPoint>> snaps; // per body, body index unset
     double size = 1.0; // model diagonal
 
     const Body* body(uint32_t i) const { return i < state.bodies.size() ? &state.bodies[i] : nullptr; }
@@ -326,7 +329,12 @@ Tessellation Model::tessellate(double quality) const {
     uint32_t global = 0;
     for (uint32_t bi = 0; bi < (uint32_t)impl->state.bodies.size(); ++bi) {
         const Body& b = impl->state.bodies[bi];
-        try {
+        // A mesh body already is its triangles; only surfaces get meshed.
+        bool surfaces = false;
+        for (TopExp_Explorer ex(b.shape, TopAbs_FACE); ex.More() && !surfaces; ex.Next())
+            surfaces = !BRep_Tool::Surface(TopoDS::Face(ex.Current())).IsNull();
+        if (surfaces) try {
+            Trace t("      brepmesh", 1.0);
             BRepMesh_IncrementalMesh mesher(b.shape, lin, Standard_False, ang, Standard_True);
         } catch (const Standard_Failure&) {
             continue;
@@ -406,9 +414,21 @@ Tessellation Model::tessellate(double quality) const {
         }
         soup.bmin = lo;
         soup.bmax = hi;
+        Trace t("      from_mesh (weld+topology)");
         out.mesh = EditMesh::from_mesh(soup, 1e-5f, 30.0f, &tri_fid, &tri_sid);
     }
     out.ms = ms_since(t0);
+    return out;
+}
+
+std::vector<SnapPoint> Model::snap_points() const {
+    std::vector<SnapPoint> out;
+    if (!impl) return out;
+    for (uint32_t bi = 0; bi < (uint32_t)impl->snaps.size(); ++bi)
+        for (SnapPoint p : impl->snaps[bi]) {
+            p.body = bi;
+            out.push_back(p);
+        }
     return out;
 }
 
@@ -503,24 +523,160 @@ uint64_t fnv(uint64_t h, const std::string& s) {
     return h;
 }
 
-Model make_model(const State& st, const Document& doc) {
+// Snap points of one body (body index filled in by the model).
+std::vector<SnapPoint> body_snaps(const Body& b, const BodyCache& c) {
+    std::vector<SnapPoint> out;
+    auto put = [&](SnapPoint::Kind k, const gp_Pnt& p) { out.push_back({k, glm::dvec3(p.X(), p.Y(), p.Z()), 0}); };
+    TopTools_IndexedMapOfShape verts;
+    TopExp::MapShapes(b.shape, TopAbs_VERTEX, verts);
+    for (int i = 1; i <= verts.Extent(); ++i) put(SnapPoint::Vertex, BRep_Tool::Pnt(TopoDS::Vertex(verts(i))));
+    for (int ei = 1; ei <= c.edges.Extent(); ++ei) {
+        const TopoDS_Edge& e = TopoDS::Edge(c.edges(ei));
+        if (BRep_Tool::Degenerated(e)) continue;
+        try {
+            BRepAdaptor_Curve cv(e);
+            const double u0 = cv.FirstParameter(), u1 = cv.LastParameter();
+            const bool closed = BRep_Tool::IsClosed(e) || cv.IsClosed();
+            const GeomAbs_CurveType type = cv.GetType();
+            if (type == GeomAbs_Circle || type == GeomAbs_Ellipse) {
+                put(SnapPoint::Center, type == GeomAbs_Circle ? cv.Circle().Location() : cv.Ellipse().Location());
+                // Quadrants at 0, 90, 180, 270 degrees of the curve's own axes
+                // that lie on this edge's span.
+                for (int k = 0; k < 4; ++k) {
+                    double u = k * M_PI * 0.5;
+                    while (u < u0 - 1e-9) u += 2.0 * M_PI;
+                    if (u <= u1 + 1e-9) put(SnapPoint::Quadrant, cv.Value(u));
+                }
+            }
+            // Lines and conics: the parameter midpoint is the true one. Other
+            // curves: close enough to read as the middle.
+            if (!closed) put(SnapPoint::Mid, cv.Value(0.5 * (u0 + u1)));
+        } catch (const Standard_Failure&) {
+        }
+    }
+    for (int fi = 1; fi <= c.faces.Extent(); ++fi) {
+        const TopoDS_Face& f = TopoDS::Face(c.faces(fi));
+        try {
+            if (BRep_Tool::Surface(f).IsNull()) continue; // a mesh face
+            BRepAdaptor_Surface sf(f, Standard_False);
+            if (sf.GetType() != GeomAbs_Plane) continue;
+            GProp_GProps g;
+            BRepGProp::SurfaceProperties(f, g);
+            put(SnapPoint::FaceCenter, g.CentreOfMass());
+        } catch (const Standard_Failure&) {
+        }
+    }
+    return out;
+}
+
+// What a model derives from one body that depends only on its shape and its
+// face names. Kept across evaluations (Evaluator): an unchanged 500-face
+// import then costs a lookup, not its maps, names, mass integrals and snap
+// points again (that was ~140 ms per edit with one vendor screw in the file).
+struct Derived {
+    TopoDS_Shape shape;
+    uint64_t names = 0;
+    BodyCache cache;
+    double area = 0.0, volume = 0.0;
+    glm::dvec3 centroid{0.0}, bmin{0.0}, bmax{0.0};
+    bool closed = false;
+    Bnd_Box box;
+    std::vector<SnapPoint> snaps;
+};
+
+Derived derive(const Body& b, uint64_t names, double deflection) {
+    Derived d;
+    d.shape = b.shape;
+    d.names = names;
+    {
+        Trace t("      derive: maps+names", 1.0);
+        face_map(b.shape, &d.cache.faces);
+        d.cache.edge_names = edge_names(b, &d.cache.edges);
+        TopExp::MapShapesAndAncestors(b.shape, TopAbs_EDGE, TopAbs_FACE, d.cache.edge_faces);
+    }
+    try {
+        BRepBndLib::Add(b.shape, d.box, Standard_False);
+        if (!d.box.IsVoid()) d.box.Get(d.bmin.x, d.bmin.y, d.bmin.z, d.bmax.x, d.bmax.y, d.bmax.z);
+    } catch (const Standard_Failure&) {
+    }
+    try {
+        Trace t("      derive: mass props", 1.0);
+        // Exact integration over hundreds of B-spline faces (a vendor screw)
+        // costs ~130 ms; the triangulation the viewport needs anyway gives the
+        // same numbers to a fraction of a percent in a few. Simple bodies,
+        // the ones being designed here, keep the exact integrals.
+        bool mesh_props = d.cache.faces.Extent() > 64;
+        if (mesh_props) {
+            try { // the viewport's own deflection (Model::tessellate), so it is meshed once
+                BRepMesh_IncrementalMesh mesher(b.shape, deflection, Standard_False, 0.3, Standard_True);
+            } catch (const Standard_Failure&) {
+                mesh_props = false;
+            }
+        }
+        GProp_GProps sp;
+        BRepGProp::SurfaceProperties(b.shape, sp, Standard_False, mesh_props);
+        d.area = sp.Mass();
+        if (b.kind == BodyKind::Solid) {
+            GProp_GProps vp;
+            BRepGProp::VolumeProperties(b.shape, vp, Standard_False, Standard_False, mesh_props);
+            d.volume = vp.Mass();
+            d.centroid = v3(vp.CentreOfMass());
+            d.closed = d.volume > 0.0;
+        } else {
+            d.centroid = v3(sp.CentreOfMass());
+        }
+    } catch (const Standard_Failure&) {
+    }
+    {
+        Trace t("      derive: snaps", 1.0);
+        d.snaps = body_snaps(b, d.cache);
+    }
+    return d;
+}
+
+Model make_model(const State& st, const Document& doc, std::vector<Derived>* reuse = nullptr) {
+    Trace t("    make model", 1.0);
     Model m;
     auto impl = std::make_shared<Model::Impl>();
     impl->state = st;
+    // First the size of the whole model (it sets the meshing deflection a new
+    // body is measured with), from cached boxes where the body is unchanged.
     Bnd_Box all;
-    for (const Body& b : st.bodies) {
-        BRepBndLib::Add(b.shape, all, Standard_False);
-        BodyCache c;
-        face_map(b.shape, &c.faces);
-        c.edge_names = edge_names(b, &c.edges);
-        TopExp::MapShapesAndAncestors(b.shape, TopAbs_EDGE, TopAbs_FACE, c.edge_faces);
+    std::vector<const Derived*> hits(st.bodies.size(), nullptr);
+    std::vector<uint64_t> names(st.bodies.size(), 0);
+    for (size_t i = 0; i < st.bodies.size(); ++i) {
+        const Body& b = st.bodies[i];
+        uint64_t nh = 1469598103934665603ull;
+        for (const std::string& n : b.face_names) nh = fnv(fnv(nh, n), "|");
+        names[i] = nh;
+        if (reuse)
+            for (const Derived& d : *reuse)
+                if (d.names == nh && d.shape.IsEqual(b.shape)) {
+                    hits[i] = &d;
+                    break;
+                }
+        if (hits[i]) {
+            all.Add(hits[i]->box);
+        } else {
+            try {
+                BRepBndLib::Add(b.shape, all, Standard_False);
+            } catch (const Standard_Failure&) {
+            }
+        }
+    }
+    const double size = all.IsVoid() ? 1.0 : std::max(1e-3, std::sqrt(all.SquareExtent()));
+    const double deflection = std::max(1e-4, size * 4e-4); // Model::tessellate at quality 1
+    std::vector<Derived> kept;
+    for (size_t i = 0; i < st.bodies.size(); ++i) {
+        const Body& b = st.bodies[i];
+        Derived d = hits[i] ? *hits[i] : derive(b, names[i], deflection);
         BodyInfo info;
         info.key = b.key;
         info.kind = b.kind;
         info.created_by = b.created_by;
         info.modified_by = b.modified_by;
-        info.faces = (uint32_t)c.faces.Extent();
-        info.edges = (uint32_t)c.edges.Extent();
+        info.faces = (uint32_t)d.cache.faces.Extent();
+        info.edges = (uint32_t)d.cache.edges.Extent();
         if (const BodyStyle* s = doc.style(b.key); s && !s->name.empty()) {
             info.name = s->name;
         } else {
@@ -528,28 +684,19 @@ Model make_model(const State& st, const Document& doc) {
             info.name = f ? f->name : body_label(b.key);
             if (b.key.piece) info.name += " " + std::to_string(b.key.piece + 1);
         }
-        try {
-            GProp_GProps sp;
-            BRepGProp::SurfaceProperties(b.shape, sp);
-            info.area = sp.Mass();
-            if (b.kind == BodyKind::Solid) {
-                GProp_GProps vp;
-                BRepGProp::VolumeProperties(b.shape, vp);
-                info.volume = vp.Mass();
-                info.centroid = v3(vp.CentreOfMass());
-                info.closed = info.volume > 0.0;
-            } else {
-                info.centroid = v3(sp.CentreOfMass());
-            }
-            Bnd_Box bb;
-            BRepBndLib::Add(b.shape, bb, Standard_False);
-            if (!bb.IsVoid()) bb.Get(info.bmin.x, info.bmin.y, info.bmin.z, info.bmax.x, info.bmax.y, info.bmax.z);
-        } catch (const Standard_Failure&) {
-        }
+        info.area = d.area;
+        info.volume = d.volume;
+        info.centroid = d.centroid;
+        info.closed = d.closed;
+        info.bmin = d.bmin;
+        info.bmax = d.bmax;
         impl->infos.push_back(info);
-        impl->caches.push_back(std::move(c));
+        impl->caches.push_back(d.cache);
+        impl->snaps.push_back(d.snaps);
+        if (reuse) kept.push_back(std::move(d));
     }
-    impl->size = all.IsVoid() ? 1.0 : std::max(1e-3, std::sqrt(all.SquareExtent()));
+    if (reuse) *reuse = std::move(kept);
+    impl->size = size;
     m.impl = impl;
     return m;
 }
@@ -563,6 +710,7 @@ struct Evaluator::Cache {
         FeatureResult result;
     };
     std::vector<Entry> entries;
+    std::vector<Derived> derived; // per-body data of the last model, by shape
 };
 
 Evaluator::Evaluator() : cache_(std::make_unique<Cache>()) {}
@@ -641,7 +789,7 @@ Evaluation Evaluator::run(const Document& doc, const std::vector<std::pair<uint3
             ev.message = doc.features[i].name + ": " + r.message;
         }
     }
-    ev.model = make_model(cur, doc);
+    ev.model = make_model(cur, doc, &cache_->derived);
     ev.ms = ms_since(t0);
     return ev;
 }
@@ -694,6 +842,51 @@ bool import_file(const std::string& path, ImportF* out, std::string* error) {
     BRepTools::Write(shape, os, Standard_False, Standard_False, TopTools_FormatVersion_CURRENT);
     out->source = path;
     out->brep = os.str();
+    return true;
+}
+
+bool import_mesh(const std::vector<glm::vec3>& pos, const std::vector<glm::uvec3>& tris,
+                 const std::vector<uint32_t>& group, const std::string& source, ImportF* out,
+                 std::string* error) {
+    if (pos.empty() || tris.empty()) return fail_with(error, "MESH HAS NO TRIANGLES");
+    Trace t("import mesh", 1.0);
+    // Group -> its triangles; each group is one face with its own nodes.
+    std::map<uint32_t, std::vector<uint32_t>> groups;
+    for (uint32_t i = 0; i < (uint32_t)tris.size(); ++i) groups[i < group.size() ? group[i] : 0].push_back(i);
+    TopoDS_Compound c;
+    BRep_Builder b;
+    b.MakeCompound(c);
+    std::vector<int32_t> local(pos.size(), -1);
+    for (const auto& [g, ts] : groups) {
+        std::vector<uint32_t> used;
+        for (uint32_t ti : ts)
+            for (uint32_t v : {tris[ti].x, tris[ti].y, tris[ti].z})
+                if (v < pos.size() && local[v] < 0) {
+                    local[v] = (int32_t)used.size();
+                    used.push_back(v);
+                }
+        Handle(Poly_Triangulation) pt = new Poly_Triangulation((int)used.size(), (int)ts.size(), Standard_False);
+        for (int i = 0; i < (int)used.size(); ++i) {
+            const glm::vec3& p = pos[used[i]];
+            pt->SetNode(i + 1, gp_Pnt(p.x, p.y, p.z));
+        }
+        int k = 1;
+        for (uint32_t ti : ts) {
+            const glm::uvec3& tr = tris[ti];
+            if (tr.x >= pos.size() || tr.y >= pos.size() || tr.z >= pos.size()) continue;
+            pt->SetTriangle(k++, Poly_Triangle(local[tr.x] + 1, local[tr.y] + 1, local[tr.z] + 1));
+        }
+        for (uint32_t v : used) local[v] = -1;
+        if (k == 1) continue;
+        TopoDS_Face f;
+        b.MakeFace(f, pt);
+        b.Add(c, f);
+    }
+    std::ostringstream os;
+    BRepTools::Write(c, os, Standard_True, Standard_False, TopTools_FormatVersion_CURRENT);
+    out->source = source;
+    out->brep = os.str();
+    out->mesh = true;
     return true;
 }
 

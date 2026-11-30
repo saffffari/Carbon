@@ -1,3 +1,4 @@
+#include "trace.hpp"
 #include "app.hpp"
 #include "geom/op_json.hpp"
 #include "geom/validate.hpp"
@@ -107,7 +108,7 @@ void parameters(const std::string& method, const J& p) {
         {"carbon_command",{"name","number","enter","expected_revision"}}, {"carbon_cancel",{}},
         {"carbon_undo",{"expected_revision"}}, {"carbon_redo",{"expected_revision"}},
         {"carbon_screenshot",{}}, {"carbon_measure",{"points","units"}},
-        {"carbon_input",{"action","x","y","button","down","key","mods","text","dy","world"}},
+        {"carbon_input",{"action","x","y","button","down","key","mods","text","dy","world","paths"}},
         {"carbon_drawing",{"action","output_directory","title","client","studio","revision_label","stamp_path","notes","png","expected_revision"}},
         {"carbon_nurbs",{"action","path","width","height","units","index","position","weight","new_surface","offset","limit","expected_revision"}},
         {"carbon_material",{"ids","preset","expected_revision"}},
@@ -139,6 +140,8 @@ alu::JValue App::agent_request(const J& request) {
     };
     try {
         const auto method=request.str("method");
+        const std::string trace_name="agent "+method;
+        Trace t_req(trace_name.c_str(),2.0);
         const auto* params=request.get("params");
         J empty=J::make_object(); const J& p=params?*params:empty;
         if(!p.is_object()) return fail("invalid_params","Parameters must be an object");
@@ -229,6 +232,7 @@ alu::JValue App::agent_request(const J& request) {
             result.set("capabilities",std::move(capabilities));
             auto materials=J::make_array();
             for(int i=0;i<kMaterialCount;++i){auto row=J::make_object();row.set("id",J::of(double(i)));row.set("name",J::of(kMaterials[i].name));materials.push(std::move(row));}
+            for(size_t i=0;i<emesh_.imported_materials.size();++i){const auto& m=emesh_.imported_materials[i];auto row=J::make_object();row.set("id",J::of(double(kMaterialCount+i)));row.set("name",J::of(m.name));row.set("imported",J::of(true));row.set("albedo_linear",vec(m.albedo));row.set("roughness",J::of(double(m.roughness)));row.set("metallic",J::of(double(m.metallic)));row.set("texture",J::of(m.texture));row.set("texture_flattened",J::of(m.texture_state==ImportedTexture::Flattened));materials.push(std::move(row));}
             result.set("materials",std::move(materials));
             auto commands=J::make_array();
             for(const auto& entry:shortcuts_.entries()) {
@@ -439,7 +443,18 @@ alu::JValue App::agent_request(const J& request) {
                 }
                 return false;
             };
-            if(action=="move") {
+            if(action=="drop") {
+                // Files dropped where the pointer is (or at `world`): the same
+                // path as a drop from the desktop (App::drop_files).
+                double x=num(p,"x",agent_cursor_x_), y=num(p,"y",agent_cursor_y_);
+                resolve(&x,&y);
+                agent_cursor_=true; agent_cursor_x_=x; agent_cursor_y_=y;
+                std::vector<std::string> files;
+                if(const auto* a=p.get("paths"); a && a->is_array())
+                    for(const auto& v:a->array) if(!v.string.empty()) files.push_back(v.string);
+                if(files.empty()) throw std::runtime_error("drop needs paths");
+                drop_files(files); // the status hint says what happened
+            } else if(action=="move") {
                 double x=num(p,"x"), y=num(p,"y");
                 resolve(&x,&y);
                 agent_cursor_=true; agent_cursor_x_=x; agent_cursor_y_=y;

@@ -58,28 +58,24 @@ FetchContent_Declare(vk_bootstrap
   GIT_SHALLOW    TRUE)
 FetchContent_Declare(vma
   GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
-  GIT_TAG        master
-  GIT_SHALLOW    TRUE
+  GIT_TAG        3aa921224c154a0d2c43912bc88e1c42ce1f7607 # master, pinned so a clean checkout builds
   SOURCE_SUBDIR  _skip_build)
 FetchContent_Declare(tinyply
   GIT_REPOSITORY https://github.com/ddiakopoulos/tinyply
-  GIT_TAG        main
-  GIT_SHALLOW    TRUE
+  GIT_TAG        c9bb690dfe5e9105961e9e28120c48c9ae084bc6 # main, pinned so a clean checkout builds
   SOURCE_SUBDIR  _skip_build)
 FetchContent_Declare(imgui
   GIT_REPOSITORY https://github.com/ocornut/imgui
-  GIT_TAG        docking
-  GIT_SHALLOW    TRUE
+  # Pinned: docking moves fast (1.93 dropped ImGuiCol_TabActive, which ui.cpp uses).
+  GIT_TAG        ca49eff3980443a97c470e09fe55b1740cfb9584 # docking, pinned so a clean checkout builds
   SOURCE_SUBDIR  _skip_build)
 FetchContent_Declare(stb
   GIT_REPOSITORY https://github.com/nothings/stb
-  GIT_TAG        master
-  GIT_SHALLOW    TRUE
+  GIT_TAG        31c1ad37456438565541f4919958214b6e762fb4 # master, pinned so a clean checkout builds
   SOURCE_SUBDIR  _skip_build)
 FetchContent_Declare(tinyexr
   GIT_REPOSITORY https://github.com/syoyo/tinyexr
-  GIT_TAG        release
-  GIT_SHALLOW    TRUE
+  GIT_TAG        1b106618644dbf8a0935c2348ba51a2d863dd7c2 # release, pinned so a clean checkout builds
   SOURCE_SUBDIR  _skip_build)
 
 FetchContent_MakeAvailable(vk_bootstrap vma tinyply imgui stb tinyexr)
@@ -182,7 +178,7 @@ target_link_libraries(carbon PRIVATE
   manifold::manifold)
 
 # Headless self-test of the EditMesh / snap core (ctest or run directly).
-add_executable(edit_test tools/edit_test.cpp src/edit_mesh.cpp src/snap.cpp src/primitives.cpp)
+add_executable(edit_test tools/edit_test.cpp src/edit_mesh.cpp src/snap.cpp src/ray_bvh.cpp src/primitives.cpp)
 target_include_directories(edit_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(edit_test PRIVATE
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
@@ -212,7 +208,7 @@ target_link_libraries(step_cache_test PRIVATE glm::glm)
 # Process crash/cancel isolation and detached cache-restore preparation. This
 # target is intentionally headless and carries no Vulkan/GLFW dependency.
 add_executable(step_import_job_test tools/step_import_job_test.cpp
-  src/step_import_job.cpp src/edit_mesh.cpp src/snap.cpp src/primitives.cpp)
+  src/step_import_job.cpp src/edit_mesh.cpp src/snap.cpp src/ray_bvh.cpp src/primitives.cpp)
 target_include_directories(step_import_job_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(step_import_job_test PRIVATE
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
@@ -263,6 +259,18 @@ add_executable(format_io_test tools/format_io_test.cpp src/format_io.cpp
   src/alu/jsonio.cpp src/geom/validate.cpp src/edit_mesh.cpp src/primitives.cpp)
 target_include_directories(format_io_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(format_io_test PRIVATE glm::glm)
+
+# Headless OBJ + MTL import: imported materials, per-face assignment, the
+# missing-file fallbacks, topology ops on imported ids and their persistence.
+add_executable(obj_material_test tools/obj_material_test.cpp src/mesh_loader.cpp
+  src/format_io.cpp src/alu/jsonio.cpp src/alu/part_mesh.cpp src/blender_export.cpp
+  src/tinyply_impl.cpp src/stb_impl.cpp src/edit_mesh.cpp src/primitives.cpp
+  ${SIXP_GEOM_SOURCES})
+target_include_directories(obj_material_test PRIVATE ${CMAKE_SOURCE_DIR}/src
+  ${tinyply_SOURCE_DIR}/source ${stb_SOURCE_DIR})
+target_compile_definitions(obj_material_test PRIVATE
+  GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
+target_link_libraries(obj_material_test PRIVATE glm::glm manifold::manifold Threads::Threads)
 
 add_executable(inspection_test tools/inspection_test.cpp src/inspection.cpp
   src/geom/profile.cpp src/edit_mesh.cpp src/primitives.cpp)
@@ -473,7 +481,7 @@ endforeach()
 # importer and editable mesh path: Vulkan, GLFW, item24 SQLite, and the Carbon
 # window are excluded so launch/import latency is measurable in isolation.
 add_executable(step_load_benchmark tools/step_load_benchmark.cpp
-  src/step_cache.cpp src/step_loader.cpp src/edit_mesh.cpp src/snap.cpp)
+  src/step_cache.cpp src/step_loader.cpp src/edit_mesh.cpp src/snap.cpp src/ray_bvh.cpp)
 target_include_directories(step_load_benchmark PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(step_load_benchmark PRIVATE
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)

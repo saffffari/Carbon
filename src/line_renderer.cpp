@@ -132,39 +132,15 @@ void LineRenderer::destroy_buffers() {
 }
 
 void LineRenderer::upload(VkContext& ctx, const std::vector<glm::vec4>& lines) {
-    vkDeviceWaitIdle(device_);
-    destroy_buffers();
+    // Retire, never wait: frames in flight may still draw the old lines.
+    ctx.retire(vbo_, vbo_alloc_);
+    vbo_ = VK_NULL_HANDLE;
+    vbo_alloc_ = nullptr;
+    vertex_count_ = 0;
     if (lines.empty()) return;
 
     const VkDeviceSize bytes = lines.size() * sizeof(glm::vec4);
-
-    VkBufferCreateInfo sci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    sci.size = bytes;
-    sci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    VmaAllocationCreateInfo sai{};
-    sai.usage = VMA_MEMORY_USAGE_AUTO;
-    sai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                VMA_ALLOCATION_CREATE_MAPPED_BIT;
-    VkBuffer staging{};
-    VmaAllocation staging_alloc{};
-    VmaAllocationInfo staging_info{};
-    VK_CHECK(vmaCreateBuffer(allocator_, &sci, &sai, &staging, &staging_alloc, &staging_info));
-    std::memcpy(staging_info.pMappedData, lines.data(), (size_t)bytes);
-    vmaFlushAllocation(allocator_, staging_alloc, 0, bytes);
-
-    VkBufferCreateInfo dci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    dci.size = bytes;
-    dci.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    VmaAllocationCreateInfo dai{};
-    dai.usage = VMA_MEMORY_USAGE_AUTO;
-    VK_CHECK(vmaCreateBuffer(allocator_, &dci, &dai, &vbo_, &vbo_alloc_, nullptr));
-
-    ctx.immediate_submit([&](VkCommandBuffer cmd) {
-        VkBufferCopy region{0, 0, bytes};
-        vkCmdCopyBuffer(cmd, staging, vbo_, 1, &region);
-    });
-    vmaDestroyBuffer(allocator_, staging, staging_alloc);
-
+    ctx.create_filled_buffer(lines.data(), bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &vbo_, &vbo_alloc_);
     vertex_count_ = (uint32_t)lines.size();
 }
 
