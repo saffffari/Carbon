@@ -4,6 +4,7 @@
 // the detach rule, .carbon-part open/save, and the SKETCH / FEATURES panel
 // whose text rows are the same objects as the viewport glyphs.
 #include "app.hpp"
+#include "ui_icons.hpp"
 #include "materials.hpp"
 #include "sketch/part_json.hpp"
 #include "theme.hpp"
@@ -369,57 +370,46 @@ bool App::part_open(const std::string& path) {
 // The panel: the open sketch as text, then the feature list. Every row here
 // is the same object as a mark in the viewport.
 // ---------------------------------------------------------------------------
+// The glyph a constraint row draws: the same one as its toolbar button.
+static icons::Icon relation_icon(sketch::RelationKind k) {
+    using RK = sketch::RelationKind;
+    using icons::Icon;
+    switch (k) {
+        case RK::Coincident: return Icon::Coincident;
+        case RK::Horizontal: return Icon::Horizontal;
+        case RK::Vertical: return Icon::Vertical;
+        case RK::Parallel: return Icon::Parallel;
+        case RK::Perpendicular: return Icon::Perpendicular;
+        case RK::Equal: return Icon::Equal;
+        case RK::Diameter:
+        case RK::Radius: return Icon::Circle;
+        case RK::Tangent: return Icon::Tangent;
+        case RK::Concentric: return Icon::Concentric;
+        case RK::Midpoint: return Icon::Midpoint;
+        case RK::Symmetric: return Icon::Symmetric;
+        case RK::Fix: return Icon::Fix;
+        case RK::Collinear: return Icon::Collinear;
+        default: return Icon::Dimension;
+    }
+}
+
+// Drawn inside the sidebar (SidebarState::sketch_panel): the open sketch as a
+// header, its constraints as glyph rows with their values, and a feature list
+// for .carbon-part documents. The tools themselves live on the toolbar.
 void App::draw_part_panel() {
     using namespace theme;
-    if (!show_ui_) return;
+    using icons::Icon;
     const bool has_sketch = sketch_active_ && cmd_ != Cmd::SkPlane;
     if (!has_sketch && part_.empty()) return;
 
     const ImGuiIO& io = ImGui::GetIO();
-    const float width = 330.0f;
-    if (io.DisplaySize.x - ui_.sidebar_width() < width + 200.0f) return;
-    const float bottom = io.DisplaySize.y - (environment_open_
-                                                 ? std::min(270.0f, io.DisplaySize.y * .40f) + 16.0f
-                                                 : 14.0f);
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 12.0f, bottom), ImGuiCond_Always,
-                            ImVec2(1.0f, 1.0f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0),
-                                        ImVec2(width, std::max(160.0f, bottom * 0.62f)));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 8.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f, 3.0f));
-    ImGui::Begin("##part", nullptr,
-                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove |
-                     ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing |
-                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse);
     ImFont* mono = ui_.mono();
     const float unit = unit_scale();
     const bool over_panel = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
                                                    ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     uint32_t hovered_relation = 0, hovered_feature = 0;
-
-    // While a draw tool is running the panel is one line: the canvas under it
-    // belongs to the pointer.
-    if (cmd_ != Cmd::None && cmd_ != Cmd::Extrude) {
-        if (has_sketch) {
-            const sketch::SolveReport& rep = sk_report();
-            ImGui::TextColored(lin(INK), "SKETCH");
-            ImGui::SameLine();
-            if (sk_.empty()) ImGui::TextDisabled("%s", sketch_plane_name(unit).c_str());
-            else if (rep.dof == 0)
-                ImGui::TextDisabled("%s \xC2\xB7 FULLY DEFINED", sketch_plane_name(unit).c_str());
-            else
-                ImGui::TextDisabled("%s \xC2\xB7 DOF %d", sketch_plane_name(unit).c_str(), rep.dof);
-        } else {
-            ImGui::TextColored(lin(INK), "FEATURES");
-            ImGui::SameLine();
-            ImGui::TextDisabled("%zu", part_.features.size());
-        }
-        ImGui::End();
-        ImGui::PopStyleVar(2);
-        ImGui::PopStyleColor();
-        return;
-    }
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float row_h = ImGui::GetTextLineHeight();
 
     auto small_button = [&](const char* label) {
         ImGui::PushStyleColor(ImGuiCol_Button, lin(BG_RAISED));
@@ -432,23 +422,26 @@ void App::draw_part_panel() {
     // --- the open sketch ---------------------------------------------------
     if (has_sketch) {
         const sketch::SolveReport& rep = sk_report();
-        ImGui::TextColored(lin(INK), "SKETCH");
-        ImGui::SameLine();
-        ImGui::TextDisabled("%s%s", sketch_plane_name(unit).c_str(),
-                            sk_edit_feature_ ? (" \xC2\xB7 EDITING F" + std::to_string(sk_edit_feature_)).c_str() : "");
         {
-            char dof[40];
-            if (sk_.empty()) std::snprintf(dof, sizeof dof, "EMPTY");
-            else if (rep.dof == 0) std::snprintf(dof, sizeof dof, "FULLY DEFINED");
-            else std::snprintf(dof, sizeof dof, "DOF %d", rep.dof);
-            const float w = ImGui::CalcTextSize(dof).x;
-            ImGui::SameLine(ImGui::GetWindowWidth() - w - 12.0f);
-            ImGui::TextColored(lin(!sk_.empty() && rep.dof == 0 ? GREEN : MUTE), "%s", dof);
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            icons::draw(dl, Icon::SketchRow, ImVec2(p.x + 7.0f, p.y + row_h * 0.5f + 1.0f), 12.0f, u32(INK));
+            ImGui::SetCursorScreenPos(ImVec2(p.x + 20.0f, p.y));
+            ImGui::TextColored(lin(INK), "%s", sketch_plane_name(unit).c_str());
+            if (!sk_.empty()) {
+                char state[40];
+                if (rep.dof == 0) std::snprintf(state, sizeof state, "Fully defined");
+                else std::snprintf(state, sizeof state, "%d free", rep.dof);
+                const float w = ImGui::CalcTextSize(state).x;
+                ImGui::SameLine(ImGui::GetContentRegionMax().x - w);
+                ImGui::TextColored(lin(rep.dof == 0 ? GREEN : MUTE), "%s", state);
+                if (rep.dof != 0 && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                    ImGui::SetTooltip("Degrees of freedom left: constrain or dimension to fix them");
+            }
         }
         // Offset of the pinned plane, as a typed value.
         {
             ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("OFFSET");
+            ImGui::TextColored(lin(MUTE), "Offset");
             ImGui::SameLine();
             double shown = sk_plane_.offset / unit;
             if (mono) ImGui::PushFont(mono);
@@ -456,7 +449,7 @@ void App::draw_part_panel() {
             if (mono) ImGui::PopFont();
             ui_target("sketch:offset");
             ImGui::SameLine();
-            ImGui::TextDisabled("%s", unit_label());
+            ImGui::TextColored(lin(MUTE), "%s", unit_label());
             if (changed) {
                 sketch::PlaneRef moved = sk_plane_;
                 moved.offset = shown * unit;
@@ -468,7 +461,7 @@ void App::draw_part_panel() {
                 } else hint_ = why;
             }
         }
-        if (!sk_.entities.empty() && ImGui::TreeNode("ENTITIES")) {
+        if (!sk_.entities.empty() && ImGui::TreeNode("Entities")) {
             if (mono) ImGui::PushFont(mono);
             for (const sketch::Entity& e : sk_.entities) {
                 const sketch::Ref ref = sketch::Ref::entity(e.id);
@@ -477,7 +470,7 @@ void App::draw_part_panel() {
                 if (ImGui::Selectable(sketch::format_entity(sk_, e, unit).c_str(), chosen)) {
                     if (chosen) sk_sel_.erase(std::find(sk_sel_.begin(), sk_sel_.end(), ref));
                     else {
-                        if (sk_sel_.size() >= 2) sk_sel_.erase(sk_sel_.begin());
+                        if (sk_sel_.size() >= 3) sk_sel_.erase(sk_sel_.begin());
                         sk_sel_.push_back(ref);
                     }
                     sk_sel_relation_ = 0;
@@ -488,19 +481,41 @@ void App::draw_part_panel() {
             if (mono) ImGui::PopFont();
             ImGui::TreePop();
         }
-        // One row per relation: words, names, an editable value, a remove mark.
+        // One row per constraint: its glyph, what it binds, an editable value
+        // for a dimension, and a remove mark that shows on hover.
+        if (!sk_.relations.empty()) {
+            ImGui::Dummy(ImVec2(0.0f, 2.0f));
+            ImGui::TextColored(lin(MUTE), "Constraints");
+        }
         uint32_t remove = 0;
+        // A long list (a polygon brings a dozen) scrolls in its own well so
+        // the browser stays in reach.
+        const float list_h = std::min((float)sk_.relations.size() * ImGui::GetFrameHeightWithSpacing() + 4.0f,
+                                      std::max(120.0f, io.DisplaySize.y * 0.30f));
+        bool list_open = false;
+        if (!sk_.relations.empty()) list_open = ImGui::BeginChild("##constraints", ImVec2(0.0f, list_h));
+        (void)list_open; // EndChild runs either way
+        ImDrawList* cdl = ImGui::GetWindowDrawList();
         for (const sketch::Relation& r : sk_.relations) {
             ImGui::PushID((int)r.id);
-            const bool lit = r.id == sk_sel_relation_ || r.id == sk_hot_relation_;
-            std::string words = sketch::relation_word(r.kind);
-            words += " " + sketch::ref_label(sk_, r.a);
-            if (r.b.valid()) words += " " + sketch::ref_label(sk_, r.b);
+            const bool chosen = r.id == sk_sel_relation_;
+            const bool lit = chosen || r.id == sk_hot_relation_;
+            std::string refs = sketch::ref_label(sk_, r.a);
+            if (r.b.valid()) refs += " " + sketch::ref_label(sk_, r.b);
+            if (r.c.valid()) refs += " " + sketch::ref_label(sk_, r.c);
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            ImGui::AlignTextToFramePadding();
+            const float fh = ImGui::GetFrameHeight();
+            icons::draw(cdl, relation_icon(r.kind), ImVec2(p.x + 7.0f, p.y + fh * 0.5f), 12.0f,
+                        u32(chosen ? ORANGE : lit ? INK : MUTE));
+            ImGui::SetCursorScreenPos(ImVec2(p.x + 20.0f, p.y));
             if (mono) ImGui::PushFont(mono);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(lin(r.id == sk_sel_relation_ ? ORANGE : lit ? INK : MUTE), "%s",
-                               words.c_str());
+            ImGui::TextColored(lin(chosen ? ORANGE : lit ? INK : MUTE), "%s", refs.c_str());
+            if (mono) ImGui::PopFont();
             bool row_hovered = ImGui::IsItemHovered();
+            if (row_hovered && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                ImGui::SetTooltip("%s", sketch::relation_word(r.kind));
             if (ImGui::IsItemClicked()) {
                 sk_sel_relation_ = r.id;
                 sk_sel_.clear();
@@ -508,37 +523,46 @@ void App::draw_part_panel() {
             if (sketch::is_dimension(r.kind)) {
                 ImGui::SameLine();
                 double shown = r.kind == sketch::RelationKind::Angle ? r.value : r.value / unit;
+                if (mono) ImGui::PushFont(mono);
                 const bool changed = value_cell("##v", &shown, 92.0f);
+                if (mono) ImGui::PopFont();
                 ui_target("relation:" + std::to_string(r.id));
                 row_hovered |= ImGui::IsItemHovered();
                 if (changed) {
-                    if (mono) ImGui::PopFont();
                     sk_set_value(r.id, r.kind == sketch::RelationKind::Angle ? shown : shown * unit);
                     ImGui::PopID();
                     break; // the list changed under us; redraw next frame
                 }
             }
-            if (mono) ImGui::PopFont();
-            ImGui::SameLine(ImGui::GetWindowWidth() - 30.0f);
-            if (small_button("x")) remove = r.id;
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("REMOVE THIS RELATION");
-            row_hovered |= ImGui::IsItemHovered();
+            {
+                ImGui::SameLine(ImGui::GetContentRegionMax().x - 16.0f);
+                const ImVec2 xp = ImGui::GetCursorScreenPos();
+                if (ImGui::InvisibleButton("##x", ImVec2(16.0f, fh))) remove = r.id;
+                const bool xh = ImGui::IsItemHovered();
+                row_hovered |= xh;
+                if (row_hovered || xh)
+                    icons::draw(cdl, Icon::Discard, ImVec2(xp.x + 8.0f, xp.y + fh * 0.5f), 9.0f,
+                                u32(xh ? RED : MUTE));
+                if (xh) ImGui::SetTooltip("Remove");
+            }
             if (row_hovered) hovered_relation = r.id;
             ImGui::PopID();
         }
+        if (!sk_.relations.empty()) ImGui::EndChild();
         if (remove) {
             sk_push_undo();
             sk_.remove_relation(remove);
             if (sk_sel_relation_ == remove) sk_sel_relation_ = 0;
             hint_ = "RELATION REMOVED";
         }
-        // Type a relation: the same grammar the rows are written in.
+        // Type a constraint: the same grammar the rows are written in.
         {
             ImGui::SetNextItemWidth(-1.0f);
             if (mono) ImGui::PushFont(mono);
-            const bool entered = ImGui::InputTextWithHint(
-                "##sk_row", "distance L1 40  \xC2\xB7  equal L1 L3  \xC2\xB7  dia C2 3.4", sk_row_.data(),
-                sk_row_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+            ImGui::PushStyleColor(ImGuiCol_FrameBg, lin(BG_PANEL));
+            const bool entered = ImGui::InputTextWithHint("##sk_row", "+ constraint  (dist L1 40)", sk_row_.data(),
+                                                          sk_row_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+            ImGui::PopStyleColor();
             if (mono) ImGui::PopFont();
             ui_target("sketch:row");
             if (entered && sk_row_[0]) {
@@ -546,30 +570,12 @@ void App::draw_part_panel() {
                 ImGui::SetKeyboardFocusHere(-1); // keep typing rows
             }
         }
-        const bool can_extrude = !sketch_profile().empty();
-        ImGui::BeginDisabled(!can_extrude || transform_active());
-        if (sk_edit_feature_) {
-            if (ImGui::Button("APPLY")) part_apply_sketch();
-            ui_target("sketch:apply");
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("WRITE THE SKETCH BACK TO ITS FEATURE AND REPLAY");
-            ImGui::SameLine();
-        }
-        if (ImGui::Button(sk_edit_feature_ ? "RE-EXTRUDE" : "EXTRUDE")) start_command(Cmd::Extrude);
-        ui_target("sketch:extrude");
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        if (ImGui::Button("DISCARD")) {
-            sketch_clear();
-            hint_ = "SKETCH DISCARDED";
-        }
-        ui_target("sketch:discard");
         if (!part_.empty()) ImGui::Separator();
     }
 
     // --- committed features ------------------------------------------------
     if (!part_.empty()) {
-        ImGui::TextColored(lin(INK), "FEATURES");
+        ImGui::TextColored(lin(MUTE), "Features");
         if (part_detached_) {
             ImGui::PushTextWrapPos(0.0f);
             ImGui::TextColored(lin(ORANGE), "DETACHED BY A DIRECT EDIT \xC2\xB7 UNDO IT TO EDIT THESE");
@@ -730,9 +736,6 @@ void App::draw_part_panel() {
     } else if (!ui_.wants_mouse()) {
         part_hot_feature_ = 0;
     }
-    ImGui::End();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor();
 }
 
 alu::JValue App::part_status_json() {
@@ -766,9 +769,13 @@ alu::JValue App::part_status_json() {
             row.set("name", J::of(sketch::ref_label(sk_, sketch::Ref::entity(e.id))));
             row.set("text", J::of(sketch::format_entity(sk_, e, 1.0)));
             // Where a pointer has to be to rest on it (the chips' anchor).
-            const glm::dvec2 at = e.kind == sketch::EntityKind::Circle
-                                      ? sk_.at(e.a) + e.size * glm::dvec2(0.7071067811865476)
-                                      : 0.5 * (sk_.at(e.a) + sk_.at(e.b));
+            glm::dvec2 at = e.kind == sketch::EntityKind::Circle
+                                ? sk_.at(e.a) + e.size * glm::dvec2(0.7071067811865476)
+                                : 0.5 * (sk_.at(e.a) + sk_.at(e.b));
+            if (e.kind == sketch::EntityKind::Arc || e.kind == sketch::EntityKind::Spline) {
+                const std::vector<glm::dvec2> o = sk_.outline(e); // a point ON the curve
+                if (!o.empty()) at = o[o.size() / 2];
+            }
             row.set("world", vec(sketch_frame_.to_world(at)));
             entities.push(std::move(row));
         }

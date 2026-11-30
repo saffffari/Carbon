@@ -51,6 +51,10 @@ public:
     // SSAO in ghosted mode).
     enum class Pipe { Lit, Ghost, DepthOnly };
     void draw(VkCommandBuffer cmd, const MeshPush& push, Pipe pipe = Pipe::Lit);
+    // Draw only these index runs (x = first index, y = index count): one
+    // part's triangles, e.g. the selection tint (Ghost pipe, mode 4).
+    void draw_runs(VkCommandBuffer cmd, const MeshPush& push, Pipe pipe,
+                   const std::vector<glm::uvec2>& runs);
 
     // Record an update of the environment UBO. Call OUTSIDE any render pass
     // (right after begin_frame); cheap enough to run every frame.
@@ -68,6 +72,7 @@ public:
 
 private:
     VkPipeline create_pipeline(VkContext& ctx, Pipe variant);
+    void bind(VkCommandBuffer cmd, const MeshPush& push, Pipe pipe);
     void destroy_buffers();
     void upload_materials(VkContext& ctx, const std::vector<ImportedMaterial>& table);
 

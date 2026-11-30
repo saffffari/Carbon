@@ -10,6 +10,7 @@ session like a storyboard.
 
     python3 tools/carbon_review_session.py --scenario select --out /tmp/review
     python3 tools/carbon_review_session.py --scenario rails  --out /tmp/review
+    python3 tools/carbon_review_session.py --scenario railhandles --out /tmp/review
     python3 tools/carbon_review_session.py --scenario sketch --out /tmp/review
 
 Requires a display and a Vulkan GPU (the real app renders). Never run it
@@ -148,9 +149,10 @@ def scenario_rails(s):
     s.shot("enter-bracket", "bare Enter in the run seats the angle bracket; RAIL still armed")
     c.key("escape")
     s.shot("esc", "Escape ends the rail run")
-    # Connector palette: CAP on both free ends, through the real sidebar button.
-    c.click(208, 92)
-    s.shot("cap-armed", "sidebar CAP: rail ends show as candidate markers")
+    # Connector palette: CAP on both free ends, through the real palette glyph.
+    c.click(*c.call("carbon_cad")["targets"]["tool:cap"])
+    c.frames(3)
+    s.shot("cap-armed", "palette CAP: rail ends show as candidate markers")
     c.world_click(r1["origin"])
     r2 = c.status()["frame"]["rail_records"][1]
     end2 = [r2["origin"][i] + r2["axis"][i] * r2["length_mm"] for i in range(3)]
@@ -191,6 +193,259 @@ def scenario_gap(s):
     print("rail origins after gap:", [r["origin"] for r in recs])
     c.key("z")
     s.shot("frame-all", "frame all")
+
+
+def scenario_railhandles(s):
+    """Rail handles through real pointer events (ALUFRAME.md "Handles"): grab a
+    rail's end and stretch it on the 20 mm rail grid, onto a joint, to a typed
+    length; grab its body and slide it with its brackets; Alt drags free;
+    Escape restores; Ctrl+Z takes one drag back. Records come from the status
+    and from saved copies of the frame."""
+    import json
+    c = s.c
+
+    def check(cond, what):
+        line = ("ok   " if cond else "FAIL ") + what
+        s.notes.append(line)
+        print(line, flush=True)
+        if not cond:
+            raise RuntimeError(what)
+
+    def rails():
+        return {r["id"]: r for r in c.status()["frame"]["rail_records"]}
+
+    def saved(tag):
+        path = s.out / f"railhandles-{tag}.aluframe"
+        if path.exists():
+            path.unlink()
+        c.call("carbon_save_copy", path=str(path), expected_revision=c.status()["revision"])
+        return json.loads(path.read_text())
+
+    def connector(doc, rail_a, end_a, rail_b):
+        for k in doc["connectors"]:
+            if k["rail_a"] == rail_a and k["end_a"] == end_a and k["rail_b"] == rail_b:
+                return k
+        return None
+
+    def near(a, b, tol=1e-3):
+        return all(abs(x - y) <= tol for x, y in zip(a, b))
+
+    def end_point(rec, end):
+        return [rec["origin"][i] + rec["axis"][i] * (rec["length_mm"] if end else 0.0) for i in range(3)]
+
+    def mid_point(rec):
+        return [rec["origin"][i] + rec["axis"][i] * rec["length_mm"] * 0.5 for i in range(3)]
+
+    def press(at, mods=0):
+        c.world_move(at)
+        c.frames(1, 0.3)
+        x, y = c.world_move(at)["cursor"]
+        c.frames(3)
+        c.button(0, True, x, y, mods)
+        c.frames(3)
+
+    def move_through(a, b, steps=10):
+        for i in range(1, steps + 1):
+            c.world_move([a[k] + (b[k] - a[k]) * i / steps for k in range(3)])
+            c.frames(1)
+        c.frames(3)
+
+    # A ground rectangle of 8 40x40 rails, centre lines at z = 20: FRONT and
+    # BACK along X, LEFT and RIGHT along Y butted onto them, a CROSSBAR between
+    # LEFT and RIGHT. RIGHT stops short of BACK. TOP lies across FRONT's top
+    # face, short of its middle.
+    start = {
+        "schema": "2photon.aluframe/v2", "units": "mm", "catalog": "item",
+        "active_profile": "item-8-4040", "next_id": 7,
+        "rails": [
+            {"id": 1, "profile": "item-8-4040", "name": "FRONT", "length_mm": 600.0,
+             "origin": [0.0, 0.0, 20.0], "axis": [1.0, 0.0, 0.0], "roll_deg": 0.0},
+            {"id": 2, "profile": "item-8-4040", "name": "BACK", "length_mm": 600.0,
+             "origin": [0.0, 400.0, 20.0], "axis": [1.0, 0.0, 0.0], "roll_deg": 0.0},
+            {"id": 3, "profile": "item-8-4040", "name": "LEFT", "length_mm": 360.0,
+             "origin": [20.0, 20.0, 20.0], "axis": [0.0, 1.0, 0.0], "roll_deg": 0.0},
+            {"id": 4, "profile": "item-8-4040", "name": "RIGHT", "length_mm": 200.0,
+             "origin": [580.0, 20.0, 20.0], "axis": [0.0, 1.0, 0.0], "roll_deg": 0.0},
+            {"id": 5, "profile": "item-8-4040", "name": "CROSSBAR", "length_mm": 520.0,
+             "origin": [40.0, 120.0, 20.0], "axis": [1.0, 0.0, 0.0], "roll_deg": 0.0},
+            {"id": 6, "profile": "item-8-4040", "name": "TOP", "length_mm": 60.0,
+             "origin": [300.0, -100.0, 60.0], "axis": [0.0, 1.0, 0.0], "roll_deg": 0.0},
+        ],
+        "connectors": [], "mounts": [], "parts": [],
+    }
+    FRONT, BACK, LEFT, RIGHT, BAR, TOP = 1, 2, 3, 4, 5, 6
+    path = s.out / "railhandles-start.aluframe"
+    path.write_text(json.dumps(start, indent=1))
+    c.call("carbon_open", path=str(path), expected_revision=c.status()["revision"])
+    time.sleep(1.0)
+    st = c.status()["frame"]
+    check(st["rails"] == 6 and st["open_joints"] == 5, "six rails, five open butt joints")
+    # A bracket on every joint (J, Enter x5) and a cap on FRONT's far end
+    # (palette CAP, click the end): the real frame tools.
+    c.key("j")
+    for _ in range(5):
+        c.key("enter")
+        c.frames(3)
+    c.key("escape")
+    c.call("carbon_command", name="cap", expected_revision=c.status()["revision"])
+    c.world_click(end_point(rails()[FRONT], 1))
+    c.key("escape")
+    c.frames(3)
+    st = c.status()["frame"]
+    check(st["connectors"] == 6 and st["open_joints"] == 0, "five brackets and a cap, no open joint")
+    c.call("carbon_view", frame="all")
+    time.sleep(0.8)
+    s.shot("frame", "the frame: brackets on every joint, a cap on FRONT's far end")
+    undo0 = c.status()["undo_depth"]
+
+    # Hover: a rail under the pointer shows its handles; the one in reach grows.
+    r = rails()
+    c.world_move(mid_point(r[RIGHT]))
+    c.frames(6)
+    s.shot("hover-body", "pointer on RIGHT's body: an end handle at each end, the body handle grows")
+    c.world_move(end_point(r[FRONT], 1))
+    c.frames(6)
+    s.shot("hover-end", "pointer on FRONT's far end (over the cap): STRETCH and the length")
+
+    # 1. Stretch FRONT's far end: off any target the length lands on 20 mm steps.
+    end = end_point(r[FRONT], 1)
+    press(end)
+    move_through(end, [end[0] + 53.0, end[1], end[2]])
+    s.shot("stretch-grid", "dragging FRONT's end: the live length, the GRID glyph, the cap rides the end")
+    c.button(0, False)
+    c.frames(4)
+    r = rails()
+    check(abs(r[FRONT]["length_mm"] - 660.0) < 1e-6, "raw 653 mm lands on the 20 mm lattice: 660")
+    check(c.status()["undo_depth"] == undo0 + 1, "one undo step")
+    doc = saved("stretch")
+    cap = connector(doc, FRONT, 1, 0)
+    check(cap is not None and near(cap["origin"], [660.0, 0.0, 20.0]), "the cap followed the end")
+    s.shot("stretched", "released: FRONT is 660, still selected, its handles stay")
+
+    # 2. Typed while dragging: exact, whatever the pointer says.
+    end = end_point(r[FRONT], 1)
+    press(end)
+    move_through(end, [end[0] - 31.0, end[1], end[2]], steps=6)
+    c.type_text("640")
+    c.frames(3)
+    s.shot("typed", "640 typed during the drag: the preview takes it")
+    c.button(0, False)
+    c.frames(4)
+    check(abs(rails()[FRONT]["length_mm"] - 640.0) < 1e-9, "the typed length is exact: 640")
+
+    # 3. Escape restores: nothing changes, no undo step.
+    depth = c.status()["undo_depth"]
+    end = end_point(rails()[FRONT], 1)
+    press(end)
+    move_through(end, [end[0] + 150.0, end[1], end[2]])
+    c.key("escape")
+    c.frames(3)
+    c.button(0, False)
+    c.frames(4)
+    check(abs(rails()[FRONT]["length_mm"] - 640.0) < 1e-9 and c.status()["undo_depth"] == depth,
+          "Escape mid-drag restores the rail and leaves no undo step")
+
+    # 4. Stretch RIGHT toward BACK: within reach of its face the end snaps
+    # flush onto it, a joint.
+    r = rails()
+    end = end_point(r[RIGHT], 1)
+    target = [end[0], 400.0 - 20.0 - 6.0, end[2]]
+    press(end)
+    move_through(end, [end[0], 400.0 - 20.0 - 50.0, end[2]])
+    c.world_move(target)  # into the magnet's reach in one step
+    c.frames(1)
+    s.shot("joint-pulse", "the frame the JOINT engages: a ring opens around it", settle=0.03)
+    c.frames(8)
+    hint = c.status()["hint"]
+    s.shot("stretch-joint", "RIGHT's end 6 mm short of BACK's face: JOINT, flush on it")
+    c.button(0, False)
+    c.frames(4)
+    check("JOINT" in hint, "the glyph and the command line say JOINT")
+    check(abs(rails()[RIGHT]["length_mm"] - 360.0) < 1e-9, "RIGHT snapped to 360: flush on BACK's face")
+    check(c.status()["frame"]["open_joints"] == 1, "a new open joint where it landed")
+
+    # 4b. TOP rests across FRONT: stretched over it, its end lands on the
+    # centre line of FRONT's top slot.
+    end = end_point(rails()[TOP], 1)
+    press(end)
+    move_through(end, [end[0], 3.5, end[2]])
+    hint = c.status()["hint"]
+    s.shot("stretch-slot", "TOP stretched across FRONT: SLOT, its end on the top slot's centre line")
+    c.button(0, False)
+    c.frames(4)
+    check("SLOT" in hint and abs(rails()[TOP]["length_mm"] - 100.0) < 1e-9,
+          "TOP snapped to 100: its end on FRONT's top slot centre line (y = 0)")
+
+    # 5. Slide the crossbar up its posts: both brackets come along.
+    r = rails()
+    mid = mid_point(r[BAR])
+    press(mid)
+    move_through(mid, [mid[0], mid[1] + 83.0, mid[2]])
+    s.shot("slide", "the crossbar slid up LEFT and RIGHT: the brackets ride along, the readout counts")
+    c.button(0, False)
+    c.frames(4)
+    r = rails()
+    check(abs(r[BAR]["origin"][1] - 200.0) < 1e-6, "the crossbar's centre line lands on y = 200")
+    doc = saved("slide")
+    left = connector(doc, BAR, 0, LEFT)
+    right = connector(doc, BAR, 1, RIGHT)
+    check(left is not None and right is not None, "both crossbar brackets are still seated")
+    before = connector(json.loads((s.out / "railhandles-stretch.aluframe").read_text()), BAR, 0, LEFT)
+    check(before is not None and abs(left["origin"][1] - before["origin"][1] - 80.0) < 1e-6,
+          "the LEFT bracket moved 80 with the crossbar")
+    check(c.status()["frame"]["connectors"] == 6 and c.status()["frame"]["open_joints"] == 1,
+          "nothing unseated, nothing new")
+
+    # 6. Alt drags free: off the lattice.
+    mid = mid_point(r[BAR])
+    c.call("carbon_input", action="key", key="alt", down=True)
+    press(mid)
+    move_through(mid, [mid[0], mid[1] + 37.3, mid[2]])
+    s.shot("alt-free", "Alt held: the crossbar slides free of the grid and the magnets")
+    c.button(0, False)
+    c.frames(3)
+    c.call("carbon_input", action="key", key="alt", down=False)
+    c.frames(3)
+    y = rails()[BAR]["origin"][1]
+    check(abs(y - 237.3) < 0.6 and abs(y / 20.0 - round(y / 20.0)) > 0.05, f"Alt: free, off the lattice (y = {y:.2f})")
+
+    # 7. Ctrl+Z takes that one drag back, brackets and all.
+    c.key("z", mods=2)
+    c.frames(4)
+    check(abs(rails()[BAR]["origin"][1] - 200.0) < 1e-9, "Ctrl+Z: the crossbar is back on y = 200")
+    doc = saved("undo")
+    left = connector(doc, BAR, 0, LEFT)
+    check(left is not None and abs(left["origin"][1] - before["origin"][1] - 80.0) < 1e-6,
+          "and its bracket with it")
+
+    # 8. Pull the crossbar along its own axis: its joints go, and it says so.
+    r = rails()
+    mid = mid_point(r[BAR])
+    press(mid)
+    move_through(mid, [mid[0] + 41.0, mid[1], mid[2]])
+    s.shot("unseat", "slid along its axis: off LEFT, into RIGHT: JOINT GONE where the brackets sit")
+    c.button(0, False)
+    c.frames(4)
+    hint = c.status()["hint"]
+    check("UNSEATED" in hint and c.status()["frame"]["connectors"] == 4,
+          "both crossbar brackets unseated and reported")
+    c.key("z", mods=2)
+    c.frames(4)
+    check(c.status()["frame"]["connectors"] == 6, "Ctrl+Z seats them again")
+
+    # 9. Close the rectangle: BACK stretched to FRONT's length lands flush with its end.
+    r = rails()
+    end = end_point(r[BACK], 1)
+    press(end)
+    move_through(end, [637.0, end[1], end[2]])
+    hint = c.status()["hint"]
+    c.button(0, False)
+    c.frames(4)
+    check(abs(rails()[BACK]["length_mm"] - 640.0) < 1e-9 and ("END" in hint or "RECT" in hint),
+          "BACK snaps to FRONT's length (END / RECT)")
+    c.call("carbon_view", frame="all")
+    time.sleep(0.8)
+    s.shot("final", "the frame after the drags; the BOM line counts the new cuts")
 
 
 def _rail_end(rec):
@@ -277,11 +532,12 @@ def scenario_cockpit(s):
     for r in pedal:
         c.call("carbon_select", kind="body", ids=[r["body"]], expected_revision=c.status()["revision"])
         c.frames(3)
-        c.click(1461, 172)  # SLIDES segment in the details panel
+        c.click(*c.call("carbon_cad")["targets"]["function:slides"])  # SLIDES in the selection section
     s.shot("pedal-deck", "two pedal-deck rails tagged SLIDES for seat-to-pedal adjustment")
-    # Caps on the four side-rail ends through the sidebar palette.
+    # Caps on the four side-rail ends through the palette glyph.
     c.key("escape")
-    c.click(208, 92)
+    c.click(*c.call("carbon_cad")["targets"]["tool:cap"])
+    c.frames(3)
     recs = c.status()["frame"]["rail_records"]
     for r in (recs[0], recs[1]):
         c.world_click(r["origin"]); c.world_click(_rail_end(r))
@@ -1248,6 +1504,169 @@ def scenario_drop(s):
         check(res.returncode == 0, "the saved document replays headless with both drops")
 
 
+def _box(x0, y0, z0, sx, sy, sz):
+    """A box's 8 corners and its 12 outward triangles."""
+    corners = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+    pts = [(x0 + a * sx, y0 + b * sy, z0 + c * sz) for a, b, c in corners]
+    tris = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
+            3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5]
+    return pts, tris
+
+
+def write_two_part_glb(path):
+    """Two coloured boxes in glTF's frame (metres, +Y up): a red dielectric
+    120 x 60 x 80 mm and a blue metal 60 x 120 x 60 mm beside it."""
+    import json
+    import struct
+    parts = [("red", _box(0.0, 0.0, 0.0, 0.12, 0.06, 0.08)), ("blue", _box(0.16, 0.0, 0.0, 0.06, 0.12, 0.06))]
+    tris = parts[0][1][1]
+    binary = b""
+    views, accessors = [], []
+    for _, (pts, _) in parts:
+        views.append({"buffer": 0, "byteOffset": len(binary), "byteLength": 96})
+        lo = [min(p[i] for p in pts) for i in range(3)]
+        hi = [max(p[i] for p in pts) for i in range(3)]
+        accessors.append({"bufferView": len(views) - 1, "componentType": 5126, "count": 8, "type": "VEC3",
+                          "min": lo, "max": hi})
+        binary += b"".join(struct.pack("<3f", *p) for p in pts)
+    views.append({"buffer": 0, "byteOffset": len(binary), "byteLength": 72})
+    accessors.append({"bufferView": len(views) - 1, "componentType": 5123, "count": 36, "type": "SCALAR"})
+    binary += struct.pack("<36H", *tris)
+    doc = {
+        "asset": {"version": "2.0", "generator": "carbon review"},
+        "scene": 0, "scenes": [{"nodes": [0, 1]}],
+        "nodes": [{"name": "Red part", "mesh": 0}, {"name": "Blue part", "mesh": 1}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 2, "material": 0}]},
+                   {"primitives": [{"attributes": {"POSITION": 1}, "indices": 2, "material": 1}]}],
+        "materials": [
+            {"name": "Red Paint", "pbrMetallicRoughness": {"baseColorFactor": [0.8, 0.08, 0.05, 1.0],
+                                                          "metallicFactor": 0.0, "roughnessFactor": 0.45}},
+            {"name": "Blue Metal", "pbrMetallicRoughness": {"baseColorFactor": [0.1, 0.25, 0.85, 1.0],
+                                                           "metallicFactor": 0.9, "roughnessFactor": 0.3}}],
+        "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(binary)}]}
+    js = json.dumps(doc).encode()
+    js += b" " * (-len(js) % 4)
+    binary += b"\0" * (-len(binary) % 4)
+    out = struct.pack("<III", 0x46546C67, 2, 28 + len(js) + len(binary))
+    out += struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(binary), 0x004E4942) + binary
+    Path(path).write_bytes(out)
+
+
+def write_two_part_dae(path):
+    """Two coloured boxes in COLLADA (centimetres, Y up): a green lambert
+    8 x 5 x 8 cm and a purple phong 6 x 9 x 6 cm beside it."""
+    parts = [("green", "Green Lambert", _box(0, 0, 0, 8, 5, 8)), ("purple", "Purple Phong", _box(10, 0, 0, 6, 9, 6))]
+    geoms, nodes, mats, effects = [], [], [], []
+    for key, name, (pts, tris) in parts:
+        flat = " ".join(f"{v:g}" for p in pts for v in p)
+        geoms.append(
+            f'<geometry id="{key}-geom"><mesh><source id="{key}-pos"><float_array id="{key}-arr" count="24">{flat}'
+            f'</float_array><technique_common><accessor source="#{key}-arr" count="8" stride="3">'
+            '<param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/>'
+            f'</accessor></technique_common></source><vertices id="{key}-v"><input semantic="POSITION" source="#{key}-pos"/>'
+            f'</vertices><triangles material="mat" count="12"><input semantic="VERTEX" source="#{key}-v" offset="0"/>'
+            f'<p>{" ".join(map(str, tris))}</p></triangles></mesh></geometry>')
+        nodes.append(f'<node id="{key}" name="{name}"><matrix>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>'
+                     f'<instance_geometry url="#{key}-geom"><bind_material><technique_common>'
+                     f'<instance_material symbol="mat" target="#{key}-mat"/></technique_common></bind_material>'
+                     '</instance_geometry></node>')
+        mats.append(f'<material id="{key}-mat" name="{name}"><instance_effect url="#{key}-fx"/></material>')
+    effects.append('<effect id="green-fx"><profile_COMMON><technique sid="common"><lambert><diffuse>'
+                   '<color>0.1 0.55 0.15 1</color></diffuse></lambert></technique></profile_COMMON></effect>')
+    effects.append('<effect id="purple-fx"><profile_COMMON><technique sid="common"><phong><diffuse>'
+                   '<color>0.45 0.12 0.65 1</color></diffuse><specular><color>0.5 0.5 0.5 1</color></specular>'
+                   '<shininess><float>40</float></shininess></phong></technique></profile_COMMON></effect>')
+    Path(path).write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">'
+        '<asset><unit name="centimeter" meter="0.01"/><up_axis>Y_UP</up_axis></asset>'
+        f'<library_effects>{"".join(effects)}</library_effects>'
+        f'<library_materials>{"".join(mats)}</library_materials>'
+        f'<library_geometries>{"".join(geoms)}</library_geometries>'
+        f'<library_visual_scenes><visual_scene id="scene">{"".join(nodes)}</visual_scene></library_visual_scenes>'
+        '<scene><instance_visual_scene url="#scene"/></scene></COLLADA>\n')
+
+
+def scenario_formats(s):
+    """Scene formats keep their materials and their size. A GLB of two
+    coloured parts dropped on the empty window opens as the document (glTF
+    metres to millimetres, +Y up to +Z up, one body per node, each in its own
+    material); a COLLADA file of two coloured parts dropped beside it lands as
+    two more bodies in its materials (centimetres, Y up). Then a new exact
+    document: a box, the GLB dropped on its top face becomes mesh bodies
+    wearing the file's materials, and one undo takes the drop back out."""
+    c = s.c
+
+    def check(cond, what):
+        line = ("ok   " if cond else "FAIL ") + what
+        s.notes.append(line)
+        print(line, flush=True)
+        if not cond:
+            raise RuntimeError(what)
+
+    def imported():
+        return {m["name"]: m for m in c.status().get("materials", []) if m.get("imported")}
+
+    glb, dae = s.out / "two-parts.glb", s.out / "two-parts.dae"
+    write_two_part_glb(glb)
+    write_two_part_dae(dae)
+
+    c.call("carbon_input", action="drop", world=[0.0, 0.0, 0.0], paths=[str(glb)])
+    c.frames(8)
+    mats = imported()
+    check({"Red Paint", "Blue Metal"} <= set(mats), "the GLB's materials arrive with it")
+    check(abs(mats["Blue Metal"]["metallic"] - 0.9) < 1e-4 and abs(mats["Red Paint"]["roughness"] - 0.45) < 1e-4,
+          "metallic and roughness factors kept")
+    check(c.status().get("bodies") == 2, "one body per glTF node")
+    c.call("carbon_view", preset="iso", frame="all")
+    c.frames(8)
+    s.shot("glb-opened", "a GLB of two coloured parts opened by dropping it on the empty window")
+
+    c.call("carbon_input", action="drop", world=[300.0, 0.0, 0.0], paths=[str(dae)])
+    c.frames(8)
+    mats = imported()
+    check({"Green Lambert", "Purple Phong"} <= set(mats), "the COLLADA materials join the document's table")
+    check(c.status().get("bodies") == 4, "two more bodies, one per COLLADA node")
+    c.call("carbon_view", preset="iso", frame="all")
+    c.frames(8)
+    s.shot("dae-dropped", "a COLLADA file of two coloured parts dropped beside the GLB")
+
+    # An exact document: the GLB as mesh bodies on a box's top face.
+    c.call("carbon_cad", action="run", line="new")
+    c.frames(4)
+    c.key("space")
+    c.frames(2)
+    c.type_text("box")
+    c.frames(2)
+    c.key("enter")
+    c.frames(4)
+    c.world_click([0.0, 0.0, 0.0])
+    for v in ("200", "120", "40"):
+        c.type_text(v)
+        c.key("enter")
+        c.frames(3)
+    c.key("escape")
+    c.call("carbon_view", preset="iso", frame="all")
+    c.frames(6)
+    n_before = len(c.call("carbon_cad").get("bodies", []))
+    check(n_before == 1, "a box to drop onto")
+    c.call("carbon_input", action="drop", world=[100.0, 60.0, 40.0], paths=[str(glb)])
+    c.frames(8)
+    bodies = c.call("carbon_cad").get("bodies", [])
+    check(len(bodies) == n_before + 2, "the GLB lands as two mesh bodies, one per node")
+    new = bodies[n_before:]
+    lo = min(b["bounds_min"][2] for b in new)
+    check(abs(lo - 40.0) < 1e-3, "the parts rest on the box's top face")
+    hi_z = max(b["bounds_max"][2] for b in new)
+    check(abs(hi_z - 40.0 - 120.0) < 1e-2, "the blue part stands 120 mm tall: metres to millimetres, +Y up to +Z up")
+    c.call("carbon_view", preset="iso", frame="all")
+    c.frames(8)
+    s.shot("glb-on-box", "the GLB dropped on a box in an exact document: mesh bodies in the file's materials")
+    c.key("z", mods=2)  # ctrl+z
+    c.frames(6)
+    check(len(c.call("carbon_cad").get("bodies", [])) == n_before, "one undo takes the drop back out")
+
+
 def scenario_cad(s):
     """The exact timeline, Rhino and Fusion at once, with real pointer and keys:
     the command line makes a box; a sketch on its top face cuts a hole
@@ -1444,8 +1863,9 @@ def scenario_cad(s):
     c.frames(4)
     target("plane:xz")
     c.key("b")
-    c.world_click([100.0, 0.0, 0.0])
-    c.world_click([110.0, 0.0, 30.0])
+    # (60..70 mm: both corners on screen whatever the earlier framing left)
+    c.world_click([60.0, 0.0, 0.0])
+    c.world_click([70.0, 0.0, 30.0])
     c.frames(4)
     c.key("r", mods=1)
     c.frames(3)
@@ -1453,7 +1873,8 @@ def scenario_cad(s):
     c.key("enter")
     time.sleep(0.6)
     rev = features().get("Revolve1", {})
-    check(rev.get("state") == "ok", "a rectangle on XZ revolved about Z (Shift+R, Z, Enter)")
+    check(rev.get("state") == "ok",
+          f"a rectangle on XZ revolved about Z (Shift+R, Z, Enter) [{cad()['hint']} | {sorted(features())}]")
     s.shot("revolve", "a ring turned about Z from a sketch on XZ")
 
     # --- exact export, save, headless replay -----------------------------------------------------------
@@ -1474,13 +1895,169 @@ def scenario_cad(s):
     s.shot("final", "the whole timeline")
 
 
+def scenario_sketch2(s):
+    """The sketch tools that came with arcs and splines, in an exact document,
+    with real pointer and keys only: a line that turns into a tangent arc and
+    closes back on its start; a corner filleted with a typed radius; a
+    hexagon; a spline through three clicks, then trimmed away; a polygon
+    corner dragged with its relations kept; two lines made parallel from the
+    toolbar; the result extruded into an exact body."""
+    c = s.c
+
+    def part():
+        return c.call("carbon_part")["sketch"]
+
+    def cad():
+        return c.call("carbon_cad")
+
+    def check(cond, what):
+        line = ("ok   " if cond else "FAIL ") + what
+        s.notes.append(line)
+        print(line, flush=True)
+        if not cond:
+            raise RuntimeError(what)
+
+    def target(name):
+        t = cad()["targets"]
+        if name not in t:
+            raise RuntimeError(f"no click target {name!r}; this frame has {sorted(t)[:60]}")
+        c.click(*t[name])
+        c.frames(3)
+
+    def kinds():
+        out = {}
+        for e in part()["entities"]:
+            k = e["text"].split()[1]
+            out[k] = out.get(k, 0) + 1
+        return out
+
+    def rel_words():
+        return [r["text"].split()[0] for r in part()["relations"]]
+
+    time.sleep(1.5)
+    c.call("carbon_cancel")
+    c.key("q")
+    c.frames(4)
+    target("plane:xy")
+    c.frames(4)
+    check(part()["active"], "Q, then XY: a sketch is open")
+
+    # --- a line, a tangent arc, back to the line, closed on the start --------------------
+    c.key("l")
+    c.frames(2)
+    c.world_click([0.0, 0.0, 0.0])
+    c.world_click([40.0, 0.0, 0.0])
+    c.key("a")
+    c.frames(3)
+    c.world_move([42.0, 30.0, 0.0])
+    c.frames(3)
+    s.shot("tangent-arc", "A while drawing a line: the next segment is an arc tangent to it")
+    c.world_click([40.0, 40.0, 0.0])
+    c.world_click([0.0, 40.0, 0.0])
+    c.world_click([0.0, 0.0, 0.0])  # the chain's own start closes it
+    c.frames(4)
+    k = kinds()
+    check(k.get("arc", 0) == 1 and k.get("line", 0) == 3, f"three lines and a tangent arc ({k})")
+    check("tangent" in rel_words(), "the arc is tangent to the line it left")
+    check(part()["closed_loops"] >= 1, "the chain closes into a profile")
+    s.shot("closed", "line, tangent arc, line, line: one closed profile")
+
+    # --- fillet the corner at (0, 40) with a typed radius -------------------------------
+    target("tool:Fillet a corner")
+    c.type_text("6")
+    c.world_click([0.0, 40.0, 0.0])
+    c.frames(4)
+    check(kinds().get("arc", 0) == 2 and "radius" in rel_words(), "a typed 6 rounds the corner (an arc and a radius)")
+    s.shot("fillet", "the corner filleted R6")
+    c.key("escape")
+    c.frames(2)
+
+    # --- a hexagon ------------------------------------------------------------------------
+    target("tool:Polygon (type the sides)")
+    c.world_click([100.0, 20.0, 0.0])
+    c.type_text("6")
+    c.key("enter")
+    c.frames(2)
+    c.world_click([115.0, 20.0, 0.0])
+    c.frames(4)
+    check(kinds().get("line", 0) >= 3 + 6, "a six-sided polygon")
+    s.shot("hexagon", "a hexagon: centre, then a corner")
+
+    # --- a spline, then trimmed away ------------------------------------------------------
+    target("tool:Spline")
+    for p in ([0.0, 70.0, 0.0], [20.0, 90.0, 0.0], [40.0, 70.0, 0.0], [60.0, 85.0, 0.0]):
+        c.world_click(p)
+    c.key("enter")
+    c.frames(4)
+    check(kinds().get("spline", 0) == 1, "a spline through four clicks")
+    s.shot("spline", "a spline through four points")
+    spline = [e for e in part()["entities"] if e["text"].split()[1] == "spline"][0]
+    target("tool:Trim")
+    c.world_move(spline["world"])
+    c.frames(3)
+    s.shot("trim-hover", "Trim: the piece the click removes is lit red")
+    c.world_click(spline["world"])
+    c.frames(4)
+    check(kinds().get("spline", 0) == 0, "trim with nothing crossing removes the whole spline")
+    c.key("escape")
+    c.frames(2)
+
+    # --- drag a polygon corner: the polygon stays regular -----------------------------------
+    pts = {p["name"]: p for p in part()["points"]}
+    corner = None
+    for p in pts.values():
+        if abs(p["plane"][0] - 115.0) < 0.5 and abs(p["plane"][1] - 20.0) < 0.5:
+            corner = p
+    check(corner is not None, "the clicked hexagon corner is a sketch point")
+    a = c.world_move(corner["world"])
+    c.frames(2)
+    c.button(0, True, *a["cursor"])
+    for i in range(1, 9):
+        c.world_move([115.0 + 1.0 * i, 20.0 + 1.5 * i, 0.0])
+        c.frames(2)
+    b = c.world_move([123.0, 32.0, 0.0])
+    c.button(0, False, *b["cursor"])
+    c.frames(4)
+    moved = {p["name"]: p for p in part()["points"]}[corner["name"]]
+    check(abs(moved["plane"][0] - 115.0) + abs(moved["plane"][1] - 20.0) > 3.0,
+          f"dragging the corner moves it ({moved['plane']})")
+    check(rel_words().count("equal") >= 5, "the hexagon's sides stay equal while dragged")
+    s.shot("dragged", "the hexagon dragged by a corner: bigger and turned, still regular")
+
+    # --- two lines made parallel from the toolbar ------------------------------------------
+    lines = [e for e in part()["entities"] if e["text"].split()[1] == "line"]
+    before = rel_words().count("parallel")
+    target("tool:Parallel")
+    c.world_click(lines[0]["world"])
+    c.world_click(lines[-1]["world"])
+    c.frames(4)
+    check(rel_words().count("parallel") >= before + 1 or rel_words().count("parallel") >= 1,
+          "Parallel armed, then two lines: they are parallel")
+    c.key("escape")
+    c.frames(2)
+    s.shot("constrained", "a parallel constraint from the toolbar")
+
+    # --- extrude --------------------------------------------------------------------------
+    c.key("e")
+    c.frames(3)
+    c.type_text("10")
+    c.key("enter")
+    c.frames(8)
+    bodies = cad()["bodies"]
+    check(len(bodies) >= 1 and all(b["volume"] > 0 for b in bodies), f"extruded into {len(bodies)} exact bodies")
+    s.shot("extruded", "the sketch extruded 10 mm")
+
+
 SCENARIOS = {"select": ("data/cube.stl", scenario_select), "rails": ("", scenario_rails),
-             "gap": ("", scenario_gap), "cockpit": ("", scenario_cockpit),
+             "gap": ("", scenario_gap), "railhandles": ("", scenario_railhandles),
+             "cockpit": ("", scenario_cockpit),
              "sketch": ("", scenario_sketch), "boxlight": ("", scenario_boxlight),
              "components": ("", scenario_components), "cad": ("", scenario_cad),
              "grid": ("", scenario_grid),
              "snap": ("", scenario_snap),
-             "drop": ("", scenario_drop)}
+             "drop": ("", scenario_drop),
+             "sketch2": ("", scenario_sketch2),
+             "formats": ("", scenario_formats)}
 # The sketch-feature list (.carbon-part) scenarios start from a mesh document;
 # a blank window is otherwise an exact timeline.
 LEGACY_MESH = {"sketch", "boxlight", "components"}

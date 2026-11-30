@@ -605,11 +605,21 @@ int main() {
         {
             SnapContext g;
             g.grid_base = 0.1f;
-            const glm::vec3 probe(-1.234f, -2.345f, 0.0f);
-            const float probe_pitch = SnapEngine::grid_pitch(g, vp, viewport, probe);
-            const glm::vec3 node(std::round(probe.x / probe_pitch) * probe_pitch,
+            // Perspective moves the decade band across the plane: use a node
+            // whose neighbourhood is inside one band (not on a boundary).
+            glm::vec3 probe(-1.234f, -2.345f, 0.0f), node(0.0f), target(0.0f);
+            float probe_pitch = 0.0f;
+            for (int attempt = 0; attempt < 16; ++attempt, probe += glm::vec3(0.137f, 0.211f, 0.0f)) {
+                probe_pitch = SnapEngine::grid_pitch(g, vp, viewport, probe);
+                node = glm::vec3(std::round(probe.x / probe_pitch) * probe_pitch,
                                  std::round(probe.y / probe_pitch) * probe_pitch, 0.0f);
-            const glm::vec3 target = node + glm::vec3(0.05f * probe_pitch, -0.04f * probe_pitch, 0.0f);
+                target = node + glm::vec3(0.05f * probe_pitch, -0.04f * probe_pitch, 0.0f);
+                const glm::vec3 mid = node + glm::vec3(0.5f * probe_pitch, 0.5f * probe_pitch, 0.0f);
+                if (SnapEngine::grid_pitch(g, vp, viewport, node) == probe_pitch &&
+                    SnapEngine::grid_pitch(g, vp, viewport, target) == probe_pitch &&
+                    SnapEngine::grid_pitch(g, vp, viewport, mid) == probe_pitch)
+                    break;
+            }
             const SnapHit gh = snap.query(em, project(target), vp, viewport, eye, ray_to(target), g);
             const float pitch = SnapEngine::grid_pitch(g, vp, viewport, gh.point);
             const float ku = gh.point.x / pitch, kv = gh.point.y / pitch;

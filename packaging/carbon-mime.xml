@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- MIME globs for formats Carbon opens that the stock shared-mime-info on this
-     system either misses (.step .ply .fbx .3dm) or misassigns (.obj -> tgif).
+     system either misses (.step .ply .fbx .3dm .dae .usd .usda .usdc .usdz) or
+     misassigns (.obj -> tgif). glTF and 3MF are stock types.
      Installed to ~/.local/share/mime/packages/ by install.sh. -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/step">
@@ -24,6 +25,20 @@
   <mime-type type="model/x-3dm">
     <comment>Rhino openNURBS model</comment>
     <glob pattern="*.3dm" weight="60"/>
+  </mime-type>
+  <mime-type type="model/vnd.collada+xml">
+    <comment>COLLADA 3D scene</comment>
+    <glob pattern="*.dae" weight="60"/>
+  </mime-type>
+  <mime-type type="model/x-usd">
+    <comment>Universal Scene Description</comment>
+    <glob pattern="*.usd" weight="60"/>
+    <glob pattern="*.usda" weight="60"/>
+    <glob pattern="*.usdc" weight="60"/>
+  </mime-type>
+  <mime-type type="model/vnd.usdz+zip">
+    <comment>USDZ package</comment>
+    <glob pattern="*.usdz" weight="60"/>
   </mime-type>
   <mime-type type="application/x-aluframe">
     <comment>Carbon aluminum-profile frame</comment>

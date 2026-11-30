@@ -99,6 +99,47 @@ bool end_connector_placement(const AluRail& rail, int end, const AluProfileSpec&
     return true;
 }
 
+bool bracket_placement(const AluRail& a, int end_a, const AluRail& b,
+                       const AluProfileSpec& pa, const AluPartSpec& part, int side,
+                       AluPlacement* out) {
+    if (!out || (end_a != 0 && end_a != 1) || part.b_mm <= 0.0 ||
+        glm::length(a.place.axis) < 1e-9 || glm::length(b.place.axis) < 1e-9)
+        return false;
+    // Corner frame: legs run up A (away from the joint) and along B.
+    const glm::dvec3 up = glm::normalize(a.place.axis * (end_a ? -1.0 : 1.0));
+    glm::dvec3 along = glm::normalize(b.place.axis);
+    const glm::dvec3 cap = a.place.origin + a.place.axis * (end_a ? a.length_mm : 0.0);
+    if (side == 0) {
+        // The side of A with room on B for the bracket leg (a cap near B's
+        // end must not hang the bracket off it).
+        const double t = glm::dot(cap - b.place.origin, along);
+        if (b.length_mm - t < t) along = -along;
+    } else if (side < 0) {
+        along = -along;
+    }
+    // Bracket sits against A's side face, on B's surface: inner corner = cap
+    // shifted off A by its true extent along the leg (support of A's section
+    // rect in that direction — exact for any roll/rectangle).
+    const glm::dvec3 corner = cap + along * section_half_extent(a, pa, along);
+    // Plane: x = along B, y = up A, z = x cross y (extrusion, centered by
+    // shifting half the bracket width against z).
+    const glm::dvec3 zc = glm::cross(along, up);
+    if (glm::length(zc) < 1e-9) return false; // A runs along B: no corner
+    const glm::dvec3 z = glm::normalize(zc);
+    out->axis = z;
+    // Encode the in-plane axes via roll: from_normal gives a deterministic x;
+    // roll carries it onto `along`.
+    const geom::PlaneFrame f0 = geom::PlaneFrame::from_normal(corner, z);
+    out->roll_deg = std::atan2(glm::dot(along, f0.y), glm::dot(along, f0.x)) * 180.0 /
+                    3.14159265358979323846;
+    out->origin = corner - z * (part.b_mm * 0.5);
+    return true;
+}
+
+int bracket_side(const AluPlacement& placement, const AluRail& b) {
+    return glm::dot(placement.plane().x, b.place.axis) >= 0.0 ? 1 : -1;
+}
+
 double section_half_extent(const AluRail& rail, const AluProfileSpec& spec,
                            const glm::dvec3& dir) {
     const geom::PlaneFrame f = rail.place.plane();

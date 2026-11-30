@@ -34,7 +34,7 @@ struct Body {
 };
 
 // An edge of a sketch or curve with the label it is known by ("L3",
-// "C1", "S2.0", "X0.4").
+// "C1", "S2.0", "A4" arc, "N5" spline, "X0.4").
 struct LabeledEdge {
     TopoDS_Edge edge;
     std::string label;

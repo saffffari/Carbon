@@ -6,7 +6,9 @@
 // tessellation for the viewport. Exits non-zero on any failure.
 #include "cad/document_json.hpp"
 #include "cad/model.hpp"
+#include "sketch/part_json.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -92,6 +94,303 @@ static Evaluation run(const Document& doc) {
     Evaluation ev = evaluate(doc);
     if (!ev.ok) std::fprintf(stderr, "  (evaluation: %s)\n", ev.message.c_str());
     return ev;
+}
+
+// --- sketches with arcs and splines -----------------------------------------------
+
+static sketch::Relation srel(sketch::RelationKind kind, sketch::Ref a, sketch::Ref b = sketch::Ref::none(),
+                             double value = 0.0) {
+    sketch::Relation r;
+    r.kind = kind;
+    r.a = a;
+    r.b = b;
+    r.value = value;
+    return r;
+}
+
+// An obround: two horizontal lines joined by two tangent half circles, fully
+// defined. *length_dim receives the id of the straight length.
+static Feature obround(double len, double r, uint32_t* length_dim = nullptr) {
+    using sketch::Sketch;
+    using sketch::RelationKind;
+    using sketch::Ref;
+    SketchF sf;
+    Sketch& s = sf.sketch;
+    const uint32_t a = s.add_point({0, 0});
+    const uint32_t b = s.add_point({len, 0});
+    const uint32_t c = s.add_point({len, 2 * r});
+    const uint32_t d = s.add_point({0, 2 * r});
+    const uint32_t e = s.add_point({len, r});
+    const uint32_t f = s.add_point({0, r});
+    const uint32_t l1 = s.add_line(a, b);
+    const uint32_t a1 = s.add_arc(e, b, c);
+    const uint32_t l2 = s.add_line(c, d);
+    const uint32_t a2 = s.add_arc(f, d, a);
+    bool ok = s.add_relation(srel(RelationKind::Horizontal, Ref::entity(l1)));
+    ok &= s.add_relation(srel(RelationKind::Tangent, Ref::entity(l1), Ref::entity(a1)));
+    ok &= s.add_relation(srel(RelationKind::Tangent, Ref::entity(l2), Ref::entity(a1)));
+    ok &= s.add_relation(srel(RelationKind::Tangent, Ref::entity(l2), Ref::entity(a2)));
+    ok &= s.add_relation(srel(RelationKind::Tangent, Ref::entity(l1), Ref::entity(a2)));
+    ok &= s.add_relation(srel(RelationKind::Equal, Ref::entity(a1), Ref::entity(a2)));
+    ok &= s.add_relation(srel(RelationKind::Distance, Ref::entity(l1), Ref::none(), len), length_dim);
+    ok &= s.add_relation(srel(RelationKind::Radius, Ref::entity(a1), Ref::none(), r));
+    ok &= s.add_relation(srel(RelationKind::Coincident, Ref::point(a), Ref::point(sketch::kOrigin)));
+    if (!ok || s.analyze().dof != 0) std::fprintf(stderr, "  (obround not fully defined)\n");
+    return Feature{0, "", false, sf};
+}
+
+// A w x h rectangle at the origin with all four corners rounded to r.
+static Feature rounded_rect(double w, double h, double r, uint32_t* width_dim = nullptr) {
+    using sketch::Sketch;
+    using sketch::RelationKind;
+    using sketch::Ref;
+    SketchF sf;
+    Sketch& s = sf.sketch;
+    const std::vector<uint32_t> lines = s.add_rectangle({0, 0}, {w, h});
+    s.add_relation(srel(RelationKind::Distance, Ref::entity(lines[0]), Ref::none(), w), width_dim);
+    s.add_relation(srel(RelationKind::Distance, Ref::entity(lines[1]), Ref::none(), h));
+    s.add_relation(srel(RelationKind::Coincident, Ref::point(s.entity(lines[0])->a), Ref::point(sketch::kOrigin)));
+    std::vector<uint32_t> corners;
+    for (uint32_t l : lines) corners.push_back(s.entity(l)->a);
+    int rounded = 0;
+    for (uint32_t c : corners) rounded += s.fillet(c, r) ? 1 : 0;
+    if (rounded != 4) std::fprintf(stderr, "  (only %d corners rounded)\n", rounded);
+    return Feature{0, "", false, sf};
+}
+
+// Area inside a closed curve sampled densely (shoelace).
+static double loop_area(const std::vector<glm::dvec2>& p) {
+    double a = 0.0;
+    for (size_t i = 0, j = p.size() - 1; i < p.size(); j = i++) a += p[j].x * p[i].y - p[i].x * p[j].y;
+    return 0.5 * std::fabs(a);
+}
+
+// A periodic or clamped cubic B-spline (OpenCASCADE convention) at t, by
+// Cox-de Boor recursion on the flat knots.
+static double bbasis(const std::vector<double>& U, int i, int p, double t) {
+    if (p == 0) return U[(size_t)i] <= t && t < U[(size_t)i + 1] ? 1.0 : 0.0;
+    double v = 0.0;
+    if (U[(size_t)(i + p)] > U[(size_t)i])
+        v += (t - U[(size_t)i]) / (U[(size_t)(i + p)] - U[(size_t)i]) * bbasis(U, i, p - 1, t);
+    if (U[(size_t)(i + p + 1)] > U[(size_t)i + 1])
+        v += (U[(size_t)(i + p + 1)] - t) / (U[(size_t)(i + p + 1)] - U[(size_t)i + 1]) * bbasis(U, i + 1, p - 1, t);
+    return v;
+}
+
+static std::vector<glm::dvec2> dense_closed_spline(const std::vector<glm::dvec2>& poles,
+                                                   const std::vector<double>& knots, int samples) {
+    const size_t m = poles.size();
+    const double T = knots.back() - knots.front();
+    std::vector<double> U = {knots[m - 3] - T, knots[m - 2] - T, knots[m - 1] - T};
+    for (double k : knots) U.push_back(k);
+    for (int i = 1; i <= 3; ++i) U.push_back(knots[(size_t)i] + T);
+    std::vector<glm::dvec2> P = poles;
+    for (int i = 0; i < 3; ++i) P.push_back(poles[(size_t)i]);
+    std::vector<glm::dvec2> out;
+    for (int k = 0; k < samples; ++k) {
+        const double t = knots.front() + T * (double)k / samples;
+        // Only the four poles of t's span contribute.
+        size_t s = 3;
+        while (s + 1 < U.size() && U[s + 1] <= t) ++s;
+        glm::dvec2 q(0.0);
+        for (size_t i = s - 3; i <= s && i < P.size(); ++i) q += bbasis(U, (int)i, 3, t) * P[i];
+        out.push_back(q);
+    }
+    return out;
+}
+
+static std::vector<std::string> names_of(const Model& m, uint32_t body) {
+    std::vector<std::string> out;
+    for (uint32_t f = 0; f < m.face_count(body); ++f) out.push_back(m.face_name(body, f));
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+static void test_sketch_curves() {
+    // --- lines and tangent arcs: the exact area times the height ---------------------
+    {
+        Document d;
+        uint32_t len_dim = 0;
+        const uint32_t s = d.add(obround(40.0, 10.0, &len_dim));
+        d.add(extrude(s, 7.0));
+        Evaluation ev = run(d);
+        const double area = 40.0 * 20.0 + kPi * 100.0;
+        CHECK(ev.ok && ev.model.bodies().size() == 1 && ev.model.bodies()[0].closed, "obround extrudes to a closed solid");
+        CHECK(ev.ok && std::fabs(ev.model.bodies()[0].volume / (area * 7.0) - 1.0) < 1e-6,
+              "lines + tangent arcs: volume is area x height to 1e-6");
+        int arc_sides = 0, line_sides = 0;
+        for (uint32_t f = 0; f < (ev.ok ? ev.model.face_count(0) : 0); ++f) {
+            const std::string n = ev.model.face_name(0, f);
+            if (n.rfind("F2.side.A", 0) == 0) {
+                FaceInfo fi;
+                ev.model.face_info(0, f, &fi);
+                if (fi.type == SurfaceType::Cylinder && std::fabs(fi.radius - 10.0) < 1e-9) ++arc_sides;
+            }
+            if (n.rfind("F2.side.L", 0) == 0) ++line_sides;
+        }
+        CHECK(arc_sides == 2 && line_sides == 2, "arc sides are exact cylinders named F2.side.A<id>");
+        // Retype the length: the same faces by name, a longer body.
+        const std::vector<std::string> before = names_of(ev.model, 0);
+        std::string why;
+        CHECK(std::get<SketchF>(d.features[0].data).sketch.set_value(len_dim, 55.0, nullptr, &why), "retype the length");
+        Evaluation ev2 = run(d);
+        CHECK(ev2.ok && names_of(ev2.model, 0) == before, "face names are stable across the retype");
+        CHECK(ev2.ok && std::fabs(ev2.model.bodies()[0].volume / ((55.0 * 20.0 + kPi * 100.0) * 7.0) - 1.0) < 1e-6,
+              "and the volume follows exactly");
+    }
+    // --- a filleted rectangle ---------------------------------------------------------------
+    {
+        Document d;
+        uint32_t width = 0;
+        const uint32_t s = d.add(rounded_rect(40.0, 20.0, 4.0, &width));
+        d.add(extrude(s, 5.0));
+        Evaluation ev = run(d);
+        const double area = 800.0 - 4.0 * (16.0 - kPi * 4.0);
+        CHECK(ev.ok && ev.model.bodies()[0].closed &&
+                  std::fabs(ev.model.bodies()[0].volume / (area * 5.0) - 1.0) < 1e-6,
+              "a filleted rectangle extrudes exactly: (w h - 4 (r^2 - pi r^2 / 4)) x height");
+        const std::vector<std::string> before = names_of(ev.model, 0);
+        int rounds = 0;
+        for (const std::string& n : before) rounds += n.rfind("F2.side.A", 0) == 0 ? 1 : 0;
+        CHECK(rounds == 4 && ev.model.face_count(0) == 10, "four rounded sides, ten faces");
+        CHECK(std::get<SketchF>(d.features[0].data).sketch.set_value(width, 70.0), "retype the width");
+        Evaluation ev2 = run(d);
+        CHECK(ev2.ok && names_of(ev2.model, 0) == before &&
+                  std::fabs(ev2.model.bodies()[0].volume / ((1400.0 - 4.0 * (16.0 - kPi * 4.0)) * 5.0) - 1.0) < 1e-6,
+              "filleted rectangle keeps its face names through a retype");
+        // A fillet on a later edge of it, found by the arc side's name.
+        auto rounded_edges = edges_with(ev2.model, 0, {"F2.end", "F2.side.A"});
+        CHECK(rounded_edges.size() == 4, "the top edges of the rounded sides are found by name");
+    }
+    // --- a closed spline loop -----------------------------------------------------------------
+    {
+        using sketch::Sketch;
+        using sketch::RelationKind;
+        using sketch::Ref;
+        SketchF sf;
+        Sketch& sk = sf.sketch;
+        const std::vector<uint32_t> q = {sk.add_point({0, 0}), sk.add_point({20, -3}), sk.add_point({30, 12}),
+                                         sk.add_point({12, 22}), sk.add_point({-4, 10})};
+        const uint32_t n = sk.add_spline({q[0], q[1], q[2], q[3], q[4], q[0]});
+        std::vector<glm::dvec2> poles;
+        std::vector<double> knots;
+        std::vector<int> mults;
+        sk.spline_bspline(*sk.entity(n), &poles, &knots, &mults);
+        const double area = loop_area(dense_closed_spline(poles, knots, 20000));
+        Document d;
+        const uint32_t s = d.add(Feature{0, "", false, sf});
+        d.add(extrude(s, 6.0));
+        Evaluation ev = run(d);
+        CHECK(ev.ok && ev.model.bodies().size() == 1 && ev.model.bodies()[0].closed &&
+                  ev.model.bodies()[0].volume > 0.0,
+              "a closed spline loop extrudes to a valid solid");
+        // The model's mass properties use OpenCASCADE's fixed-order Gauss
+        // integration, which on a B-spline boundary is good to ~6e-5 here
+        // (adaptive integration of the same face agrees with the dense
+        // sample to 1e-10). Any other curve would be off by percents.
+        CHECK(ev.ok && std::fabs(ev.model.bodies()[0].volume / (area * 6.0) - 1.0) < 1e-4,
+              "the exact edge is the sketch's own B-spline (volume = its area x height)");
+        CHECK(ev.ok && face_named(ev.model, 0, "F2.side.N" + std::to_string(n)) >= 0, "its side is named F2.side.N<id>");
+        // The fit points are on the exact edge: one vertex, at the first.
+        bool seam = false;
+        for (uint32_t e = 0; e < (ev.ok ? ev.model.edge_count(0) : 0); ++e) {
+            EdgeInfo info;
+            ev.model.edge_info(0, e, &info);
+            if (glm::length(info.a - glm::dvec3(0, 0, 0)) < 1e-9 && glm::length(info.b - glm::dvec3(0, 0, 0)) < 1e-9)
+                seam = true;
+        }
+        CHECK(seam, "the closed edge starts and ends on its first fit point");
+    }
+    // --- an open spline closed by a line, and region picks with an arc -------------------------
+    {
+        using sketch::Sketch;
+        using sketch::RelationKind;
+        using sketch::Ref;
+        SketchF sf;
+        Sketch& sk = sf.sketch;
+        const uint32_t a = sk.add_point({0, 0}), b = sk.add_point({15, 12}), c = sk.add_point({30, 0});
+        sk.add_spline({a, b, c});
+        sk.add_line(c, a);
+        Document d;
+        const uint32_t s = d.add(Feature{0, "", false, sf});
+        d.add(extrude(s, 3.0));
+        Evaluation ev = run(d);
+        CHECK(ev.ok && ev.model.bodies()[0].closed, "an open spline chained with a line extrudes");
+    }
+    {
+        using sketch::Sketch;
+        using sketch::RelationKind;
+        using sketch::Ref;
+        SketchF sf;
+        Sketch& sk = sf.sketch;
+        sk.add_rectangle({0, 0}, {40, 20});
+        const uint32_t o = sk.add_point({0, 0});
+        const uint32_t p = sk.add_point({15, 0});
+        const uint32_t q = sk.add_point({0, 15});
+        sk.add_arc(o, p, q); // a quarter circle from the bottom side to the left side
+        Document d;
+        const uint32_t s = d.add(Feature{0, "", false, sf});
+        Feature ex = extrude(s, 4.0);
+        std::get<ExtrudeF>(ex.data).profile.picks = {{5, 5}};
+        d.add(ex);
+        Evaluation ev = run(d);
+        CHECK(ev.ok && ev.model.bodies().size() == 1 &&
+                  std::fabs(ev.model.bodies()[0].volume / (kPi * 225.0 / 4.0 * 4.0) - 1.0) < 1e-6,
+              "picking the region inside an arc extrudes exactly the quarter disc");
+        std::get<ExtrudeF>(d.features[1].data).profile.picks = {{30, 15}};
+        Evaluation ev2 = run(d);
+        CHECK(ev2.ok && std::fabs(ev2.model.bodies()[0].volume / ((800.0 - kPi * 225.0 / 4.0) * 4.0) - 1.0) < 1e-6,
+              "picking the region outside it extrudes the rest");
+        bool arc_side = false;
+        for (uint32_t f = 0; f < (ev2.ok ? ev2.model.face_count(0) : 0); ++f)
+            arc_side |= ev2.model.face_name(0, f).find(".side.A") != std::string::npos;
+        CHECK(arc_side, "the region's curved wall is named after the arc");
+    }
+    // --- .carbon round trip of arcs, splines and the new relations -------------------------------
+    {
+        Document d;
+        const uint32_t s1 = d.add(obround(30.0, 6.0));
+        d.add(extrude(s1, 4.0));
+        using sketch::Sketch;
+        using sketch::RelationKind;
+        using sketch::Ref;
+        SketchF sf;
+        Sketch& sk = sf.sketch;
+        const std::vector<uint32_t> q = {sk.add_point({50, 0}), sk.add_point({70, -3}), sk.add_point({80, 12}),
+                                         sk.add_point({62, 22}), sk.add_point({46, 10})};
+        sk.add_spline({q[0], q[1], q[2], q[3], q[4], q[0]});
+        sketch::Relation fx = srel(RelationKind::Fix, Ref::point(q[0]), Ref::none(), 50.0);
+        fx.value2 = 0.0;
+        sk.add_relation(fx);
+        const uint32_t axis = sk.add_line(sk.add_point({100, -10}), sk.add_point({100, 30}));
+        const uint32_t m1 = sk.add_point({92, 4});
+        const uint32_t m2 = sk.add_point({107, 6});
+        sketch::Relation sym = srel(RelationKind::Symmetric, Ref::point(m1), Ref::point(m2));
+        sym.c = Ref::entity(axis);
+        sk.add_relation(sym);
+        const uint32_t s2 = d.add(Feature{0, "", false, sf});
+        d.add(extrude(s2, 2.0));
+        const std::filesystem::path tmp = std::filesystem::temp_directory_path() / "carbon_cad_test";
+        std::filesystem::create_directories(tmp);
+        const std::string path = (tmp / "curves.carbon").string();
+        std::filesystem::remove(path);
+        std::string err;
+        CHECK(save_document(path, d, false, &err), "save arcs and splines as .carbon");
+        Document back;
+        CHECK(load_document(path, &back, &err), "load them back");
+        const sketch::Sketch& a0 = std::get<SketchF>(d.features[2].data).sketch;
+        const sketch::Sketch& b0 = std::get<SketchF>(back.features[2].data).sketch;
+        CHECK(alu::json_write(sketch::sketch_to_json(a0)) == alu::json_write(sketch::sketch_to_json(b0)) &&
+                  alu::json_write(sketch::sketch_to_json(std::get<SketchF>(d.features[0].data).sketch)) ==
+                      alu::json_write(sketch::sketch_to_json(std::get<SketchF>(back.features[0].data).sketch)),
+              ".carbon sketches round trip exactly");
+        Evaluation x = run(d), y = run(back);
+        CHECK(x.ok && y.ok && x.model.bodies().size() == 2 &&
+                  std::fabs(x.model.bodies()[0].volume - y.model.bodies()[0].volume) < 1e-9 &&
+                  std::fabs(x.model.bodies()[1].volume - y.model.bodies()[1].volume) < 1e-9,
+              "the reloaded document builds the same bodies");
+        std::filesystem::remove(path);
+    }
 }
 
 static void test_expressions() {
@@ -606,6 +905,9 @@ int main() {
         CHECK(d.remove(d.features.back().id, &err), "the last feature can be removed");
         CHECK(d.dependents(e1).size() >= 1, "the plate has dependents");
     }
+
+    // --- arcs, tangency and splines as exact edges -------------------------------------------------
+    test_sketch_curves();
 
     std::printf("cad_test: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

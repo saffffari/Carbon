@@ -337,6 +337,7 @@ void App::finish_prepared_file(const std::string& path,
     feature_verts_ = std::move(prepared.feature_verts);
     snap_ = std::move(prepared.snap);
     mesh_renderer_.upload(ctx_, mesh_);
+    rebuild_solid_runs();
     lines_.upload(ctx_, prepared.feature_lines);
 
     double luminance = 0.0;

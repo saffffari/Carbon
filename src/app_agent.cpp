@@ -385,7 +385,7 @@ alu::JValue App::agent_request(const J& request) {
             const std::vector<std::pair<std::string,Cmd>> commands={
                 {"move",Cmd::Move},{"copy",Cmd::Copy},{"rotate",Cmd::Rotate},{"rotate3d",Cmd::Rotate3D},{"scale",Cmd::Scale},{"scale1d",Cmd::Scale1D},
                 {"pushpull",Cmd::PushPull},{"hole",Cmd::Hole},{"pocket",Cmd::Inset},{"chamfer",Cmd::Chamfer},{"union",Cmd::Union},{"subtract",Cmd::Subtract},{"intersect",Cmd::Intersect},{"split",Cmd::Split},{"mirror",Cmd::Mirror},{"linear_pattern",Cmd::LinPattern},{"circular_pattern",Cmd::CircPattern},
-                {"sketch",Cmd::SkPlane},{"line",Cmd::SkLine},{"rectangle",Cmd::SkRect},{"circle",Cmd::SkCircle},{"slot",Cmd::SkSlot},{"arc",Cmd::SkArc},{"offset",Cmd::SkOffset},{"trim",Cmd::SkTrim},{"extrude",Cmd::Extrude},{"rail",Cmd::FrRail},{"bracket",Cmd::FrBracket},{"mount",Cmd::FrMount},{"gap",Cmd::FrGap}};
+                {"sketch",Cmd::SkPlane},{"line",Cmd::SkLine},{"rectangle",Cmd::SkRect},{"circle",Cmd::SkCircle},{"slot",Cmd::SkSlot},{"arc",Cmd::SkArc},{"offset",Cmd::SkOffset},{"trim",Cmd::SkTrim},{"spline",Cmd::SkSpline},{"polygon",Cmd::SkPolygon},{"skfillet",Cmd::SkFillet},{"project",Cmd::SkProject},{"extrude",Cmd::Extrude},{"rail",Cmd::FrRail},{"bracket",Cmd::FrBracket},{"mount",Cmd::FrMount},{"gap",Cmd::FrGap}};
             // Connector palette entries and the profile cycle are named too, so
             // a script can do what the sidebar buttons do.
             static const std::map<std::string,std::string> connectors={{"angle",std::string("angle-set")},{"cube",std::string("cube")},{"cap",std::string("cap")},{"foot",std::string("foot")}};

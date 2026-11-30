@@ -36,6 +36,17 @@ bool is_end_connector_kind(const std::string& kind);
 bool end_connector_placement(const AluRail& rail, int end, const AluProfileSpec& spec,
                              AluPlacement* out);
 
+// Placement for an angle-bracket set at the butt joint of `a`'s end `end_a`
+// on rail `b` (`spec_a` is a's profile): the inner corner sits against a's
+// side face on b's surface, one leg up a, the other along b. `side` +1 runs
+// that leg along +b.axis, -1 along -b.axis, 0 takes the side of the joint
+// with more of b to stand on (the leg must not hang off b's end).
+bool bracket_placement(const AluRail& a, int end_a, const AluRail& b,
+                       const AluProfileSpec& spec_a, const AluPartSpec& part, int side,
+                       AluPlacement* out);
+// Which way a seated bracket's leg runs along `b` (+1 / -1).
+int bracket_side(const AluPlacement& placement, const AluRail& b);
+
 // Support of the rail's section rectangle along a unit direction (half extent
 // of the section's bounding slab in that direction).
 double section_half_extent(const AluRail& rail, const AluProfileSpec& spec,

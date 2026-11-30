@@ -22,7 +22,19 @@ J vec3(const glm::dvec3& v) {
 }
 
 const char* kind_name(EntityKind k) {
-    return k == EntityKind::Line ? "line" : k == EntityKind::Circle ? "circle" : "slot";
+    switch (k) {
+        case EntityKind::Line: return "line";
+        case EntityKind::Circle: return "circle";
+        case EntityKind::Slot: return "slot";
+        case EntityKind::Arc: return "arc";
+        case EntityKind::Spline: return "spline";
+    }
+    return "line";
+}
+
+// Relations that store a number although they are not dimensions.
+bool stores_value(RelationKind k) {
+    return is_dimension(k) || k == RelationKind::Tangent || k == RelationKind::Fix;
 }
 const char* mode_name(FeatureMode m) {
     switch (m) {
@@ -62,8 +74,16 @@ alu::JValue sketch_to_json(const Sketch& s) {
         J row = J::make_object();
         row.set("id", num(e.id));
         row.set("kind", J::of(kind_name(e.kind)));
-        row.set("a", num(e.a));
-        if (e.kind != EntityKind::Circle) row.set("b", num(e.b));
+        if (e.kind == EntityKind::Spline) {
+            // Every fit point in order; a closed spline repeats its first.
+            J pts = J::make_array();
+            for (uint32_t p : e.pts) pts.push(num(p));
+            row.set("pts", std::move(pts));
+        } else {
+            row.set("a", num(e.a));
+            if (e.kind != EntityKind::Circle) row.set("b", num(e.b));
+            if (e.kind == EntityKind::Arc) row.set("c", num(e.c)); // radius follows from a and c
+        }
         if (e.kind == EntityKind::Circle) row.set("radius", num(e.size));
         if (e.kind == EntityKind::Slot) row.set("width", num(e.size));
         if (e.construction) row.set("construction", J::of(true));
@@ -77,7 +97,10 @@ alu::JValue sketch_to_json(const Sketch& s) {
         row.set("kind", J::of(relation_word(r.kind)));
         row.set("a", J::of(ref_label(s, r.a)));
         if (r.b.valid()) row.set("b", J::of(ref_label(s, r.b)));
-        if (is_dimension(r.kind)) row.set("value", num(r.value));
+        if (r.c.valid()) row.set("c", J::of(ref_label(s, r.c)));
+        if (stores_value(r.kind)) row.set("value", num(r.value));
+        if (r.kind == RelationKind::Fix || (r.kind == RelationKind::Tangent && r.value2 != 0.0))
+            row.set("value2", num(r.value2));
         relations.push(std::move(row));
     }
     o.set("relations", std::move(relations));
@@ -145,14 +168,41 @@ bool sketch_from_json(const alu::JValue& o, Sketch* out, std::string* error) {
         if (kind == "line") e.kind = EntityKind::Line;
         else if (kind == "circle") e.kind = EntityKind::Circle;
         else if (kind == "slot") e.kind = EntityKind::Slot;
+        else if (kind == "arc") e.kind = EntityKind::Arc;
+        else if (kind == "spline") e.kind = EntityKind::Spline;
         else return fail("unknown entity kind \"" + kind + "\"");
         if (!id_number(row.get("id"), &e.id) || e.id == 0 || !entity_ids.insert(e.id).second)
             return fail("entity ids must be unique positive integers");
-        if (!id_number(row.get("a"), &e.a) || !point_ids.count(e.a))
-            return fail("entity names a missing point");
-        if (e.kind != EntityKind::Circle) {
-            if (!id_number(row.get("b"), &e.b) || !point_ids.count(e.b) || e.b == e.a)
-                return fail("entity names a missing second point");
+        if (e.kind == EntityKind::Spline) {
+            const J* pts = row.get("pts");
+            if (!pts || !pts->is_array() || pts->array.size() < 2 || pts->array.size() > 100000)
+                return fail("a spline needs an array of at least two fit points");
+            for (const J& p : pts->array) {
+                uint32_t pid = 0;
+                if (!id_number(&p, &pid) || !point_ids.count(pid))
+                    return fail("spline names a missing point");
+                if (!e.pts.empty() && e.pts.back() == pid)
+                    return fail("spline repeats a fit point");
+                e.pts.push_back(pid);
+            }
+            e.a = e.pts.front();
+            e.b = e.pts.back();
+            if (e.a == e.b && e.pts.size() < 4)
+                return fail("a closed spline needs three distinct fit points");
+        } else {
+            if (!id_number(row.get("a"), &e.a) || !point_ids.count(e.a))
+                return fail("entity names a missing point");
+            if (e.kind != EntityKind::Circle) {
+                if (!id_number(row.get("b"), &e.b) || !point_ids.count(e.b) || e.b == e.a)
+                    return fail("entity names a missing second point");
+            }
+            if (e.kind == EntityKind::Arc) {
+                if (!id_number(row.get("c"), &e.c) || !point_ids.count(e.c) || e.c == e.a ||
+                    e.c == e.b)
+                    return fail("arc names a missing centre");
+                e.size = glm::length(s.at(e.a) - s.at(e.c)); // the solve below reconciles b
+                if (!(e.size > 0.0)) return fail("arc radius must be positive");
+            }
         }
         if (e.kind == EntityKind::Circle &&
             (!finite_number(row.get("radius"), &e.size) || !(e.size > 0.0)))
@@ -174,7 +224,7 @@ bool sketch_from_json(const alu::JValue& o, Sketch* out, std::string* error) {
             return fail("relation ids must be unique positive integers");
         const std::string kind = row.str("kind");
         bool known = false;
-        for (uint32_t k = 0; k <= (uint32_t)RelationKind::Radius; ++k)
+        for (uint32_t k = 0; k <= (uint32_t)RelationKind::Collinear; ++k)
             if (kind == relation_word((RelationKind)k)) {
                 r.kind = (RelationKind)k;
                 known = true;
@@ -183,8 +233,37 @@ bool sketch_from_json(const alu::JValue& o, Sketch* out, std::string* error) {
         if (!parse_ref(s, row.str("a"), &r.a)) return fail("relation names a missing entity");
         if (row.get("b") && !parse_ref(s, row.str("b"), &r.b))
             return fail("relation names a missing entity");
+        if (row.get("c") && !parse_ref(s, row.str("c"), &r.c))
+            return fail("relation names a missing entity");
         if (is_dimension(r.kind) && !finite_number(row.get("value"), &r.value))
             return fail("a dimension needs a finite value");
+        if ((r.kind == RelationKind::Tangent || r.kind == RelationKind::Fix) &&
+            ((row.get("value") && !finite_number(row.get("value"), &r.value)) ||
+             (row.get("value2") && !finite_number(row.get("value2"), &r.value2))))
+            return fail("relation " + std::to_string(r.id) + ": values must be finite");
+        // Before arcs, a coincident between a point and a circle meant the
+        // circle's centre; now it puts the point on the circle. A file solved
+        // with the old meaning has the point at the centre, never on the rim:
+        // name the centre point so it keeps meaning the same thing.
+        if (r.kind == RelationKind::Coincident) {
+            for (int side = 0; side < 2; ++side) {
+                Ref& pt = side ? r.b : r.a;
+                Ref& other = side ? r.a : r.b;
+                const Entity* c = other.type == Ref::Type::Entity ? s.entity(other.id) : nullptr;
+                if (pt.type != Ref::Type::Point || !c || c->kind != EntityKind::Circle) continue;
+                if (glm::length(s.at(pt.id) - s.at(c->a)) < 0.5 * c->size && pt.id != c->a)
+                    other = Ref::point(c->a);
+            }
+        }
+        // A tangent written without its configuration takes it from the
+        // stored geometry.
+        if (r.kind == RelationKind::Tangent && r.value == 0.0) {
+            Relation filled;
+            if (!relation_for(s, RelationKind::Tangent, {r.a, r.b}, &filled))
+                return fail("relation " + std::to_string(r.id) + ": tangent does not apply");
+            r.value = filled.value;
+            r.value2 = filled.value2;
+        }
         std::string why;
         if (!s.check(r, &why)) return fail("relation " + std::to_string(r.id) + ": " + why);
         s.relations.push_back(r);

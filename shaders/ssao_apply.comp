@@ -28,7 +28,30 @@ void main() {
     vec4 c = imageLoad(u_hdr, pix);
     // Indirect bounce: gathered radiance, grounded by AO so open surfaces
     // receive more sky-adjacent bounce than buried ones (looks like GI, IS
-    // one bounce of it — corners still glow from nearby lit walls).
-    vec3 gi = texture(u_gi, uv).rgb * pc.params2.y * (0.35 + 0.65 * ao);
+    // one bounce of it — corners still glow from nearby lit walls). The
+    // gather is 12 taps under a per-pixel rotation; read raw, that rotation
+    // prints as a crosshatch on shaded faces, so it is filtered here with the
+    // same depth-aware 5x5 kernel the AO blur uses.
+    vec3 gi = vec3(0.0);
+    if (pc.params2.y > 0.0) {
+        vec2 texel = 1.0 / vec2(size);
+        float d0 = texture(u_depth, uv).r;
+        vec3 sum = vec3(0.0);
+        float wsum = 0.0;
+        for (int y = -2; y <= 2; ++y)
+            for (int x = -2; x <= 2; ++x) {
+                vec2 suv = uv + vec2(x, y) * texel;
+                float sd = texture(u_depth, suv).r;
+                float w = exp(-abs(sd - d0) * 4000.0) * exp(-float(x * x + y * y) * 0.12);
+                sum += texture(u_gi, suv).rgb * w;
+                wsum += w;
+            }
+        gi = sum / max(wsum, 1e-5);
+        // Mostly value, little hue: the bounce shapes corners, it must not
+        // recolour a part (a blue body's shaded side glowed green beside a
+        // green one). 40% of the gathered chroma survives.
+        gi = mix(vec3(dot(gi, vec3(0.2126, 0.7152, 0.0722))), gi, 0.4);
+        gi *= pc.params2.y * (0.35 + 0.65 * ao);
+    }
     imageStore(u_hdr, pix, vec4(c.rgb * ao + gi, c.a));
 }

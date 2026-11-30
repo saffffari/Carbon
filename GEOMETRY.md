@@ -124,8 +124,11 @@ says so (picks made on the mesh view are made again on the exact view).
 
 ### Known limits (visible in the UI)
 
-- Sketch entities are lines, circles and slots (exact), plus fixed loops;
-  no arcs, tangency or splines in the solver yet.
+- Sketch entities are lines, circles, slots, arcs and splines (all exact; a
+  spline is a cubic B-spline interpolating its fit points, natural ends, and
+  the kernel builds it from the same poles and knots), plus fixed loops
+  (Offset results). No relation constrains a spline's shape: it follows its
+  fit points.
 - Profile regions: with no picks, the even-odd rule over closed loops; loops
   that cross or branch are split into regions by the kernel. Region picking
   in the viewport is TARGET.
@@ -305,8 +308,9 @@ shell / draft and a feature timeline with history are now in scope (see
   Carbon takes the loops, not the menus.
 - Variable-radius blends and continuity-controlled (G2) surfacing tools.
 - A 3D / assembly constraint solver. The sketch solver is 2D and covers
-  lines, circles and slots with ten relation kinds; arcs, tangency, splines
-  and symmetry are the next step for it.
+  lines, circles, slots, arcs and splines with eighteen relation kinds
+  (CURRENT 2026-11-29: tangent, concentric, midpoint, symmetric, fix and
+  collinear joined the first twelve), sketch drag, trim and fillet.
 - A reorderable, user-extensible modifier or node system.
 - Sheet-metal unfolding.
 - A general assembly constraint solver, simulation or CAM toolpaths in this
@@ -334,7 +338,7 @@ Fusion-class tools.
 | Command line, timeline, feature editor, browser | CURRENT | `src/editor_cad.cpp`; Space opens the command line; Rhino and Fusion command names |
 | Exact STEP/IGES/BREP export, exact STEP import | CURRENT | STEP AP214 mm; imports stored as BREP text in `.carbon` |
 | Off-thread evaluation and live previews | TARGET | Evaluation is synchronous on the interaction thread |
-| Sketch arcs, tangency, splines | TARGET | Kernel takes exact arcs; the solver does not have them yet |
+| Sketch arcs, tangency, splines | CURRENT (2026-11-29) | `src/sketch/sketch.*`: Arc (centre, start, end, CCW) and Spline (interpolating cubic B-spline) entities; Tangent, Concentric, Midpoint, Symmetric, Fix, Collinear relations; `drag`, `trim`, `fillet`, `add_polygon`, `relation_for`; sparse banded solver step; exact arcs `A<id>` and B-splines `N<id>` in `kernel_sketch.cpp`, stable face names; `sketch_test` 347 checks, `cad_test` 122, `--scenario sketch2` on screen |
 | `EditMesh` welded mesh and logical topology | CURRENT | Editable CPU mesh; persistent object IDs; logical faces and feature edges; in exact documents the derived tessellation |
 | STEP/IGES import | CURRENT | OpenCASCADE tessellation with B-rep face/solid IDs retained |
 | `GeometryOp` boundary and evaluator | CURRENT | Typed ops + stable failure codes in `src/geom/`; `geom::evaluate` is pure, validated, timed; UI never calls Manifold directly |
@@ -346,7 +350,7 @@ Fusion-class tools.
 | GPU transform preview | CURRENT | Pointer motion does not repeatedly upload geometry |
 | Undo/redo and recovery | CURRENT | Whole-mesh revisions, atomic cancel, source file preserved |
 | Manufacturing/viewer mesh exports | CURRENT | STL/PLY/OBJ/OFF/GLB/3MF; preserve mesh-backed status; full scene metadata round-trip is not claimed |
-| Additional mesh imports | CURRENT | OFF plus a bounded static embedded GLB 2.0 triangle path; unsupported structures fail clearly |
+| Additional mesh imports | CURRENT (2026-11-29) | glTF 2.0 `.gltf`/`.glb` (cgltf), COLLADA `.dae` (pugixml), USD `.usd/.usda/.usdc/.usdz` (tinyusdz/Tydra), 3MF, FBX (ufbx), 3DM (openNURBS), PLY with colours, OFF; node transforms; declared units converted to mm (glTF metres, DAE `<unit>`, USD `metersPerUnit`, 3MF `unit`, FBX), up axis to +Z; one object per node / build item / 3DM object; Draco/meshopt glTF and animation refused or ignored by name; `src/mesh_import.*`, `src/import_*.cpp`, `format_material_test` |
 | Frame component persistence | CURRENT | `.aluframe/v2` names/groups plus project-owned evaluated mesh snapshots; preserves free-part placement/materials; scoped to Frame workspace, not exact B-rep or general `.6p` history |
 | Off-thread cancellable commits | TARGET | Commits currently run synchronously on the interaction thread |
 | `.6p` document / operation persistence | TARGET | Imported base plus reversible operation revisions on disk |
@@ -358,7 +362,7 @@ Fusion-class tools.
 | Parametric sketch (entities, relations, solver) | CURRENT (first slice) | Lines, circles and slots with coincident, horizontal, vertical, parallel, perpendicular, equal, distance, signed X/Y offset, angle, diameter and radius relations; deterministic least-change solve; degrees of freedom reported; conflicting and redundant dimensions refused |
 | Sketch features and replay | CURRENT (first slice) | Ordered sketch + plane reference + extrude New body/Add/Cut/Intersect records; retype a dimension or depth and the list replays from the seed as one undo step; a failed replay publishes nothing. Flat list, no reordering, replay on the interaction thread |
 | `.carbon-part` persistence | CURRENT (first slice) | Native JSON of the sketch-feature list in millimetres; validated load and replay; `#F<id>` body references for Workshop; not for parts that start from an imported body |
-| Tangent snap, arcs and tangency in the solver | TARGET | No tangent relationship; arcs stay tessellated polyline segments outside the solver |
+| Tangent snap, arcs and tangency in the solver | CURRENT (solver) / TARGET (snap) | Arcs and tangency are solved (see above); A while drawing a line makes a tangent arc; there is no tangent *snap* to an arbitrary curve yet |
 | Thread table and tapped holes | TARGET | One ISO 261/68-1/273 table; `Hole` tap parameters; modeled internal threads |
 | Tap existing hole | TARGET | Measure cylindrical face, suggest nearest standard tap, typed op |
 | Fastener placement | TARGET | `PlaceFastener` threaded screw solids as separate bodies |
@@ -371,7 +375,7 @@ Fusion-class tools.
 | Recorded cable display | CURRENT | `rechner/route_display.*` derives round tubes at recorded outer diameter, resolves host poses, checks single-wire pin endpoints and rounds recorded bends; shared routes are bundle envelopes; no conductor packing, obstacle clearance or fabrication acceptance |
 | Workshop structured authoring | CURRENT | Full native JSON read/validated replacement with expected record revision, one complete metadata undo entry and atomic failure; stale viewport ownership is cleared until explicit materialization; electrical/manufacturing findings remain separate audit results |
 | Material and wire palette | CURRENT | Nineteen stable presets: original eight, three relative-radiance emitters and eight non-emitting insulation colors; arbitrary source colors remain metadata with an explicit neutral display fallback |
-| Imported OBJ/MTL materials | CURRENT | Read-only `EditMesh::imported_materials` (ids 19–255, one table per document, merged on append); every topology op and the Manifold evaluator carry the ids; an imported material boundary stays a logical-face boundary; raster and path tracer read the same table; `map_Kd` flattened to its mean colour (no UVs), opacity stored but drawn opaque; persisted by undo, recovery (`6PREC3`) and `.carpart` (`CARPART2`) |
+| Imported materials (OBJ/MTL, glTF, DAE, USD, 3MF, FBX, 3DM, PLY colours) | CURRENT | Read-only `EditMesh::imported_materials` (ids 19–255, one table per document, merged on append, past 237 merged by colour with a note); glTF metallic-roughness, COLLADA lambert/phong/blinn, UsdPreviewSurface and `displayColor`, 3MF base materials and colour groups, FBX PBR maps, 3DM render materials or display colours; every topology op and the Manifold evaluator carry the ids; an imported material boundary stays a logical-face boundary; raster and path tracer read the same table; textures flattened to their mean colour (no UVs), opacity stored but drawn opaque; persisted by undo, recovery (`6PREC3`), `.carpart` (`CARPART2`) and, in exact documents, `Document::materials` in `.carbon`. A coloured PLY dropped into an exact document becomes one body per colour bin (an exact mesh body carries one material) |
 | Electrically gated emission | CURRENT | Recorded powered emitters plus explicitly bound source solids drive relative emissive appearance; no calibrated photometry |
 | Technical drawing export | CURRENT | 11x17 PDF/SVG aligned orthographics and overall mesh dimensions, notes/BOM continuation, 5K technical views; no fabricated machining tolerances or approvals |
 | Local MCP boundary | CURRENT | Opt-in same-user transport invokes actual App handlers with revision/validation rules; no simulated document fallback |
@@ -498,8 +502,9 @@ with real pointer and keyboard events.
 
 Known limits of this slice, each one visible in the UI rather than hidden:
 
-- No arcs, tangency, symmetry, splines or patterns in the solver. A polyline
-  with an arc, and every Offset or Trim result, extrudes as a fixed loop.
+- No patterns in the solver, and no relation on a spline's shape. Offset
+  results extrude as fixed loops; Trim now cuts entities at their crossings
+  and keeps them parametric (CURRENT 2026-11-29).
 - One sketch is open at a time and is extruded straight along its normal: no
   draft, revolve, sweep or loft.
 - The feature list is flat and ordered. A feature cannot be reordered, and it

@@ -20,35 +20,67 @@ still the whole interaction.
 
 **CURRENT (2026-11-29).** A blank window is an exact document.
 
-1. **The command line** sits at the top of the viewport, beside the axes
-   strip. `Space` puts the cursor there; letters complete to commands
-   (`bo` → BOX, `fil` → FILLET, `interpcrv` → CURVE), arrows choose, `Enter`
-   runs, an empty `Enter` repeats the last command. While a command runs the
-   same field takes its value, and the value may be an expression that names
-   parameters (`len / 2`). `name = expression` defines or retypes a
-   parameter from anywhere. The line to its right is the prompt: what the
-   running command wants, in orange, or the last status.
-2. **The timeline** runs along the bottom of the viewport: one small chip
-   per feature in order (`BX SK EX FI SH ...`, two letters, the full name in
-   the tooltip), and a white bar, the marker, after the last active one.
-   `|< < > >|` move the marker; features after it are rolled back (dim). A
-   click selects a chip (orange) and lights up the bodies it made; a
-   double-click on a sketch reopens it; right-click offers edit, suppress,
-   roll back here, delete. A failed feature is red with a red underline and
-   says why on hover; a suppressed one is struck through.
+1. **The command line** is hidden until `Space`, then one field in the bottom
+   bar, its completions opening upwards: letters complete to commands (`bo` → BOX, `fil` → FILLET,
+   `interpcrv` → CURVE), arrows choose, `Enter` runs, an empty `Enter`
+   repeats the last command, `Esc` or a click elsewhere puts it away. While
+   a command runs the same field takes its value, and the value may be an
+   expression that names parameters (`len / 2`). `name = expression`
+   defines or retypes a parameter from anywhere. What the running command
+   wants is the **prompt line**, in the bottom bar after the timeline; a
+   finished result sits there for four seconds and fades.
+2. **The timeline** opens the bar docked along the bottom of the viewport:
+   one glyph per feature in order (the same glyph as the tool that
+   made it; the name in the tooltip), and a white bar, the marker, after
+   the last active one. The four transport glyphs move the marker; features
+   after it are rolled back (faint). A click selects a chip (orange) and
+   lights up the bodies it made; a double-click on a sketch reopens it;
+   right-click offers edit, suppress, roll back here, delete. A failed
+   feature is red with a red underline and says why on hover; a suppressed
+   one is struck through.
 3. **The feature editor** opens at the bottom right when a chip is
    selected: every number of the feature as a text cell (type `12`, or
    `len`, or `len / 2 + 3`), its settings as rows of words (DIST SYM TWO
    THRU; NEW JOIN CUT INTER), and SUPPRESS / ROLL BACK HERE / DELETE.
    Enter replays. Nothing is a modal dialog.
-4. **The browser** replaces the object list in the sidebar: the document,
-   its PARAMETERS (and a row to type a new one), its BODIES (an eye each,
-   volume or SURFACE), its SKETCHES & CURVES, and the EXACT TOOLS by name.
+4. **The browser** replaces the object list in the sidebar: the document's
+   name, its parameters (and a row to type a new one), its bodies (an eye
+   each; the volume is the tooltip), its sketches and curves. No tool is
+   listed there: tools live on the toolbar.
 5. **The mesh commands keep their hands.** Q sketches on a face, E extrudes,
    X chamfers, D drills, P push-pulls, U combines, the gumball moves; in an
    exact document each of those commits a feature. New keys: `Shift+F`
    fillet, `Shift+S` shell, `Shift+R` revolve, `Shift+W` sweep, `Shift+L`
    loft, `Shift+B` box, `Shift+C` curve.
+
+6. **One palette of glyphs** heads the sidebar and holds every tool: Sketch; Extrude, Revolve, Sweep, Loft; the primitives; Fillet,
+   Chamfer, Shell, Draft, Hole, Push/pull; Combine, Split, Mirror, Pattern;
+   curves and surfaces. Rarely used siblings share one button (the small
+   chevron lists them; the button then shows the last one used). While a
+   sketch is open the same bar holds the sketch tools, the constraints, Look
+   at, Extrude, Finish and Discard instead; the running command's options
+   (an extrude's NEW / JOIN / CUT / INTERSECT / THROUGH) sit right under it.
+   A glyph's word and key are its tooltip; the running tool sits in a solid
+   well; a second click puts it away; groups wrap whole. Under the palette,
+   one row holds the four selection modes, the four display modes and the
+   view layouts; the selected thing's name and size end the sidebar. Nothing
+   floats over the model: the sidebar on the left, the bottom bar, the menu
+   bar, and the view cube in the corner of the active view are all the
+   chrome there is (Alex, 2026-11-29: "keep as much of this stuff on the
+   sidebar as you can ... so it's not covering it").
+8. **One, two or four views.** The layout glyphs (or `Alt+1` / `Alt+2` /
+   `Alt+4`) split the viewport the way Rhino does: Top | Perspective over
+   Front | Right for four, Perspective | Top for two. The camera you were
+   flying becomes the perspective tile; the others come up as fitted
+   orthographic faces. Each tile names its view in its corner; the one the
+   pointer is in takes the input, and the view cube sits in its corner.
+7. **Right click is "what next".** A still right click (a drag still orbits,
+   a double click still re-pivots) opens a short menu of the commands that
+   fit the selection: a face offers sketch, push/pull, hole, shell, draft,
+   delete face; an edge fillet and chamfer; a body move, mirror, pattern,
+   combine, split, delete; nothing selected the creating tools; in a sketch
+   the draw tools, extrude, finish and discard. The last command is always
+   one row away (Repeat).
 
 Rules that keep this an instrument: a new feature that cannot be built is
 refused and nothing changes; an edit that breaks a later feature is
@@ -92,6 +124,17 @@ between, so precision comes from typing, never from fighting a magnet.
 `Alt` held is a free point. The glyph and its label say which rung won; no
 toggles, no snap toolbar.
 
+### Primitives are drawn, then typed if you like
+
+A box is three clicks: its base corner, the opposite corner (the base
+follows the pointer as a rubber rectangle), then its height (the pointer
+moving up the vertical through that corner). A cylinder is centre, rim and
+height; a sphere centre and rim. Each step also takes a typed value, and a
+typed value wins. Every click goes through the snap ladder, and the height
+uses the same soft grid along the normal. The grid snaps per axis to the
+decade that is drawn there, within a third of a cell (at most 8 px): what
+you see is what you snap to, and between grid points the pointer is free.
+
 ### A dropped file lands where it was dropped
 
 Dragging a file onto the window is how an asset enters a design: it lands on
@@ -104,8 +147,8 @@ happen off the main thread with the elapsed time in the status line.
 
 ### Sketches live in the viewport, not in a workbench
 
-Polyline, rectangle, circle, arc, and slot tools operate on a pinned work
-plane. They reuse the main viewport, snapping, command line, and selection
+Line, rectangle, circle, arc, slot, spline and polygon tools operate on a
+pinned work plane. They reuse the main viewport, snapping, command line, and selection
 system. A closed profile becomes immediately available to Offset or Extrude;
 the user is not moved into a separate sketch application.
 
@@ -117,24 +160,33 @@ repeat.** The loop Alex asked for, in Carbon's own terms:
    flat face. Click pins it; a typed number first is the offset along its
    normal. The plane, its grid and its name stay put until the sketch is
    finished. Nothing the cursor passes over can re-pin it.
-2. **Draw.** `L` `B` `K` `T` make lines, rectangles, circles and slots as
-   entities with names (`L3`, `C1`). A typed length, diameter or width becomes
-   a driving dimension; a rectangle is born horizontal and vertical.
-3. **Constrain by pointing.** With no tool running, resting on an entity
-   names it in a small card beside the cursor and lists what can be said
-   about it, each with one key: `H` horizontal, `V` vertical, `D` its length
-   or diameter. Click one entity first and rest on a second and the card
-   lists the relations between the two: `P` parallel, `N` perpendicular, `=`
-   equal, `C` coincident, `D` distance, `X` and `Y` the signed offsets, `A`
-   angle. Pressing the key applies it. The card is not a control: it never
-   takes the pointer, so the next entity is always reachable. Typing a number
-   while resting on an entity sets its dimension directly: point, type,
-   Enter. A click selects instead and keeps the same relations as chips for
-   the pointer.
-4. **Read and edit it as text.** The SKETCH panel lists every relation as one
-   row in a small grammar (`distance L1 305`, `equal L1 L3`,
-   `diameter C2 3.4`). A row's value is editable, a row can be deleted, and a
-   new row can be typed. Rows and viewport glyphs are the same objects:
+2. **Draw.** `L` `B` `K` `T` `A` make lines, rectangles, circles, slots and
+   arcs as entities with names (`L3`, `C1`, `A2`); the palette adds splines
+   (`N4`, through clicked points, Enter finishes, the first point closes)
+   and regular polygons (centre, then a corner; a typed number is the
+   sides). `A` while drawing a line makes the next segment an arc tangent
+   to it, and clicking the chain's own start closes it. A typed length,
+   diameter or width becomes a driving dimension; a rectangle is born
+   horizontal and vertical. **Fillet** rounds a clicked corner (a typed
+   radius first, or a fifth of the shorter side; a number typed next
+   retypes it), **Trim** removes the piece between the nearest crossings
+   (lit red under the pointer), **Project** brings a body edge in as fixed
+   geometry. Any point or entity can be **dragged** with no tool running:
+   every relation holds and the rest moves as little as it can.
+3. **Constrain from the palette.** Dimension, coincident, horizontal,
+   vertical, parallel, perpendicular, tangent, equal, concentric, midpoint,
+   symmetric (two points, then the line), collinear and fix are glyphs in
+   the palette. With something selected that fits, a click applies it; with
+   nothing that fits, the glyph arms itself and the next clicks (geometry,
+   never the glyphs drawn on it) complete it, again and again until `Esc`.
+   Each also has its key for what the pointer rests on: `H` `V` `P` `N` `G`
+   `=` `O` `M` `S` `I` `J` `C` `D` `X` `Y` `A`. Typing a number while
+   resting on an entity sets its dimension directly: point, type, Enter; the
+   number shows beside it as you type.
+4. **Read and edit it.** The sketch section of the sidebar lists every
+   constraint as a glyph and what it binds, with an editable value for a
+   dimension and a remove mark on hover; a new one can be typed in a small
+   grammar (`distance L1 305`, `tangent L1 A2`, `symmetric P1 P2 L3`). Rows and viewport glyphs are the same objects:
    hovering either lights the other, and an edit in one is visible in the
    other in the same frame. The panel states the remaining degrees of
    freedom, or FULLY DEFINED.
@@ -238,22 +290,23 @@ flat segments: a solid well when active, muted text when idle. Nothing blurs,
 nothing glows, nothing is decorated. The viewport is the subject; chrome is a
 thin margin around it.
 
-Environment and material controls sit in a disclosable bottom drawer because
-they are used less often than geometry. The item catalog is a reference and
-opens collapsed; the Frame (rail) tools lead the sidebar because Carbon is a
-rail builder first and a mesh editor second.
+Environment and material controls sit in a bottom drawer that F9 or VIEW
+opens, with no tab left behind when it is closed, because they are used less
+often than geometry. The Frame (rail) panel and the item catalog appear in
+the sidebar only while a frame is being built (rails exist, or a frame tool
+runs; `W` starts one); an exact document's sidebar is the browser alone.
 
 ### Palette
 
 | Hex | Role | Source |
 |---|---|---|
-| `#0a0a0a` | Input wells, the deepest fill | Neutral monoramp |
-| `#0d0d0d` | Viewport canvas and menu bar; never pure black | House neutral |
-| `#121212` | Solid panel fill | Neutral monoramp |
-| `#1c1c1c` | Flat buttons, inactive strokes | Neutral monoramp |
-| `#272727` | Hover and the active segment of a control | Neutral monoramp |
-| `#242424` | The one hairline weight (panel edges, separators) | Neutral monoramp |
-| `#767676` | Muted and secondary text | Neutral monoramp |
+| `#050505` | Viewport canvas (cleared pre-tonemap so ACES lands here) and input wells: the stage is the darkest thing on screen | Neutral monoramp |
+| `#0d0d0d` | Panels, menu bar, popups, bottom bar: one solid frame a step lighter than the stage, so the viewport stands out | House neutral |
+| `#161616` | Pressed / active segment of a control | Neutral monoramp |
+| `#1c1c1c` | Hover | Neutral monoramp |
+| `#1a1a1a` | The one hairline weight (panel edges, separators) | Neutral monoramp |
+| `#6c6c6c` | Muted and secondary text | Neutral monoramp |
+| `#3a3a3a` | Disabled glyphs | Neutral monoramp |
 | `#f2f2f2` | Primary ink, wireframe, text, object mode, grid lattice | House neutral |
 | `#ff7a2e` | Selection, highlight, face mode, the view cube | TE orange, lifted (2026-11-07) |
 | `#2f8fdd` | Snap indicators and point mode | Brightened OP-1 blue |
@@ -267,6 +320,46 @@ below ~14 px, axes a step brighter than the heaviest lattice, lines resolved
 analytically in `shaders/grid.frag` so they stay antialiased at any zoom and
 a soft rim instead of a square edge. Axis colors exist only on the gumball
 handles, where they name a drag direction.
+
+### The shaded view
+
+Bodies are the brightest thing on a near-black stage, and they must read as
+form at a glance: three tones on a box (lit ~#cecece, turned ~#afafaf, shaded
+~#5c5c5c), a full light-to-dark sweep on anything curved, never a wash of
+near-white. The rig in `shaders/mesh.frag`:
+
+- **Key** — one directional light that follows the camera (upper left, a
+  little toward the viewer, nudged to world up), weight `KEY_W`. It carries
+  the shape.
+- **Fill** — the active HDRI's irradiance SH, with the HDRI's own level
+  divided out (`FILL_W`): any environment gives the same key-to-fill balance.
+  The HDRI shapes direction and a little colour; it never floods the view.
+- **Reflection** — the SH at the reflected direction (`SPEC_W`), its value
+  range boosted for metals (bright panel, dark floor) but not its colour, so
+  aluminium stays neutral instead of picking up a blue cast.
+- **Ambient** — the drawer's fill knob, a small flat lift, unscaled.
+- Contact AO and one soft bounce of screen-space GI in a single view. The
+  bounce is depth-aware blurred where it is applied (raw, its per-pixel
+  rotation printed a crosshatch on shaded faces) and keeps only 40% of its
+  hue: it shapes corners, it never recolours a part.
+
+The default material is dead-neutral grey (`#a8a8a8` albedo) — measured
+faces differ by at most one level between channels. Frame parts carry real
+finishes the moment they are placed: rails and connectors aluminium, caps
+black anodized, feet steel.
+
+Solid means solid: SHADED and RENDERED never draw hidden structure through a
+body. Hidden lines are an x-ray read for WIREFRAME and GHOSTED only (VIEW →
+HIDDEN LINES is disabled elsewhere).
+
+Selection is orange, and only two marks of it: the part's **outer contour**
+(a silhouette edge with the part on one side only, tested by rays a few
+pixels to either side; occluded runs dim) and a light orange **wash over its
+visible surface**. The wash is drawn on the GPU through the ghost pipeline,
+depth-tested against the surface already there, so a T-slot rail's dozen
+stacked inner walls are washed once. Drawn as 2D triangles it stacked per
+wall and turned a rail into a solid orange bar. The hover pre-highlight is
+the same wash in ink.
 
 ### Four-color rule
 
@@ -289,12 +382,25 @@ follow the separate drawing standard, regardless of viewport wire colors.
 Use Inter for compact, readable interface labels and monospace numeric readouts. Mixed-case labels
 are appropriate when they make a tool easier to understand. Controls use
 small radii (3–4 px), solid fills, no borders and clear hit targets. Tool
-icons are monochrome wireframe diagrams; color belongs to modes and
-selection, not to tool families. Orange remains the primary
+glyphs (`src/ui_icons.*`) are **two-tone** line drawings (Alex, 2026-11-29:
+"solid color is hard to read"): the part a tool acts on is stroked in the
+ink, the body it acts on is a solid shape in the same ink at about a third
+of its brightness. The tone follows the ink, so a selected (orange) chip
+gets a dark orange body and a disabled glyph a faint one; there is no
+second hue. Color belongs to modes and selection, not to tool families. Orange remains the primary
 committed-selection accent. Technical output uses the mandated
 Neue Haas typography and its own page composition rather than screenshot UI.
 
 ### Starting from nothing: rails first
+
+Rails are handled, not commanded (Alex, 2026-11-29: "more like grabbing
+handles and sliding ... very much on the rail grid"): a selected or hovered
+rail shows a handle on each end and one on its body; drag an end to stretch
+it, the body to slide it, and it moves on the profile's own lattice,
+clicking onto joints, ends, faces, slot centre lines and the length that
+closes a rectangle, with a pulse when a snap engages and the length counting
+beside the handle. Brackets, caps and mounted parts come along; a bracket
+whose joint is gone says so in red.
 
 A blank window is a one-metre bench, not a reference cube: the 10 / 100 mm
 grid reads as a floor and `W` lays the first rail where you click. RAIL stays

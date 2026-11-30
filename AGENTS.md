@@ -40,8 +40,9 @@ OpenCASCADE behind `src/cad/kernel_*.cpp`; see "Exact modeling core" in
 Earlier decisions still stand where they do not conflict: September 2026
 (static sourced assemblies, electronics, drawings), 2026-11-21 (the bounded
 2D sketch solver; the component tree with RIGID / REVOLUTE / SLIDER holds).
-The sketch solver still has no arcs, tangency or splines; extending it is the
-next sketch-side step and needs no new decision. Not authorized yet: an
+The sketch solver has arcs, splines, tangency, symmetry, drag, trim and
+fillet (2026-11-29); region picking in the viewport is the next sketch-side
+step and needs no new decision. Not authorized yet: an
 assembly constraint solver, CAM, simulation, sheet metal. Mesh documents
 (STL/OBJ/PLY/...) and frame documents (`.aluframe`) keep their own editors.
 
@@ -164,6 +165,14 @@ assembly constraint solver, CAM, simulation, sheet metal. Mesh documents
 - `carbon_input` (`src/app_agent.cpp`) injects pointer/keyboard events via the
   ImGui GLFW callbacks (`world` projects a scene point to the pixel);
   `App::cursor_pos()` is the one cursor read and honors the injected position.
+- Rail handles (`src/alu/drag.*`, `editor_frame.cpp`): with no command
+  running, a selected or hovered rail shows end handles (stretch along its
+  axis) and a body handle (slide along it and across its plane); drags
+  quantize to the profile line's lattice (half its modular dimension: 20 mm
+  for line 8), snap JOINT / END / FACE / SLOT / MID / RECT / TRACK / GRID
+  within 12 px, refuse interpenetration, carry connectors, brackets and
+  mounts along, and commit one undo step; `Alt` is free, a typed number is
+  exact. Tests in `alu_test`; on screen `--scenario railhandles`.
 - Frame commands live in `src/editor_frame.cpp`: `FrRail` runs (Enter seats a
   bracket, `rearm_rail_run`), `FrConnect` (palette kinds via
   `connector_part`, end connectors via `alu::end_connector_placement`),
@@ -189,6 +198,15 @@ facts change.
   faces take their mass properties from the viewport triangulation.
   `CARBON_TRACE=1` (`src/trace.hpp`) names the time of each edit step and
   every frame over 8.4 ms: measure before and after any speed work.
+- Chrome (`src/app_toolbar.cpp`, `src/ui_icons.*`, `src/ui.cpp`): every tool
+  is a two-tone glyph in the palette at the top of the sidebar
+  (`draw_tool_palette`, flow layout, groups wrap whole), then the view row
+  (selection modes, display modes, 1 / 2 / 4 view layouts), the sketch or
+  feature panel, the browser and the selection. The bottom bar
+  (`draw_cad_ui`, `kBottomBar`) holds the timeline, the prompt
+  (`prompt_line`) and the command line. Nothing floats over the model but
+  the view cube and transient things at the pointer (snap glyphs, the
+  right-click menu `draw_context_menu`). Keep it that way.
 - Snapping (`src/snap.*`): `SnapContext` carries the construction plane (the
   one the grid is drawn on), the soft grid, tracking anchors and the BVH;
   exact documents hand in B-rep points (`cad::Model::snap_points`). The
@@ -198,6 +216,11 @@ facts change.
   triangulation-only faces, one body per object and material group, their
   imported materials in `Document::materials` (ids from 19 in
   `BodyStyle::material`). `carbon_input` action `drop` drives it in reviews.
+  Every mesh format goes through `src/mesh_import.*` (`import_gltf`,
+  `import_collada`, `import_usd`, `import_3mf`, and FBX / 3DM in
+  `rich_loader.cpp`): materials into the imported table, declared units to
+  mm, up axis to +Z. Pinned deps: cgltf, pugixml, tinyusdz (see
+  `third_party/GEOMETRY-DEPS.md`).
 - Known failing before this work: the `boxlight` review scenario stops at
   the first rectangle on the YZ origin plane (the tool is still running after
   two clicks); it fails the same way on 55b5f53.
@@ -206,8 +229,10 @@ facts change.
 
 The exact core is the product now. In order:
 
-1. Sketch fidelity: arcs, tangency, splines and symmetry in the solver;
-   projecting body edges into a sketch; region picking in the viewport.
+1. Sketch fidelity: region picking in the viewport (hover a region, click
+   to pick it for Extrude); a tangent snap to curves; patterns in the
+   solver. (Arcs, splines, tangency, symmetry, drag, trim, fillet and edge
+   projection are CURRENT.)
 2. Off-thread evaluation with the previous model shown until the new one is
    ready (fillets and shells on large parts exceed the frame budget).
 3. Live feature previews (drag a depth, see the fillet) evaluated on a

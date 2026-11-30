@@ -2,10 +2,10 @@
 Type=Application
 Name=Carbon
 GenericName=CAD Viewer
-Comment=Fast GPU CAD viewer and light editor (STEP/STL/OBJ/PLY/FBX/3DM)
+Comment=Fast GPU CAD viewer and light editor (STEP/STL/OBJ/PLY/FBX/3DM/glTF/DAE/USD/3MF)
 Exec=/home/alex/elements/carbon/packaging/carbon-launch.sh %f
 Icon=carbon
 Terminal=false
 Categories=Graphics;Engineering;Viewer;
-MimeType=model/stl;model/x.stl-binary;model/x.stl-ascii;application/sla;model/step;application/step;application/x-step;model/iges;application/iges;model/obj;application/x-tgif;model/mesh;model/x-ply;model/x-fbx;model/x-3dm;application/x-aluframe;
+MimeType=model/stl;model/x.stl-binary;model/x.stl-ascii;application/sla;model/step;application/step;application/x-step;model/iges;application/iges;model/obj;application/x-tgif;model/mesh;model/x-ply;model/x-fbx;model/x-3dm;model/gltf-binary;model/gltf+json;model/vnd.collada+xml;model/x-usd;model/vnd.usdz+zip;model/3mf;application/vnd.ms-3mfdocument;application/x-aluframe;
 StartupWMClass=carbon

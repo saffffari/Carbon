@@ -1,5 +1,6 @@
 // Sketches, planes, axes and curves as exact geometry. A sketch becomes real
-// edges on its plane (lines, circles, slot arcs) that share vertices where
+// edges on its plane (lines, circles, slot arcs, arcs as exact circle arcs,
+// splines as the sketch's own cubic B-splines) that share vertices where
 // their points coincide, so profiles chain by topology, not by tolerance.
 #ifdef SIXP_HAS_OCCT
 #include "kernel.hpp"
@@ -270,6 +271,66 @@ SketchGeo build_sketch(const State& st, const SketchF& sk) {
                 push(e.construction, arc3(b2, b + u * r, b1), base + ".1");
                 push(e.construction, line(b1, a1), base + ".2");
                 push(e.construction, arc3(a1, a - u * r, a2), base + ".3");
+                break;
+            }
+            case sketch::EntityKind::Arc: {
+                // An exact circle arc, counter-clockwise in the plane from a to
+                // b. Its ends are the shared vertices; the centre is put on the
+                // perpendicular bisector of the two vertex points (it moves by
+                // no more than the solver tolerance) so both lie exactly on it.
+                const TopoDS_Vertex va = vertex_at(s.at(e.a)), vb = vertex_at(s.at(e.b));
+                if (va.IsSame(vb)) break;
+                const glm::dvec2 a = f.to_plane(v3(BRep_Tool::Pnt(va)));
+                const glm::dvec2 b = f.to_plane(v3(BRep_Tool::Pnt(vb)));
+                const glm::dvec2 chord = b - a;
+                if (glm::length(chord) <= tol) break;
+                const glm::dvec2 m = 0.5 * (a + b);
+                const glm::dvec2 n = glm::normalize(glm::dvec2(-chord.y, chord.x));
+                const glm::dvec2 c = m + n * glm::dot(s.at(e.c) - m, n);
+                const double r = glm::length(a - c);
+                if (!(r > tol)) break;
+                const double u0 = std::atan2(a.y - c.y, a.x - c.x);
+                double sweep = std::atan2(b.y - c.y, b.x - c.x) - u0;
+                while (sweep <= 0.0) sweep += 2.0 * kPi;
+                while (sweep > 2.0 * kPi) sweep -= 2.0 * kPi;
+                Handle(Geom_Circle) circle =
+                    new Geom_Circle(gp_Circ(gp_Ax2(pnt(f.to_world(c)), dir(f.z), dir(f.x)), r));
+                BRepBuilderAPI_MakeEdge me(circle, va, vb, u0, u0 + sweep);
+                if (me.IsDone()) push(e.construction, me.Edge(), "A" + std::to_string(e.id));
+                break;
+            }
+            case sketch::EntityKind::Spline: {
+                // The sketch's own cubic (Sketch::spline_bspline): the same
+                // poles, knots and multiplicities, so the exact edge, the
+                // sketch outline and the mesh profile are one curve.
+                std::vector<glm::dvec2> poles;
+                std::vector<double> knots;
+                std::vector<int> mults;
+                if (!s.spline_bspline(e, &poles, &knots, &mults)) break;
+                const bool closed = e.a == e.b;
+                TColgp_Array1OfPnt P(1, (int)poles.size());
+                for (size_t i = 0; i < poles.size(); ++i) P.SetValue((int)i + 1, pnt(f.to_world(poles[i])));
+                TColStd_Array1OfReal K(1, (int)knots.size());
+                TColStd_Array1OfInteger M(1, (int)mults.size());
+                for (size_t i = 0; i < knots.size(); ++i) {
+                    K.SetValue((int)i + 1, knots[i]);
+                    M.SetValue((int)i + 1, mults[i]);
+                }
+                Handle(Geom_BSplineCurve) curve;
+                try {
+                    curve = new Geom_BSplineCurve(P, K, M, 3, closed ? Standard_True : Standard_False);
+                } catch (const Standard_Failure&) {
+                    break;
+                }
+                const TopoDS_Vertex va = vertex_at(s.at(e.a));
+                const TopoDS_Vertex vb = closed ? va : vertex_at(s.at(e.b));
+                if (!closed) {
+                    // Exactly through the shared vertices (they are the end poles).
+                    curve->SetPole(1, BRep_Tool::Pnt(va));
+                    curve->SetPole(curve->NbPoles(), BRep_Tool::Pnt(vb));
+                }
+                BRepBuilderAPI_MakeEdge me(curve, va, vb, curve->FirstParameter(), curve->LastParameter());
+                if (me.IsDone()) push(e.construction, me.Edge(), "N" + std::to_string(e.id));
                 break;
             }
         }

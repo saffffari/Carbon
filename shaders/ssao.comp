@@ -90,9 +90,14 @@ void main() {
         if (sd >= 1.0) continue;
         vec3 SP = view_pos(suv, sd);
 
-        // Occluded if the scene surface is in front of the sample point.
+        // Occluded if the scene surface is in front of the sample point AND
+        // rises above P's tangent plane (an ~11 degree angle bias). Without
+        // the second test a flat face seen at a steep angle occludes itself
+        // through depth-reconstruction error, and the per-pixel rotation
+        // prints that error as a moire crosshatch across the face.
         float dz = SP.z - S.z; // >0: scene closer to camera (view -Z forward)
-        if (dz > bias) {
+        vec3 toS = SP - P;
+        if (dz > bias && dot(toS, N) > 0.2 * length(toS) + bias) {
             float range = smoothstep(0.0, 1.0, radius / max(abs(P.z - SP.z), 1e-4));
             occ += range;
         }

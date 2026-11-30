@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Register carbon as a desktop app + default opener for every format it loads:
-# STL / OBJ / PLY / STEP / STP / IGES / IGS / FBX / 3DM.
+# STL / OBJ / PLY / STEP / STP / IGES / IGS / FBX / 3DM / glTF / GLB / DAE /
+# USD / USDA / USDC / USDZ / 3MF.
 # Also: desktop shortcut, Plasma taskbar pin, `carbon` + `6p` CLI wrappers.
 # Idempotent — safe to re-run after every rebuild or branch switch.
 set -e
@@ -33,7 +34,9 @@ for m in model/stl model/x.stl-binary model/x.stl-ascii application/sla \
          model/step application/step application/x-step \
          model/iges application/iges \
          model/obj application/x-tgif model/mesh \
-         model/x-ply model/x-fbx model/x-3dm application/x-aluframe; do
+         model/x-ply model/x-fbx model/x-3dm model/gltf-binary model/gltf+json \
+         model/vnd.collada+xml model/x-usd model/vnd.usdz+zip model/3mf \
+         application/vnd.ms-3mfdocument application/x-aluframe; do
   xdg-mime default carbon.desktop "$m" 2>/dev/null || true
 done
 
@@ -51,7 +54,7 @@ fi
 # Refresh KDE's application/mime cache so defaults apply without relogin.
 command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 > /dev/null 2>&1 || true
 
-echo "carbon registered. STL/OBJ/PLY/STEP/IGES/FBX/3DM now open with carbon."
+echo "carbon registered. STL/OBJ/PLY/STEP/IGES/FBX/3DM/glTF/DAE/USD/3MF now open with carbon."
 echo "Terminal shortcuts installed: carbon <file>, 6p <file>"
 
 # Pin to the KDE Plasma taskbar (best effort; skipped on other desktops).

@@ -128,8 +128,9 @@ still open and replay as before.
   on the face under the pointer or on the grid, footprint centred, resting on
   it, selected with the gumball. In an exact document STEP / IGES / BREP are
   read off the main thread and become an Import plus a Move (one undo step;
-  retype the Move later); OBJ / STL / PLY / FBX / 3DM become mesh bodies, one
-  per object and material, wearing the file's materials (kept in `.carbon`).
+  retype the Move later); glTF / GLB / COLLADA / USD / 3MF / FBX / 3DM / OBJ /
+  STL / PLY become mesh bodies, one per object and material, wearing the
+  file's materials (kept in `.carbon`).
   Mesh bodies move, hide and export; the kernel does not cut them. A
   `.carbon`, or anything dropped on an empty window, opens instead.
 - **Headless**: `build/cad_check part.carbon [--trace] [--step out.step]`
@@ -151,9 +152,24 @@ implementation priority".
 
 - STEP/IGES import through OpenCASCADE when available; B-rep face and solid
   identities seed Carbon's logical mesh topology.
-- STL, OBJ, PLY, FBX, OFF, bounded static embedded GLB 2.0, and Rhino `.3dm`
-  mesh import; `.3dm` B-reps require saved
-  render meshes because openNURBS does not tessellate them.
+- Mesh import (open, command-line argument, double-click, drop), every one a
+  tessellation, never exact geometry. Sizes convert from the file's declared
+  unit to millimetres and its up axis to +Z; unitless STL / OBJ / PLY / OFF
+  read as millimetres.
+
+  | Format | Materials | Units / axes |
+  | --- | --- | --- |
+  | glTF 2.0 `.gltf` (external or data-URI buffers), `.glb` | PBR metallic-roughness (base colour × texture mean, metallic-roughness and emissive maps, emissive strength, alpha), legacy specular-glossiness | metres, +Y up; node hierarchy, skins in their authored pose, morph weights, GPU instancing |
+  | COLLADA `.dae` | lambert / phong / blinn / constant: diffuse colour or texture mean, emission, shininess, transparency | `<unit meter>`, `<up_axis>`; matrix / translate / rotate / scale / lookat, `instance_node`, skins in bind shape |
+  | USD `.usd` `.usda` `.usdc` `.usdz` | UsdPreviewSurface (diffuse colour or texture mean, metallic, roughness, emission, opacity), GeomSubset binds, `displayColor` | `metersPerUnit` (unauthored: centimetres, the USD fallback), `upAxis`; sublayers / references / payloads / variants composed |
+  | 3MF `.3mf` | base materials, colour groups, texture groups (mean), composites | `unit` attribute; build items, components, production-extension parts |
+  | FBX `.fbx` | every shading model through ufbx's PBR maps | the file's unit and axes |
+  | Rhino `.3dm` | render material (PBR or legacy), else the object's display colour | model units; B-reps need saved render meshes (openNURBS does not tessellate) |
+  | PLY `.ply` | vertex or face colours, one material per colour, at most 237 (the rest merged by colour) | millimetres |
+  | OBJ `.obj` + MTL, STL, OFF | MTL (below); none | millimetres |
+
+  Draco- or meshopt-compressed glTF is refused by name; animation is ignored
+  (the static pose is imported).
 - An OBJ that comes with an MTL keeps its materials, with no prompt or
   setting: `mtllib` / `usemtl` per face; `Kd`, `Ks`, `Ns`, `d`/`Tr`, `Ke`,
   `illum`, `Pr`/`Pm` and `map_Kd`. They are read-only imported materials
@@ -366,19 +382,26 @@ supported files open in Carbon from the file manager.
 
 ## Controls
 
-The left sidebar leads with the Frame (rail) tools, then the object tree, the
-modeling tool grid and the collapsed item catalog; a pinned footer shows
-display mode, snap, units, triangle count and FPS. Its chevron or `H`
-collapses it. Snap, gumball, grid and hidden-line switches live in the VIEW
-menu. Materials and lighting live in the disclosable bottom drawer (`F9`);
-the axes/plane strip, mode strip and display icons overlay the viewport. A
-blank window opens as a one-metre bench with the 10 / 100 mm grid and no
-reference body: press `W` and lay the first rail. Home is the authoritative
+Nothing floats over the model. The left sidebar holds, top to bottom: every
+tool as a two-tone glyph (the word and key are the tooltip; a chevron opens a
+group; while a sketch is open the palette holds the sketch tools and
+constraints, and a running command's options sit under it); one row of
+selection modes, display modes and view layouts (one, two or four views:
+Top | Perspective over Front | Right); the open sketch's constraints or the
+selected feature's values; the browser (document, parameters, bodies,
+sketches); and the selection's name and size. The Frame panel and item
+catalog join it only while a frame is being built. Its chevron or `H`
+collapses it. The bar along the bottom holds the timeline, the prompt (what
+the running command wants) and, on `Space`, the command line. Right click
+(without dragging) opens a menu of what fits the selection. Snap, gumball
+axes, grid and hidden-line switches live in the VIEW menu; materials and
+lighting in a drawer (`F9`). A blank window opens as a one-metre bench with
+the 10 / 100 mm grid and no reference body. Home is the authoritative
 editable shortcut reference; this table lists defaults.
 
 | Input | Action |
 |---|---|
-| RMB / MMB / MX back button | Orbit; double-RMB re-pivots under the cursor |
+| RMB / MMB / MX back button | Orbit; double-RMB re-pivots under the cursor; a still RMB click opens the context menu |
 | Shift + RMB/MMB, MX front button | Pan |
 | Scroll | Dolly |
 | `F` | Frame selection |
@@ -428,7 +451,8 @@ editable shortcut reference; this table lists defaults.
 | Drop a file | Inserts it where it lands (face under the pointer or the grid); a `.carbon` or a drop on an empty window opens it |
 | `Shift+F` / `Shift+S` | Fillet the selected edges / shell the selected faces or body (exact documents) |
 | `Shift+R` / `Shift+W` / `Shift+L` | Revolve / sweep the open sketch / loft through sketches |
-| `Shift+B` / `Shift+C` | Box / NURBS curve through points |
+| Drag a rail's end / body handle | Stretch it / slide it on the profile's rail grid (20 mm for line 8), snapping to joints, ends, faces, slots and the rectangle it closes; connectors follow; `Alt` free; a typed number exact |
+| `Shift+B` / `Shift+C` | Box / NURBS curve through points. A box is drawn with three clicks (base corner, opposite corner, height) or typed; a cylinder with centre, rim, height; a sphere with centre and rim. Heights snap to the grid like points |
 | Timeline (bottom) | Click a chip to edit it, double-click a sketch to reopen it, right-click for more; `|< < > >|` move the marker |
 | Enter, sketch open, nothing hot | Finish the sketch into the timeline (exact documents) |
 
@@ -504,6 +528,13 @@ far out and in ortho views. `snap` checks GRID, END, TRACK, CEN and QUAD on a
 box and a cylinder with real pointer moves. `drop` drops a vendor STEP on a
 box's top face and a PLY on the grid (`carbon_input` action `drop`, the same
 path as a desktop drop), undoes and redoes, saves and replays the file.
+
+The `sketch2` scenario draws with the newer sketch tools in an exact
+document, real pointer and keys only: a line that turns into a tangent arc
+(`A`) and closes on its own start, a corner filleted with a typed radius, a
+hexagon, a spline that is then trimmed away, a polygon corner dragged with
+its relations kept, Parallel armed from the palette and completed by two
+clicks, and the result extruded into exact bodies.
 
 The `cad` scenario is the exact modeler end to end: BOX from the command
 line, a sketch on its top face cut through, `Shift+F` fillet, `len = 80` on

@@ -66,8 +66,8 @@ struct SnapContext {
     bool edges = true;    // the ON-EDGE tier (a drop sits on faces, not edges)
     bool grid = true;     // plane hits land on the visible grid
     float grid_base = 10.0f;   // finest real pitch, scene units (decades above it)
-    float grid_cell_px = 20.0f; // snap to the finest decade at least this far apart on screen
-    float grid_snap_px = 8.0f;  // ...when within this of a grid point (soft: free in between)
+    float grid_cell_px = 12.0f; // snap to the finest decade at least this far apart on screen
+    float grid_snap_px = 8.0f;  // ...when within this (and a third of a cell) of a grid point
     std::vector<glm::vec3> anchors; // tracking anchors, most important first
     const RayBvh* bvh = nullptr;    // the mesh's ray accelerator, when built
 };
@@ -84,10 +84,11 @@ public:
                   const glm::vec2& viewport, const glm::vec3& ray_origin,
                   const glm::vec3& ray_dir, const SnapContext& ctx, float tol_px = 12.0f,
                   const std::vector<uint8_t>* moving = nullptr) const;
-    // The grid pitch a query snaps to at world point p (the finest decade at
-    // least ctx.grid_cell_px apart on screen there).
+    // The grid pitch a query snaps to at world point p (the finest drawn
+    // decade at least ctx.grid_cell_px apart on screen there); *spacing_px
+    // receives that pitch's size on screen.
     static float grid_pitch(const SnapContext& ctx, const glm::mat4& vp, const glm::vec2& viewport,
-                            const glm::vec3& p);
+                            const glm::vec3& p, float* spacing_px = nullptr);
 
 private:
     struct Cand {

@@ -125,4 +125,10 @@ struct JointHit {
 std::vector<JointHit> detect_joints(const AluDoc& doc, const AluCatalog& cat,
                                     double tol_mm = 0.5);
 
+// The same rule for one pair: end `end_a` of rail `a` butts head-on onto a
+// face of rail `b` (`spec_b` is b's profile). A connector seated on a joint
+// stays seated while this holds after an edit.
+bool joint_holds(const AluRail& a, int end_a, const AluRail& b, const AluProfileSpec& spec_b,
+                 double tol_mm = 0.5);
+
 } // namespace photon::alu

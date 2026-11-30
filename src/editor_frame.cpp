@@ -15,6 +15,7 @@
 #include "step_cache.hpp"
 #include "step_loader.hpp"
 #include "theme.hpp"
+#include "trace.hpp"
 
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -27,6 +28,7 @@
 #include <filesystem>
 #include <chrono>
 #include <map>
+#include <unordered_map>
 
 namespace photon {
 
@@ -161,8 +163,39 @@ uint32_t App::alu_of_solid(uint32_t solid) const {
     return 0;
 }
 
+// What a frame part is made of, by what it is: profiles and cast connectors
+// are aluminium, end caps black plastic (the dark anodised finish reads the
+// same on screen), feet steel. The look follows the record, so a rail always
+// looks like a rail without anyone assigning it a material.
+static uint8_t frame_material(const alu::AluDoc& doc, const alu::AluCatalog* cat, uint32_t alu_id) {
+    if (doc.rail(alu_id)) return kMaterialAluminum;
+    for (const alu::AluConnector& c : doc.connectors) {
+        if (c.id != alu_id) continue;
+        const alu::AluPartSpec* spec = cat ? cat->part(c.part) : nullptr;
+        const std::string kind = spec ? spec->kind : c.part;
+        if (kind.find("cap") != std::string::npos) return kMaterialAnodized;
+        if (kind.find("foot") != std::string::npos) return kMaterialSteel;
+        return kMaterialAluminum;
+    }
+    return 0;
+}
+
+static void paint_solids(EditMesh& m, const std::vector<uint32_t>& solids, uint8_t material) {
+    if (solids.empty() || m.tri_material.size() != m.tris.size()) return;
+    std::vector<uint8_t> want(m.solid_count, 0);
+    for (uint32_t s : solids)
+        if (s < want.size()) want[s] = 1;
+    for (size_t t = 0; t < m.tris.size(); ++t)
+        if (t < m.tri_solid.size() && m.tri_solid[t] < want.size() && want[m.tri_solid[t]])
+            m.tri_material[t] = material;
+}
+
 void App::alu_bind(uint32_t alu_id) {
     for (uint32_t s : sel_) alu_solids_.push_back({alu_id, s});
+    if (const uint8_t mat = frame_material(alu_, alu_catalog(), alu_id)) {
+        paint_solids(emesh_, sel_, mat);
+        rebuild_render_data();
+    }
 }
 
 void App::alu_clear() {
@@ -668,23 +701,12 @@ void App::frame_enter() {
                 if (r) hint_ = "RAIL: LENGTH MUST BE > 0";
                 return;
             }
-            const double k = v / r->length_mm;
-            const glm::dvec3 o = r->place.origin, u = glm::normalize(r->place.axis);
-            // Anchored 1D scale along the axis: exact for a prism, one op,
-            // one undo entry — the parametric re-length.
-            glm::dmat4 S(1.0);
-            for (int i = 0; i < 3; ++i)
-                for (int j = 0; j < 3; ++j)
-                    S[j][i] = (i == j ? 1.0 : 0.0) + (k - 1.0) * u[i] * u[j];
-            S[3] = glm::dvec4(o - glm::dmat3(S) * o, 1.0);
+            // The far end moves (an anchored stretch along the axis: exact for
+            // a prism); its cap follows, a joint it leaves is reported, one
+            // undo entry — the parametric re-length.
             char buf[64];
             std::snprintf(buf, sizeof buf, "RAIL %.1f MM", v);
-            if (commit_geom_op(geom::TransformBodies{{solid}, S}, buf)) {
-                r->length_mm = v;
-                // Seats past the new end slide back into range.
-                for (alu::AluMount& m : alu_.mounts)
-                    if (m.rail == aid) m.t_mm = std::min(m.t_mm, v);
-            }
+            alu_commit_rails({alu::rail_with_length(*r, 1, v)}, buf, false);
             return;
         }
         if (cmd_stage_ == 0) {
@@ -784,7 +806,6 @@ void App::frame_enter() {
             hint_ = "GAP: TYPE THE NEW CLEAR GAP + ENTER";
             return;
         }
-        const uint32_t solid_b = sel_.size() == 2 ? sel_[1] : kNone32;
         const alu::AluRail* ra = sel_.size() == 2 ? alu_.rail(alu_of_solid(sel_[0])) : nullptr;
         const alu::AluRail* rb = sel_.size() == 2 ? alu_.rail(alu_of_solid(sel_[1])) : nullptr;
         glm::dvec3 delta(0.0);
@@ -792,11 +813,10 @@ void App::frame_enter() {
             hint_ = "GAP: THE TWO RAILS MUST BE PARALLEL AND SIDE BY SIDE";
             return;
         }
-        const glm::dmat4 T = glm::translate(glm::dmat4(1.0), delta);
         char buf[64];
         std::snprintf(buf, sizeof buf, "GAP %.1f %s", v / unit_scale(), unit_label());
-        if (commit_geom_op(geom::TransformBodies{{solid_b}, T}, buf))
-            alu_on_matrix({solid_b}, glm::mat4(T)); // the record follows the body
+        // The second rail moves; its connectors and mounted parts come along.
+        alu_commit_rails({alu::rail_moved(*rb, delta)}, buf, false);
         return;
     }
 
@@ -886,17 +906,28 @@ void App::draw_frame_overlay(ImDrawList* dl) {
             dl->AddLine(ImVec2(pa.x, pa.y), ImVec2(pb.x, pb.y), c, w);
     };
 
-    // T-slot guides while a frame command runs (dim green hairlines).
-    if (frame_cmd) {
+    // T-slot guides while a frame command or a handle drag runs (dim green
+    // hairlines): a SLOT snap lands on one of them.
+    if (frame_cmd || rh_.moved) {
         const ImU32 dim = (u32(GREEN) & 0x00FFFFFFu) | 0x50000000u;
         std::vector<WorldSlot> slots;
         world_slots(alu_, alu_cat_, &slots);
+        if (rh_.moved) { // the dragged rail's slots are where its preview is
+            std::erase_if(slots, [&](const WorldSlot& w) { return w.rail == rh_.rail; });
+            alu::AluDoc preview;
+            preview.rails.push_back(rh_.now);
+            std::vector<WorldSlot> moved;
+            world_slots(preview, alu_cat_, &moved);
+            slots.insert(slots.end(), moved.begin(), moved.end());
+        }
         for (const WorldSlot& w : slots) seg(w.a, w.b, dim, 1.0f);
     }
 
     // Open joints: orange corner markers (J's targets).
     if (frame_cmd || cmd_ == Cmd::None) {
         for (const alu::JointHit& h : alu_open_joints()) {
+            // A rail being dragged has no joints yet: the drag's glyph says what it meets.
+            if (rh_.moved && (h.rail_a == rh_.rail || h.rail_b == rh_.rail)) continue;
             const alu::AluRail* ra = alu_.rail(h.rail_a);
             if (!ra) continue;
             const glm::dvec3 cap = glm::dvec3(ra->place.origin) +
@@ -1172,6 +1203,7 @@ void App::alu_open(const std::string& path) {
             continue;
         }
         acc = std::move(res.mesh);
+        paint_solids(acc, res.new_bodies, kMaterialAluminum);
         for (uint32_t s : res.new_bodies) map.push_back({r.id, s});
     }
     for (const alu::AluConnector& c : doc.connectors) {
@@ -1183,6 +1215,7 @@ void App::alu_open(const std::string& path) {
             continue;
         }
         acc = std::move(res.mesh);
+        paint_solids(acc, res.new_bodies, frame_material(doc, cat, c.id));
         for (uint32_t s : res.new_bodies) map.push_back({c.id, s});
     }
     const std::filesystem::path base = std::filesystem::path(path).parent_path();
@@ -1361,47 +1394,16 @@ bool App::alu_seat_bracket(const alu::JointHit& hit, size_t left) {
         hint_ = "BRACKET: NO MATCHING ANGLE SET IN THE CATALOG";
         return false;
     }
-    // Corner frame: legs run up A (away from the joint) and along B.
-    const glm::dvec3 up = glm::normalize(glm::dvec3(ra->place.axis) *
-                                         (hit.end_a ? -1.0 : 1.0));
-    glm::dvec3 along = glm::normalize(glm::dvec3(rb->place.axis));
-    const glm::dvec3 cap = glm::dvec3(ra->place.origin) +
-                           glm::dvec3(ra->place.axis) *
-                               (hit.end_a ? ra->length_mm : 0.0);
-    // Take the side of A with room on B for the bracket leg (a cap near
-    // B's end must not hang the bracket off it).
-    {
-        const double t = glm::dot(cap - glm::dvec3(rb->place.origin), along);
-        if (rb->length_mm - t < t) along = -along;
-    }
-    // Bracket sits against A's side face, on B's surface: inner corner =
-    // cap shifted off A by its true extent along the leg (support of A's
-    // section rect in that direction — exact for any roll/rectangle).
-    const geom::PlaneFrame fa = ra->place.plane();
-    const double half_a = std::fabs(glm::dot(fa.x, along)) * pa->w_mm * 0.5 +
-                          std::fabs(glm::dot(fa.y, along)) * pa->h_mm * 0.5;
-    const glm::dvec3 corner_pos = cap + along * half_a;
     alu::AluConnector conn;
     conn.id = alu_.next_id;
     conn.part = part->key;
     conn.joint_rail_a = hit.rail_a;
     conn.joint_end_a = hit.end_a;
     conn.joint_rail_b = hit.rail_b;
-    conn.place.origin = corner_pos;
-    // Plane: x = along B, y = up A, z = x cross y (extrusion, centered by
-    // shifting half the bracket width against z).
-    const glm::dvec3 z = glm::normalize(glm::cross(along, up));
-    conn.place.axis = z;
-    // Encode the in-plane axes via roll: from_normal gives a deterministic
-    // x; roll carries it onto `along`.
-    {
-        const geom::PlaneFrame f0 = geom::PlaneFrame::from_normal(corner_pos, z);
-        const double cx = glm::dot(along, f0.x), cy = glm::dot(along, f0.y);
-        conn.place.roll_deg = std::atan2(cy, cx) * 180.0 / 3.14159265358979323846;
-    }
-    conn.place.origin = corner_pos - z * (part->b_mm * 0.5);
+    // Legs up A and along B, on the side of A with room on B for the leg.
     geom::ExtrudeProfile op;
-    if (!alu::make_connector_op(conn, *cat, &op)) {
+    if (!alu::bracket_placement(*ra, hit.end_a, *rb, *pa, *part, 0, &conn.place) ||
+        !alu::make_connector_op(conn, *cat, &op)) {
         hint_ = "BRACKET: SOLID GENERATION FAILED";
         return false;
     }
@@ -1542,6 +1544,773 @@ bool App::set_frame_function(uint32_t solid, const std::string& function) {
     hint_ = (r ? (r->name.empty() ? "RAIL " + std::to_string(r->id) : r->name)
                : "CONNECTOR " + std::to_string(c->id)) + " \xC2\xB7 " + tag;
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// Rail edits: one record path for handle drags, retyped lengths and GAP
+// ---------------------------------------------------------------------------
+
+bool App::alu_commit_rails(const std::vector<alu::AluRail>& edited, const std::string& label,
+                           bool keep_selection) {
+    const alu::AluCatalog* cat = alu_catalog();
+    if (!cat) return false;
+    if (cad_mode_) {
+        hint_ = "RAILS LIVE IN A FRAME DOCUMENT";
+        return false;
+    }
+    Trace trace("rail edit commit", 1.0);
+    alu::RailEditPlan plan;
+    std::string why;
+    if (!alu::plan_rail_edit(alu_, *cat, edited, &plan, &why)) {
+        hint_ = why;
+        return false;
+    }
+    if (plan.motions.empty()) { // nothing moved: no revision, no undo step
+        cancel_command(true);
+        hint_ = label + " \xC2\xB7 UNCHANGED";
+        return true;
+    }
+    // The solids follow their records through the geometry boundary: one
+    // TransformBodies per distinct motion (a slide moves the rail, its
+    // connectors and its mounted parts by one matrix), unseated brackets go.
+    struct Group {
+        glm::dmat4 m;
+        std::vector<uint32_t> solids;
+    };
+    std::vector<Group> groups;
+    std::vector<uint32_t> erase;
+    auto same = [](const glm::dmat4& a, const glm::dmat4& b) {
+        for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 4; ++r)
+                if (std::abs(a[c][r] - b[c][r]) > 1e-9) return false;
+        return true;
+    };
+    for (const alu::BodyMotion& mo : plan.motions) {
+        std::vector<uint32_t> solids;
+        for (const auto& [aid, sid] : alu_solids_)
+            if (aid == mo.id && sid < emesh_.solid_count) solids.push_back(sid);
+        if (solids.empty()) continue;
+        if (mo.erase) {
+            erase.insert(erase.end(), solids.begin(), solids.end());
+            continue;
+        }
+        auto g = std::find_if(groups.begin(), groups.end(),
+                              [&](const Group& x) { return same(x.m, mo.matrix); });
+        if (g == groups.end()) groups.push_back({mo.matrix, solids});
+        else g->solids.insert(g->solids.end(), solids.begin(), solids.end());
+    }
+    EditMesh next = emesh_; // a handle drag previews on the GPU: emesh_ is the committed revision
+    for (const Group& g : groups) {
+        geom::OperationResult r = geom::evaluate(next, geom::TransformBodies{g.solids, g.m});
+        if (!r.ok()) {
+            hint_ = geom::status_label(r.status);
+            return false;
+        }
+        next = std::move(r.mesh);
+    }
+    if (!erase.empty()) {
+        geom::OperationResult r = geom::evaluate(next, geom::DeleteBodies{erase});
+        if (!r.ok()) {
+            hint_ = geom::status_label(r.status);
+            return false;
+        }
+        next = std::move(r.mesh);
+    }
+    uint32_t keep = kNone32;
+    if (keep_selection && !edited.empty())
+        for (const auto& [aid, sid] : alu_solids_)
+            if (aid == edited.front().id) {
+                keep = sid;
+                break;
+            }
+    // Publish: the records and the mesh as one undo step (push_undo snapshots
+    // the records before they change).
+    backup_ = emesh_;
+    push_undo();
+    emesh_ = std::move(next);
+    alu_ = std::move(plan.after);
+    std::erase_if(alu_solids_, [&](const auto& p) {
+        return std::find(plan.follow.unseated.begin(), plan.follow.unseated.end(), p.first) !=
+               plan.follow.unseated.end();
+    });
+    reset_transform_state();
+    sel_.clear();
+    hover_ = -1;
+    if (keep != kNone32) {
+        sel_kind_ = EditMode::Object;
+        sel_.push_back(keep);
+    }
+    std::string h = label;
+    const alu::FollowReport& f = plan.follow;
+    if (!f.moved.empty()) {
+        char b[48];
+        std::snprintf(b, sizeof b, " \xC2\xB7 %zu CONNECTOR%s FOLLOW%s", f.moved.size(),
+                      f.moved.size() == 1 ? "" : "S", f.moved.size() == 1 ? "S" : "");
+        h += b;
+    }
+    if (!f.unseated.empty())
+        h += f.unseated.size() == 1 ? " \xC2\xB7 JOINT GONE \xE2\x80\x94 BRACKET UNSEATED"
+                                    : " \xC2\xB7 JOINTS GONE \xE2\x80\x94 " +
+                                          std::to_string(f.unseated.size()) + " BRACKETS UNSEATED";
+    if (!f.riding.empty()) h += " \xC2\xB7 MOUNTED PARTS RIDE ALONG";
+    if (!f.released.empty()) h += " \xC2\xB7 MOUNT RELEASED (SEAT LEFT THE RAIL)";
+    hint_ = h;
+    scene_radius_ = std::max(emesh_.radius(), 1e-4f);
+    camera_.set_scene_scale(scene_radius_);
+    rebuild_grid();
+    rebuild_render_data();
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Rail handles (ALUFRAME.md "Handles")
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr float kHandleReachPx = 12.0f; // a handle is hot within this of the pointer
+constexpr float kDragStartPx = 3.0f;    // a press becomes a drag past this
+constexpr float kMagnetPx = 12.0f;      // magnetic targets reach this far on screen
+
+// Modifier keys as held right now: the window system's state, or keys a
+// scripted session pressed through carbon_input (ImGui saw those).
+bool key_held(GLFWwindow* w, int left, int right, ImGuiKey il, ImGuiKey ir) {
+    return glfwGetKey(w, left) == GLFW_PRESS || glfwGetKey(w, right) == GLFW_PRESS ||
+           ImGui::IsKeyDown(il) || ImGui::IsKeyDown(ir);
+}
+
+// Parameter t of the point on the line a + d t (unit d) nearest the ray
+// ro + rd s (unit rd). False when they are parallel.
+bool line_param(const glm::dvec3& a, const glm::dvec3& d, const glm::dvec3& ro,
+                const glm::dvec3& rd, double* t) {
+    const glm::dvec3 w = a - ro;
+    const double b = glm::dot(d, rd);
+    const double den = 1.0 - b * b;
+    if (den < 1e-9) return false;
+    *t = (b * glm::dot(rd, w) - glm::dot(d, w)) / den;
+    return true;
+}
+
+// The gumball's colour for a world direction (DESIGN.md: axis colours live
+// on the handles that name a drag direction), ink when it is no world axis.
+theme::C axis_color(const glm::dvec3& d) {
+    int k = 0;
+    for (int i = 1; i < 3; ++i)
+        if (std::abs(d[i]) > std::abs(d[k])) k = i;
+    if (std::abs(d[k]) < 0.99) return theme::INK;
+    return k == 0 ? theme::RED : k == 1 ? theme::GREEN : theme::BLUE;
+}
+
+char axis_letter(const glm::dvec3& d) {
+    int k = 0;
+    for (int i = 1; i < 3; ++i)
+        if (std::abs(d[i]) > std::abs(d[k])) k = i;
+    return "XYZ"[k];
+}
+
+// Millimetres a magnet reaches at world point p along unit `dir`: kMagnetPx
+// of screen, but never more than three lattice steps (a direction seen
+// nearly head-on would otherwise pull from across the frame).
+double magnet_mm(const glm::mat4& vp, const glm::vec2& viewport, const glm::dvec3& p,
+                 const glm::dvec3& dir, double pitch) {
+    glm::vec2 a, b;
+    constexpr double kStep = 10.0;
+    if (!project_px(vp, viewport, glm::vec3(p), &a) ||
+        !project_px(vp, viewport, glm::vec3(p + dir * kStep), &b))
+        return 0.5 * pitch;
+    const double px_per_mm = glm::length(b - a) / kStep;
+    const double reach = px_per_mm > 1e-9 ? kMagnetPx / px_per_mm : 3.0 * pitch;
+    return std::clamp(reach, 0.2, 3.0 * pitch);
+}
+
+} // namespace
+
+bool App::rail_handles_own_selection() const {
+    if (alu_.rails.empty() || sel_kind_ != EditMode::Object || sel_.empty()) return false;
+    for (uint32_t s : sel_)
+        if (!alu_.rail(alu_of_solid(s))) return false;
+    return true;
+}
+
+void App::update_rail_handles() {
+    Trace trace("rail handles", 1.0);
+    if (rh_.active) {
+        hover_ = -1; // the pointer is busy: no pre-highlight under it
+        rail_drag_update();
+        if (rh_release_) {
+            rh_release_ = false;
+            rail_drag_finish();
+        }
+        return;
+    }
+    rh_release_ = false;
+    const bool try_grab = rh_try_;
+    rh_try_ = false;
+    rh_hot_rail_ = 0;
+    rh_hot_handle_ = -1;
+    rh_hover_rail_ = 0;
+    if (alu_cat_state_ != 1 || alu_.rails.empty() || cmd_ != Cmd::None || cad_mode_ ||
+        workshop_bound_ || sketch_active_ || edit_mode_ != EditMode::Object || gum_.kind != 0 ||
+        orbiting_ || panning_ || marquee_ || ui_.wants_mouse())
+        return;
+    // The rail under the pointer (or the rail a connector under it sits on)
+    // shows its handles; any handle within reach is hot.
+    if (hover_ >= 0) {
+        const uint32_t aid = alu_of_solid((uint32_t)hover_);
+        if (alu_.rail(aid)) {
+            rh_hover_rail_ = aid;
+        } else {
+            for (const alu::AluConnector& c : alu_.connectors)
+                if (c.id == aid) {
+                    rh_hover_rail_ = c.joint_rail_a;
+                    break;
+                }
+        }
+    }
+    double mx = 0, my = 0;
+    cursor_pos(&mx, &my);
+    const glm::vec2 cur((float)mx, (float)my);
+    float best = kHandleReachPx;
+    std::unordered_map<uint32_t, uint32_t> solid_of; // rail id -> its solid, one pass
+    solid_of.reserve(alu_solids_.size());
+    for (const auto& [aid, sid] : alu_solids_) solid_of.emplace(aid, sid);
+    for (const alu::AluRail& r : alu_.rails) {
+        const auto found = solid_of.find(r.id);
+        const uint32_t solid = found == solid_of.end() ? kNone32 : found->second;
+        if (solid == kNone32 || (solid < solid_hidden_.size() && solid_hidden_[solid]) ||
+            (solid < solid_locked_.size() && solid_locked_[solid]))
+            continue;
+        const bool selected = sel_kind_ == EditMode::Object &&
+                              std::find(sel_.begin(), sel_.end(), solid) != sel_.end();
+        // A selected rail's handles win a near tie, then the one under the pointer.
+        const float bias = (selected ? 3.0f : 0.0f) + (r.id == rh_hover_rail_ ? 2.0f : 0.0f);
+        const glm::dvec3 at[3] = {alu::rail_end_point(r, 0), alu::rail_end_point(r, 1),
+                                  alu::rail_mid_point(r)};
+        for (int h = 0; h < 3; ++h) {
+            glm::vec2 p;
+            if (!project_px(last_vp_, last_viewport_, glm::vec3(at[h]), &p)) continue;
+            const float d = glm::length(p - cur) - bias;
+            if (d < best) {
+                best = d;
+                rh_hot_rail_ = r.id;
+                rh_hot_handle_ = h;
+            }
+        }
+    }
+    // A press and its release can both land before this frame: that was a
+    // click, and the click path selects.
+    if (try_grab && rh_hot_rail_ && !click_pending_) rail_drag_begin(rh_hot_rail_, rh_hot_handle_);
+}
+
+void App::rail_drag_begin(uint32_t id, int handle) {
+    const alu::AluCatalog* cat = alu_catalog();
+    const alu::AluRail* r = alu_.rail(id);
+    if (!cat || !r || !cat->profile(r->profile) || r->length_mm <= 0.0) return;
+    double mx = 0, my = 0;
+    cursor_pos(&mx, &my);
+    glm::vec3 ro, rd;
+    cursor_ray(&ro, &rd);
+    const glm::dvec3 o(ro), v = glm::normalize(glm::dvec3(rd));
+    RailDrag d;
+    d.active = true;
+    d.rail = id;
+    d.handle = handle;
+    d.before = d.now = *r;
+    d.press_px = glm::vec2((float)mx, (float)my);
+    if (handle < 2) {
+        // Stretch: the moving end slides on the rail's own axis line.
+        const glm::dvec3 u = glm::normalize(r->place.axis);
+        d.d1 = handle ? u : -u;
+        d.grab = alu::rail_end_point(*r, handle);
+        if (!line_param(d.grab, d.d1, o, v, &d.grab_t)) d.grab_t = 0.0;
+        d.targets = alu::rail_end_targets(alu_, *cat, *r, handle);
+        d.value = r->length_mm;
+    } else {
+        // Slide: along the axis and across, in the plane it was laid in.
+        alu::rail_slide_plane(*r, v, &d.d1, &d.d2, &d.n);
+        const glm::dvec3 mid = alu::rail_mid_point(*r);
+        const double den = glm::dot(v, d.n);
+        d.grab = std::abs(den) > 1e-9 ? o + v * (glm::dot(mid - o, d.n) / den) : mid;
+    }
+    // Brackets whose joint this drag could break: warned about while previewed.
+    for (const alu::AluConnector& c : alu_.connectors)
+        if (c.joint_rail_b && (c.joint_rail_a == id || c.joint_rail_b == id)) d.watch.push_back(c.id);
+    rh_ = std::move(d);
+    // The press belongs to the handle: no click-select, no marquee, no gumball.
+    lmb_down_ = false;
+    marquee_ = false;
+    click_pending_ = false;
+    gum_try_ = false;
+    numbuf_.clear();
+    hover_ = -1;
+    hint_ = handle < 2 ? "STRETCH \xC2\xB7 DRAG \xC2\xB7 TYPE A LENGTH \xC2\xB7 ALT FREE \xC2\xB7 ESC RESTORES"
+                       : "SLIDE \xC2\xB7 DRAG \xC2\xB7 SHIFT ONE WAY \xC2\xB7 TYPE AN OFFSET \xC2\xB7 ALT FREE \xC2\xB7 "
+                         "ESC RESTORES";
+}
+
+void App::rail_drag_update() {
+    const alu::AluCatalog* cat = alu_catalog();
+    if (!rh_.active || !cat) return;
+    RailDrag& d = rh_;
+    const alu::AluProfileSpec* spec = cat->profile(d.before.profile);
+    if (!spec) return;
+    double mx = 0, my = 0;
+    cursor_pos(&mx, &my);
+    glm::vec3 ro, rd;
+    cursor_ray(&ro, &rd);
+    const glm::dvec3 o(ro), v = glm::normalize(glm::dvec3(rd));
+    d.typed = !numbuf_.empty() && numbuf_ != "-" && numbuf_ != "." && numbuf_ != "-.";
+    const double typed = d.typed ? std::atof(numbuf_.c_str()) * (double)unit_scale() : 0.0;
+    if (!d.moved) {
+        if (glm::length(glm::vec2((float)mx, (float)my) - d.press_px) < kDragStartPx && !d.typed)
+            return;
+        d.moved = true;
+        // The verts that ride the preview, flagged once: a stretch moves the
+        // rail's end ring (its solid has vertices on its two end planes only)
+        // and the parts on that end; a slide moves the whole rail, its end
+        // parts, the brackets on its ends and the parts mounted on it.
+        cmd_verts_.clear();
+        std::vector<uint32_t> vs;
+        const glm::dvec3 u = glm::normalize(d.before.place.axis);
+        const double ring = d.handle == 1 ? d.before.length_mm : 0.0;
+        auto take = [&](uint32_t id) {
+            for (const auto& [aid, sid] : alu_solids_) {
+                if (aid != id) continue;
+                solid_verts(sid, &vs);
+                cmd_verts_.insert(cmd_verts_.end(), vs.begin(), vs.end());
+            }
+        };
+        for (const auto& [aid, sid] : alu_solids_) {
+            if (aid != d.rail) continue;
+            solid_verts(sid, &vs);
+            for (uint32_t vi : vs) {
+                const double s = glm::dot(glm::dvec3(emesh_.pos[vi]) - d.before.place.origin, u);
+                if (d.handle == 2 || std::abs(s - ring) < 0.05 + 1e-4 * d.before.length_mm)
+                    cmd_verts_.push_back(vi);
+            }
+        }
+        for (const alu::AluConnector& c : alu_.connectors) {
+            if (c.joint_rail_a != d.rail) continue;
+            if (c.joint_rail_b == 0 ? (d.handle == 2 || c.joint_end_a == d.handle) : d.handle == 2)
+                take(c.id);
+        }
+        if (d.handle == 2)
+            for (const alu::AluMount& m : alu_.mounts)
+                if (m.rail == d.rail) take(m.id);
+        backup_ = emesh_;
+        begin_drag_flags(); // one re-upload with the flags; frames after it only set preview_
+    }
+    const bool alt = key_held(window_, GLFW_KEY_LEFT_ALT, GLFW_KEY_RIGHT_ALT, ImGuiKey_LeftAlt,
+                              ImGuiKey_RightAlt);
+    const bool shift = key_held(window_, GLFW_KEY_LEFT_SHIFT, GLFW_KEY_RIGHT_SHIFT,
+                                ImGuiKey_LeftShift, ImGuiKey_RightShift);
+    const double pitch = alu::rail_pitch_mm(*spec);
+    d.lead = 0;
+    if (d.handle < 2) {
+        double t = 0.0;
+        const double raw = line_param(d.grab, d.d1, o, v, &t)
+                               ? d.before.length_mm + (t - d.grab_t)
+                               : d.value; // the axis seen head-on: the last length holds
+        if (d.typed) {
+            d.snap = alu::RailSnap{};
+            d.snap.value = typed;
+        } else {
+            d.snap = alu::pick_end_snap(alu_, *cat, d.before, d.handle, d.targets, raw,
+                                        magnet_mm(last_vp_, last_viewport_, d.grab, d.d1, pitch), alt);
+        }
+        d.value = d.snap.value;
+        d.now = alu::rail_with_length(d.before, d.handle, std::clamp(d.value, 10.0, 1e6));
+        d.snap.mine = alu::rail_end_point(d.now, d.handle);
+        preview_ = glm::translate(glm::mat4(1.0f),
+                                  glm::vec3(d.d1 * (d.now.length_mm - d.before.length_mm)));
+    } else {
+        glm::dvec3 hit = d.grab;
+        const double den = glm::dot(v, d.n);
+        if (std::abs(den) > 1e-9) {
+            const double s = glm::dot(d.grab - o, d.n) / den;
+            if (s > 0.0) hit = o + v * s;
+        }
+        double r1 = glm::dot(hit - d.grab, d.d1), r2 = glm::dot(hit - d.grab, d.d2);
+        d.dominant = std::abs(r2) > std::abs(r1) ? 1 : 0;
+        if (shift) (d.dominant ? r1 : r2) = 0.0; // one way only
+        alu::RailSnap s1, s2;
+        if (d.typed) {
+            // Exact: the typed offset along the way it is being dragged.
+            const double sign = (d.dominant ? r2 : r1) < 0.0 ? -1.0 : 1.0;
+            (d.dominant ? s2 : s1).value = typed * sign;
+        } else {
+            const glm::dvec3 mid = alu::rail_mid_point(d.before);
+            // Across first (with the raw along offset), then along with the
+            // snapped across offset: each direction finds its own target.
+            if (!shift || d.dominant == 1) {
+                const alu::AluRail a1 = alu::rail_moved(d.before, d.d1 * r1);
+                s2 = alu::pick_slide_snap(alu_, *cat, a1, d.d2,
+                                          alu::rail_slide_targets(alu_, *cat, a1, d.d2), r2,
+                                          magnet_mm(last_vp_, last_viewport_, mid, d.d2, pitch), alt);
+            }
+            if (!shift || d.dominant == 0) {
+                const alu::AluRail a2 = alu::rail_moved(d.before, d.d2 * s2.value);
+                s1 = alu::pick_slide_snap(alu_, *cat, a2, d.d1,
+                                          alu::rail_slide_targets(alu_, *cat, a2, d.d1), r1,
+                                          magnet_mm(last_vp_, last_viewport_, mid, d.d1, pitch), alt);
+            }
+        }
+        d.snap = s1;
+        d.snap2 = s2;
+        d.offset = d.d1 * s1.value + d.d2 * s2.value;
+        d.value = d.dominant ? s2.value : s1.value;
+        d.now = alu::rail_moved(d.before, d.offset);
+        preview_ = glm::translate(glm::mat4(1.0f), glm::vec3(d.offset));
+        // The glyph speaks for the way it is being dragged, unless that way
+        // is only on the grid and the other way was pulled onto a target (a
+        // joint the other way merely holds, at zero, says nothing).
+        auto magnetic = [](const alu::RailSnap& s) {
+            return s.kind != alu::RailSnapKind::None && s.kind != alu::RailSnapKind::Grid;
+        };
+        const alu::RailSnap& dom = d.dominant ? d.snap2 : d.snap;
+        const alu::RailSnap& other = d.dominant ? d.snap : d.snap2;
+        const bool other_pulls = magnetic(other) && std::abs(other.value) > 1e-9;
+        d.lead = magnetic(dom) || !other_pulls ? d.dominant : 1 - d.dominant;
+    }
+    const alu::RailSnap* lead = d.lead ? &d.snap2 : &d.snap;
+    // A short pulse when a magnetic target engages (or changes).
+    const bool magnetic =
+        lead->kind != alu::RailSnapKind::None && lead->kind != alu::RailSnapKind::Grid;
+    const int64_t key = magnetic ? ((int64_t)lead->kind << 48) ^ ((int64_t)lead->rail << 24) ^
+                                       (int64_t)std::llround(lead->value * 10.0)
+                                 : 0;
+    if (magnetic && key != d.pulse_key) {
+        d.pulse_t0 = glfwGetTime();
+        d.pulse_at = lead->mine;
+    }
+    d.pulse_key = key;
+    // The command line says what the drag is doing, in the document's unit.
+    const char* word = d.typed ? "TYPED" : alu::rail_snap_name(lead->kind);
+    char buf[200];
+    if (d.handle < 2)
+        std::snprintf(buf, sizeof buf, "RAIL %.1f %s%s%s \xC2\xB7 %s", d.value / unit_scale(),
+                      unit_label(), word[0] ? " \xC2\xB7 " : "", word,
+                      d.typed ? "RELEASE OR ENTER SETS IT" : "TYPE A LENGTH \xC2\xB7 ALT FREE \xC2\xB7 ESC RESTORES");
+    else
+        std::snprintf(buf, sizeof buf, "SLIDE %+.1f %s ALONG %c%s%s \xC2\xB7 %s", d.value / unit_scale(),
+                      unit_label(), axis_letter(d.dominant ? d.d2 : d.d1), word[0] ? " \xC2\xB7 " : "",
+                      word,
+                      d.typed ? "RELEASE OR ENTER SETS IT"
+                              : "SHIFT ONE WAY \xC2\xB7 TYPE AN OFFSET \xC2\xB7 ALT FREE \xC2\xB7 ESC RESTORES");
+    hint_ = buf;
+    if (!numbuf_.empty()) hint_ += "  > " + numbuf_;
+}
+
+void App::rail_drag_finish() {
+    if (!rh_.active) return;
+    const RailDrag d = rh_; // the commit resets rh_
+    if (!d.moved && !d.typed) {
+        // A click on a handle selects its rail, like a click on the rail.
+        reset_transform_state();
+        uint32_t solid = kNone32;
+        for (const auto& [aid, sid] : alu_solids_)
+            if (aid == d.rail) {
+                solid = sid;
+                break;
+            }
+        if (solid == kNone32) return;
+        const bool shift = key_held(window_, GLFW_KEY_LEFT_SHIFT, GLFW_KEY_RIGHT_SHIFT,
+                                    ImGuiKey_LeftShift, ImGuiKey_RightShift);
+        if (sel_kind_ != EditMode::Object) sel_.clear();
+        sel_kind_ = EditMode::Object;
+        auto it = std::find(sel_.begin(), sel_.end(), solid);
+        if (!shift) sel_.assign(1, solid);
+        else if (it != sel_.end()) sel_.erase(it);
+        else sel_.push_back(solid);
+        ++selection_epoch_;
+        return;
+    }
+    if (d.handle < 2 && !(d.value >= 10.0)) {
+        cancel_command(true);
+        hint_ = "RAIL: LENGTH MUST BE \xE2\x89\xA5 10 MM \xC2\xB7 NOT CHANGED";
+        return;
+    }
+    if (d.now.length_mm == d.before.length_mm && d.now.place.origin == d.before.place.origin) {
+        cancel_command(true);
+        hint_ = "RAIL UNCHANGED";
+        return;
+    }
+    const alu::RailSnap& lead = d.lead ? d.snap2 : d.snap;
+    const char* word = d.typed ? "" : alu::rail_snap_name(lead.kind);
+    char label[128];
+    if (d.handle < 2)
+        std::snprintf(label, sizeof label, "RAIL %.1f %s%s%s", d.now.length_mm / unit_scale(),
+                      unit_label(), word[0] ? " \xC2\xB7 " : "", word);
+    else
+        std::snprintf(label, sizeof label, "RAIL SLID %.1f %s%s%s", glm::length(d.offset) / unit_scale(),
+                      unit_label(), word[0] ? " \xC2\xB7 " : "", word);
+    if (!alu_commit_rails({d.now}, label, true)) {
+        const std::string why = hint_;
+        cancel_command(true);
+        hint_ = why;
+    }
+}
+
+void App::rail_drag_enter() {
+    if (!rh_.active) return;
+    rail_drag_update();
+    if (rh_.handle < 2 && rh_.typed && !(rh_.value >= 10.0)) {
+        hint_ = "RAIL: LENGTH MUST BE \xE2\x89\xA5 10 MM";
+        return;
+    }
+    if (!rh_.moved && !rh_.typed) return; // nothing to set yet
+    rail_drag_finish();
+}
+
+void App::draw_rail_handles(ImDrawList* dl) {
+    using namespace theme;
+    Trace trace("rail handle overlay", 1.0);
+    if (alu_cat_state_ != 1 || alu_.rails.empty()) return;
+    if (!rh_.active && (cmd_ != Cmd::None || cad_mode_ || workshop_bound_ || sketch_active_ ||
+                        edit_mode_ != EditMode::Object || gum_.kind != 0))
+        return;
+    const double now = glfwGetTime();
+    // Which rails show handles: the dragged one; else the selected ones, the
+    // one under the pointer and the one whose handle is hot.
+    std::vector<uint32_t> show;
+    auto add = [&](uint32_t id) {
+        if (id && alu_.rail(id) && std::find(show.begin(), show.end(), id) == show.end())
+            show.push_back(id);
+    };
+    if (rh_.active) {
+        add(rh_.rail);
+    } else {
+        if (sel_kind_ == EditMode::Object)
+            for (uint32_t s : sel_) add(alu_of_solid(s));
+        add(rh_hover_rail_);
+        add(rh_hot_rail_);
+    }
+    if (show.empty()) return;
+    // The hot handle grows under the pointer (about 90 ms), the held one stays big.
+    const int64_t key = rh_.active ? (int64_t)rh_.rail * 4 + rh_.handle
+                        : rh_hot_rail_ ? (int64_t)rh_hot_rail_ * 4 + rh_hot_handle_
+                                       : -1;
+    const float dt = (float)std::clamp(now - rh_grow_t_, 0.0, 0.1);
+    rh_grow_t_ = now;
+    if (key != rh_grow_key_) rh_grow_ = 0.0f;
+    rh_grow_key_ = key;
+    rh_grow_ = rh_.active ? 1.0f : std::min(1.0f, rh_grow_ + dt / 0.09f);
+    const float grow = rh_grow_ * rh_grow_ * (3.0f - 2.0f * rh_grow_);
+
+    auto px = [&](const glm::dvec3& p, glm::vec2* out) {
+        return project_px(last_vp_, last_viewport_, glm::vec3(p), out);
+    };
+    // Handles sit on light rails and on the dark canvas alike: every mark has
+    // a dark rim, every word a solid neutral plate (DESIGN.md: solid, no tint).
+    const ImU32 rim = u32(BG_CANVAS);
+    auto plate_text = [&](ImVec2 at, ImU32 col, const char* text) {
+        const ImVec2 ts = ImGui::CalcTextSize(text);
+        dl->AddRectFilled(ImVec2(at.x - 4, at.y - 2), ImVec2(at.x + ts.x + 4, at.y + ts.y + 2),
+                          u32(BG_PANEL), 3.0f);
+        dl->AddText(at, col, text);
+    };
+    // An arrow stub from p along screen direction s (unit), starting r px out.
+    auto stub = [&](const glm::vec2& p, glm::vec2 s, float r, float len, ImU32 c, float w) {
+        const glm::vec2 a = p + s * r, b = p + s * (r + len);
+        const glm::vec2 n(-s.y, s.x);
+        const ImVec2 h1(b.x - s.x * 4.5f + n.x * 3.5f, b.y - s.y * 4.5f + n.y * 3.5f);
+        const ImVec2 h2(b.x - s.x * 4.5f - n.x * 3.5f, b.y - s.y * 4.5f - n.y * 3.5f);
+        for (int pass = 0; pass < 2; ++pass) {
+            const ImU32 col = pass ? c : rim;
+            const float wid = pass ? w : w + 2.0f;
+            dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), col, wid);
+            dl->AddLine(ImVec2(b.x, b.y), h1, col, wid);
+            dl->AddLine(ImVec2(b.x, b.y), h2, col, wid);
+        }
+    };
+    auto screen_dir = [&](const glm::dvec3& p, const glm::dvec3& d, glm::vec2* out) {
+        glm::vec2 a, b;
+        if (!px(p, &a) || !px(p + d * 10.0, &b) || glm::length(b - a) < 1e-3f) return false;
+        *out = glm::normalize(b - a);
+        return true;
+    };
+    glm::vec3 ro, rd;
+    cursor_ray(&ro, &rd);
+    for (uint32_t id : show) {
+        const bool dragging = rh_.active && id == rh_.rail;
+        const alu::AluRail& r = dragging ? rh_.now : *alu_.rail(id);
+        uint32_t solid = kNone32;
+        for (const auto& [aid, sid] : alu_solids_)
+            if (aid == id) {
+                solid = sid;
+                break;
+            }
+        const bool selected = solid != kNone32 && sel_kind_ == EditMode::Object &&
+                              std::find(sel_.begin(), sel_.end(), solid) != sel_.end();
+        const float base_a = selected || dragging || id == rh_hot_rail_ ? 1.0f : 0.8f;
+        const glm::dvec3 u = glm::normalize(r.place.axis);
+        const C ucol = axis_color(u);
+        // End handles: a disc on each end face and an arrow out along the axis,
+        // in the gumball colour of that axis.
+        for (int h = 0; h < 2; ++h) {
+            if (dragging && rh_.handle != h) continue; // only the held handle while dragging
+            const bool hot = dragging || (id == rh_hot_rail_ && rh_hot_handle_ == h);
+            const glm::dvec3 p3 = alu::rail_end_point(r, h);
+            glm::vec2 p, s;
+            if (!px(p3, &p)) continue;
+            const float rad = 4.5f + (hot ? 3.5f * grow : 0.0f);
+            const ImU32 col = u32a(ucol, hot ? 1.0f : base_a);
+            if (screen_dir(p3, h ? u : -u, &s))
+                stub(p, s, rad + 3.0f, 10.0f + (hot ? 6.0f * grow : 0.0f), col, hot ? 2.0f : 1.5f);
+            dl->AddCircleFilled(ImVec2(p.x, p.y), rad + 2.0f, rim, 24);
+            dl->AddCircleFilled(ImVec2(p.x, p.y), rad, col, 24);
+            if (hot && !rh_.active) {
+                char cap[48];
+                std::snprintf(cap, sizeof cap, "STRETCH  %.1f %s", r.length_mm / unit_scale(), unit_label());
+                plate_text(ImVec2(p.x + 14.0f, p.y + 10.0f), u32(MUTE), cap);
+            }
+        }
+        // Body handle: a diamond at the middle and arrows the ways it slides.
+        if (!(dragging && rh_.handle != 2)) {
+            const bool hot = dragging || (id == rh_hot_rail_ && rh_hot_handle_ == 2);
+            const glm::dvec3 p3 = alu::rail_mid_point(r);
+            glm::vec2 p;
+            if (px(p3, &p)) {
+                glm::dvec3 d1 = rh_.d1, d2 = rh_.d2;
+                if (!dragging) alu::rail_slide_plane(r, glm::dvec3(rd), &d1, &d2, nullptr);
+                const float rad = 5.0f + (hot ? 3.5f * grow : 0.0f);
+                const float a = hot ? 1.0f : base_a;
+                const float len = 9.0f + (hot ? 5.0f * grow : 0.0f);
+                for (const glm::dvec3& dd : {d1, d2}) {
+                    glm::vec2 s;
+                    if (!screen_dir(p3, dd, &s)) continue;
+                    const ImU32 c = u32a(axis_color(dd), a);
+                    stub(p, s, rad + 3.0f, len, c, hot ? 2.0f : 1.5f);
+                    stub(p, -s, rad + 3.0f, len, c, hot ? 2.0f : 1.5f);
+                }
+                const float e = rad + 2.0f;
+                dl->AddQuadFilled(ImVec2(p.x, p.y - e), ImVec2(p.x + e, p.y), ImVec2(p.x, p.y + e),
+                                  ImVec2(p.x - e, p.y), rim);
+                dl->AddQuadFilled(ImVec2(p.x, p.y - rad), ImVec2(p.x + rad, p.y), ImVec2(p.x, p.y + rad),
+                                  ImVec2(p.x - rad, p.y), u32a(INK, a));
+                if (hot && !rh_.active) plate_text(ImVec2(p.x + 16.0f, p.y + 10.0f), u32(MUTE), "SLIDE");
+            }
+        }
+    }
+    if (!rh_.active || !rh_.moved) return;
+
+    // --- the drag: what it snapped to, the pulse, the live readout -------------
+    const RailDrag& d = rh_;
+    const ImU32 snap_c = u32(BLUE); // the snap ladder's colour
+    auto glyph = [&](const alu::RailSnap& s) {
+        if (s.kind == alu::RailSnapKind::None) return;
+        glm::vec2 q;
+        if (!px(s.mine, &q)) return;
+        const ImVec2 p(q.x, q.y);
+        // The line back to what it lines up with (when that is not right here).
+        glm::vec2 t;
+        if (s.kind != alu::RailSnapKind::Grid && px(s.at, &t) && glm::length(t - q) > 6.0f) {
+            const float len = glm::length(t - q);
+            const ImU32 faint = (snap_c & 0x00ffffffu) | 0xb0000000u;
+            for (float a = 0.0f; a < len; a += 9.0f) {
+                const float b = std::min(a + 5.0f, len);
+                const glm::vec2 pa = q + (t - q) * (a / len), pb = q + (t - q) * (b / len);
+                dl->AddLine(ImVec2(pa.x, pa.y), ImVec2(pb.x, pb.y), faint, 1.0f);
+            }
+            dl->AddCircleFilled(ImVec2(t.x, t.y), 2.5f, snap_c);
+        }
+        switch (s.kind) {
+            case alu::RailSnapKind::End:
+                dl->AddRect(ImVec2(p.x - 5, p.y - 5), ImVec2(p.x + 5, p.y + 5), snap_c, 0.0f, 0, 2.0f);
+                break;
+            case alu::RailSnapKind::Mid:
+                dl->AddTriangle(ImVec2(p.x, p.y - 6), ImVec2(p.x - 6, p.y + 5), ImVec2(p.x + 6, p.y + 5),
+                                snap_c, 2.0f);
+                break;
+            case alu::RailSnapKind::Joint: // a stem butting onto a face
+                dl->AddLine(ImVec2(p.x - 7, p.y + 5), ImVec2(p.x + 7, p.y + 5), snap_c, 2.0f);
+                dl->AddLine(ImVec2(p.x, p.y - 6), ImVec2(p.x, p.y + 5), snap_c, 2.0f);
+                break;
+            case alu::RailSnapKind::Face:
+                dl->AddRectFilled(ImVec2(p.x - 3.5f, p.y - 3.5f), ImVec2(p.x + 3.5f, p.y + 3.5f), snap_c);
+                break;
+            case alu::RailSnapKind::Slot: // the two lips of a T-slot over its cavity
+                dl->AddLine(ImVec2(p.x - 6, p.y - 5), ImVec2(p.x - 2, p.y - 5), snap_c, 2.0f);
+                dl->AddLine(ImVec2(p.x + 2, p.y - 5), ImVec2(p.x + 6, p.y - 5), snap_c, 2.0f);
+                dl->AddRect(ImVec2(p.x - 5, p.y - 2), ImVec2(p.x + 5, p.y + 5), snap_c, 0.0f, 0, 1.5f);
+                break;
+            case alu::RailSnapKind::Rect:
+                dl->AddRect(ImVec2(p.x - 7, p.y - 4.5f), ImVec2(p.x + 7, p.y + 4.5f), snap_c, 0.0f, 0, 1.5f);
+                break;
+            case alu::RailSnapKind::Grid:
+                dl->AddLine(ImVec2(p.x - 5, p.y), ImVec2(p.x + 6, p.y), snap_c, 1.5f);
+                dl->AddLine(ImVec2(p.x, p.y - 5), ImVec2(p.x, p.y + 6), snap_c, 1.5f);
+                break;
+            default: // TRACK
+                dl->AddCircleFilled(p, 2.5f, snap_c);
+                break;
+        }
+        // The word, boxed like the snap ladder's, on a solid plate.
+        const char* nm = alu::rail_snap_name(s.kind);
+        if (nm[0]) {
+            const ImVec2 ts = ImGui::CalcTextSize(nm);
+            const ImVec2 t0(p.x + 12, p.y - 24);
+            const ImVec2 lo(t0.x - 4, t0.y - 2), hi(t0.x + ts.x + 4, t0.y + ts.y + 2);
+            dl->AddRectFilled(lo, hi, u32(BG_CANVAS));
+            dl->AddRect(lo, hi, snap_c, 0.0f, 0, 1.0f);
+            dl->AddText(t0, snap_c, nm);
+        }
+    };
+    if (!d.typed) {
+        const alu::RailSnap& lead = d.lead ? d.snap2 : d.snap;
+        glyph(lead);
+        // The other way of a slide only speaks when it was pulled somewhere.
+        const alu::RailSnap& other = d.lead ? d.snap : d.snap2;
+        if (d.handle == 2 && other.kind != alu::RailSnapKind::None &&
+            other.kind != alu::RailSnapKind::Grid && std::abs(other.value) > 1e-9)
+            glyph(other);
+    }
+    // The pulse: one ring that opens and fades when a target engages.
+    const double age = now - d.pulse_t0;
+    if (age >= 0.0 && age < 0.28) {
+        glm::vec2 q;
+        if (px(d.pulse_at, &q)) {
+            const float k = (float)(age / 0.28);
+            dl->AddCircle(ImVec2(q.x, q.y), 6.0f + 16.0f * k, u32a(BLUE, 0.9f * (1.0f - k)), 32,
+                          2.0f * (1.0f - k) + 0.75f);
+        }
+    }
+    // Brackets the drag would unseat say so where they sit.
+    if (const alu::AluCatalog* cat = alu_catalog())
+        for (uint32_t cid : d.watch)
+            for (const alu::AluConnector& c : alu_.connectors) {
+                if (c.id != cid) continue;
+                const alu::AluRail* ra = c.joint_rail_a == d.rail ? &d.now : alu_.rail(c.joint_rail_a);
+                const alu::AluRail* rb = c.joint_rail_b == d.rail ? &d.now : alu_.rail(c.joint_rail_b);
+                const alu::AluProfileSpec* sb = rb ? cat->profile(rb->profile) : nullptr;
+                if (!ra || !rb || !sb || alu::joint_holds(*ra, c.joint_end_a, *rb, *sb)) continue;
+                glm::vec2 q;
+                if (px(alu::rail_end_point(*ra, c.joint_end_a), &q))
+                    plate_text(ImVec2(q.x + 12.0f, q.y + 8.0f), u32(RED), "JOINT GONE");
+            }
+    // The live readout beside the held handle: what it is, and the number.
+    {
+        const glm::dvec3 at = d.handle < 2 ? alu::rail_end_point(d.now, d.handle) : alu::rail_mid_point(d.now);
+        glm::vec2 q;
+        if (px(at, &q)) {
+            char cap[32], num[32];
+            if (d.handle < 2) {
+                std::snprintf(cap, sizeof cap, "LENGTH %s", unit_label());
+                std::snprintf(num, sizeof num, "%.1f", d.value / unit_scale());
+            } else {
+                std::snprintf(cap, sizeof cap, "SLIDE %c %s", axis_letter(d.dominant ? d.d2 : d.d1), unit_label());
+                std::snprintf(num, sizeof num, "%+.1f", d.value / unit_scale());
+            }
+            ImFont* big = ui_.mono_big();
+            const ImVec2 cs = ImGui::CalcTextSize(cap);
+            const ImVec2 ns = big->CalcTextSizeA(42.0f, 1e9f, 0.0f, num);
+            const ImVec2 rp(q.x + 22, q.y + 16);
+            dl->AddRectFilled(ImVec2(rp.x - 8, rp.y - 5),
+                              ImVec2(rp.x + std::max(cs.x, ns.x) + 8, rp.y + 14 + ns.y + 2), u32(BG_PANEL), 3.0f);
+            dl->AddText(ImVec2(rp.x + 2, rp.y), u32(MUTE), cap);
+            dl->AddText(big, 42.0f, ImVec2(rp.x, rp.y + 14), u32(INK), num);
+        }
+    }
 }
 
 } // namespace photon

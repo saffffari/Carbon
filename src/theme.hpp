@@ -20,16 +20,18 @@ constexpr C rgb(int r, int g, int b, float a = 1.0f) {
 
 // NEUTRAL GREY monoramp, near-black. Panels are SOLID; structure comes from
 // one hairline and value steps, never from borders around every control.
-inline constexpr C BG_CANVAS  = rgb(0x0a, 0x0a, 0x0a); // input wells, deepest fill
-inline constexpr C BG_WELL    = rgb(0x0d, 0x0d, 0x0d); // menu bar, popups (house void)
-inline constexpr C BG_PANEL   = rgb(0x12, 0x12, 0x12);          // solid panel fill
-inline constexpr C BG_RAISED  = rgb(0x1c, 0x1c, 0x1c); // flat buttons, inactive strokes
-inline constexpr C BG_HOVER   = rgb(0x27, 0x27, 0x27);          // hover / active segment
-inline constexpr C HAIRLINE   = rgb(0x24, 0x24, 0x24);          // the one border weight
-// Viewport clear in LINEAR HDR, chosen so the ACES tonemap lands on the house
-// #0d0d0d on screen instead of crushing to pure black.
-inline constexpr float BG_VIEWPORT_LINEAR = 0.0105f;
-inline constexpr C MUTE       = rgb(0x76, 0x76, 0x76); // secondary text
+inline constexpr C BG_CANVAS  = rgb(0x05, 0x05, 0x05); // input wells, deepest fill
+inline constexpr C BG_WELL    = rgb(0x0d, 0x0d, 0x0d); // menu bar, popups (the house grey)
+inline constexpr C BG_PANEL   = rgb(0x0d, 0x0d, 0x0d); // solid panel fill: the frame around the stage
+inline constexpr C BG_RAISED  = rgb(0x16, 0x16, 0x16); // pressed / active segment
+inline constexpr C BG_HOVER   = rgb(0x1c, 0x1c, 0x1c); // hover
+inline constexpr C HAIRLINE   = rgb(0x1a, 0x1a, 0x1a); // the one border weight
+// Viewport clear in LINEAR HDR, chosen so the ACES tonemap lands near #050505
+// on screen: a step below the panels, so the model sits on a darker stage
+// than the chrome around it (never pure black).
+inline constexpr float BG_VIEWPORT_LINEAR = 0.0051f;
+inline constexpr C MUTE       = rgb(0x6c, 0x6c, 0x6c); // secondary text
+inline constexpr C FAINT      = rgb(0x3a, 0x3a, 0x3a); // disabled glyphs, idle outlines
 inline constexpr C INK        = rgb(0xf2, 0xf2, 0xf2); // lines, text, object mode
 inline constexpr C ORANGE     = rgb(0xff, 0x7a, 0x2e); // selection + face mode (lifted TE orange)
 inline constexpr C BLUE       = rgb(0x2f, 0x8f, 0xdd); // snap glyphs, point mode
@@ -46,6 +48,12 @@ inline ImVec4 lin(C c) {
     return ImVec4(srgb_to_linear(c.r), srgb_to_linear(c.g), srgb_to_linear(c.b), c.a);
 }
 inline ImU32 u32(C c) { return ImGui::ColorConvertFloat4ToU32(lin(c)); }
+// The same colour at another opacity, as an ImGui text colour.
+inline ImVec4 lin_a(C c, float a) {
+    ImVec4 v = lin(c);
+    v.w = a;
+    return v;
+}
 // Same color at another opacity (UI fills over the viewport).
 inline ImU32 u32a(C c, float a) {
     ImVec4 v = lin(c);

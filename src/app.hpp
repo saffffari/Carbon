@@ -1,5 +1,6 @@
 #pragma once
 #include "alu/doc.hpp"
+#include "alu/drag.hpp"
 #include "blender_export.hpp"
 #include "camera.hpp"
 #include "edit_mesh.hpp"
@@ -30,6 +31,8 @@
 #include "vk_context.hpp"
 
 #include <atomic>
+#include <cstdint>
+#include <map>
 #include <future>
 #include <array>
 #include <functional>
@@ -65,6 +68,7 @@ enum class Cmd {
     Chamfer, Hole, Inset, Union, Subtract, Intersect, Mirror, Split,
     LinPattern, CircPattern,
     SkLine, SkRect, SkCircle, SkSlot, SkArc, SkOffset, SkTrim, Extrude,
+    SkSpline, SkPolygon, SkFillet, SkProject,
     FrRail, FrBracket, FrMount, FrConnect, FrGap,
     SkPlane,
     Cad // an exact-timeline tool (editor_cad.cpp); the tool itself is cad_tool_
@@ -85,6 +89,9 @@ enum class CadTool {
 // orbit camera, the OP-1 HUD, and the frame loop. A CLI arg or drag-and-drop
 // opens a model. Built as a lightweight default opener for STEP/STL/OBJ/PLY
 // that can also nudge geometry (tab-cycled edit modes, Rhino-style commands).
+namespace icons { enum class Icon : uint8_t; }
+void draw_icon_sheet(); // CARBON_ICON_SHEET=1: every glyph, for review (app_toolbar.cpp)
+
 class App {
 public:
     // autoshot: render a few frames, save one PNG, then exit (headless smoke test).
@@ -214,6 +221,7 @@ private:
     // Re-derive GPU data from the EditMesh (render soup + feature edges) after
     // any geometry or topology change.
     void rebuild_render_data();
+    void rebuild_solid_runs(); // solid -> index runs for the selection / hover tint
 
     // --- editor (editor.cpp) -------------------------------------------------
     void update_editor(int fb_w, int fb_h);   // hover + snap + clicks + preview
@@ -339,6 +347,8 @@ private:
     EditMesh emesh_;                      // CAD source of truth
     Mesh mesh_;                           // derived render soup (uploaded)
     std::vector<uint32_t> render_tri_src_; // render tri -> EditMesh tri (picking)
+    std::vector<std::vector<glm::uvec2>> solid_runs_; // solid -> its index runs (tints)
+    std::vector<glm::uvec2> tint_runs_;               // scratch for one tint draw
     std::vector<uint32_t> vert_src_;       // render vert -> EditMesh vert (flags)
     std::vector<uint32_t> feature_verts_;  // grabbable corners (point mode)
     SnapEngine snap_;
@@ -430,6 +440,56 @@ private:
     bool set_frame_function(uint32_t solid, const std::string& function); // tag, one undo step
     bool alu_mount_seat(const alu::AluMount& m, glm::dmat4* out) const;
     void solid_verts(uint32_t solid, std::vector<uint32_t>* out) const;
+    // Rail edits (a handle drag, a retyped length, GAP) through one record
+    // path: alu::plan_rail_edit says what follows, the solids move through
+    // the geometry boundary, records and mesh publish as one undo step.
+    bool alu_commit_rails(const std::vector<alu::AluRail>& edited, const std::string& label,
+                          bool keep_selection);
+
+    // --- rail handles (editor_frame.cpp, ALUFRAME.md "Handles") ---------------
+    // A selected rail, and any rail under the pointer, shows a handle at each
+    // end (stretch along its axis) and one on its body (slide along it and
+    // across the plane it was laid in). Like the gumball this needs no
+    // command: LMB grabs, the flagged verts ride preview_ on the GPU (records
+    // are untouched until release), a typed number is exact, Escape restores.
+    struct RailDrag {
+        bool active = false;    // a handle is held
+        bool moved = false;     // past the drag threshold: the preview runs
+        uint32_t rail = 0;      // alu id of the dragged rail
+        int handle = 0;         // 0 start end, 1 far end, 2 body
+        glm::vec2 press_px{0.0f};
+        glm::dvec3 grab{0.0};   // end: the end point; body: where the ray met the slide plane
+        double grab_t = 0.0;    // end: pointer parameter along the axis at the press
+        glm::dvec3 d1{0.0}, d2{0.0}, n{0.0}; // end: d1 = outward axis; body: slide plane
+        alu::AluRail before, now; // the record at the press, and as previewed now
+        std::vector<alu::RailSnap> targets; // end drag: fixed for the whole drag
+        alu::RailSnap snap, snap2;          // what the preview landed on (body: along, across)
+        double value = 0.0;     // end: length; body: offset along the dominant direction
+        int dominant = 0;       // body: 0 along d1, 1 along d2
+        int lead = 0;           // which snap the glyph, the pulse and the words show (0 snap, 1 snap2)
+        bool typed = false;     // the value came from numbuf_
+        glm::dvec3 offset{0.0}; // body: applied displacement
+        double pulse_t0 = -1e9; // a magnetic snap engaged: when, and where
+        glm::dvec3 pulse_at{0.0};
+        int64_t pulse_key = 0;
+        std::vector<uint32_t> watch; // brackets whose joint this drag can break
+    };
+    RailDrag rh_;
+    bool rh_try_ = false;       // LMB pressed with no command: grab a handle if one is hot
+    bool rh_release_ = false;   // LMB released during a handle drag
+    uint32_t rh_hot_rail_ = 0;  // handle under the pointer (none: 0)
+    int rh_hot_handle_ = -1;
+    uint32_t rh_hover_rail_ = 0; // rail whose handles show because the pointer is on it
+    float rh_grow_ = 0.0f;      // 0..1: the hot handle growing under the pointer
+    int64_t rh_grow_key_ = -1;
+    double rh_grow_t_ = 0.0;
+    bool rail_handles_own_selection() const; // only rails selected: handles replace the gumball
+    void update_rail_handles();              // hover, grab, live drag, release (update_editor)
+    void rail_drag_begin(uint32_t rail, int handle);
+    void rail_drag_update();
+    void rail_drag_finish();
+    void rail_drag_enter();                  // Enter during a drag commits it
+    void draw_rail_handles(struct ImDrawList* dl);
 
     // --- sketch state (editor_sketch.cpp) --------------------------------------
     // A lightweight profile on a work plane — NOT a sketch workbench. The
@@ -482,6 +542,37 @@ private:
     uint64_t sk_report_stamp_ = ~0ull;       // sk_ edit counter the report belongs to
     uint64_t sk_stamp_ = 0;                  // bumps on every sketch change
     uint32_t sk_edit_feature_ = 0;           // feature whose sketch is open (0: new)
+    // A constraint button pressed with nothing fitting selected: the next
+    // picks complete it (RelationKind value, -1 none).
+    int sk_arm_ = -1;
+    bool sk_try_armed(int kind);             // apply `kind` to the selection if it fits
+    // The tools that came with arcs and splines (editor_sketch.cpp, end).
+    bool sk_arc_tangent_ = false;            // the arc continues a line, tangent to it
+    uint32_t sk_arc_from_point_ = sketch::kNone, sk_arc_from_line_ = sketch::kNone;
+    glm::dvec2 sk_arc_dir_{1.0, 0.0};
+    std::vector<glm::dvec2> sk_spline_pts_;  // fit points clicked so far
+    std::vector<uint32_t> sk_spline_snap_;   // ...and the sketch point each landed on
+    int sk_polygon_sides_ = 6;
+    double sk_fillet_radius_ = 0.0;          // 0: a fifth of the shorter side
+    sketch::Ref sk_drag_ref_;                // what a press in an idle sketch grabbed
+    bool sk_drag_armed_ = false, sk_dragging_ = false, sk_drag_moved_ = false;
+    glm::dvec2 sk_drag_last_{0.0};
+    uint32_t sk_chain_start_ = sketch::kNone; // first point of a line chain that went through an arc
+    bool sk_chain_after_arc_ = false;         // the line continues from an arc: Enter keeps it open
+    void sk_commit_open_line();               // what the line tool has drawn, as open lines
+    void sk_arc_click(const glm::dvec2& p, uint32_t on_point);
+    bool sk_arc_from_line();
+    void sk_spline_click(const glm::dvec2& p, uint32_t on_point);
+    void sk_spline_finish(bool closed);
+    void sk_polygon_click(const glm::dvec2& p, uint32_t on_point);
+    uint32_t sk_corner_at(glm::vec2 cursor) const;
+    void sk_fillet_click();
+    uint32_t sk_entity_at(glm::vec2 cursor, glm::dvec2* at) const;
+    void sk_trim_click();
+    void sk_project_click();
+    void sketch_drag_update();
+    glm::dvec2 sketch_cursor_raw() const;
+    void draw_sketch_tool_preview(struct ImDrawList* dl);
     // Polyline bookkeeping until the path is finished: which clicks landed on
     // an existing sketch point, which segments were typed or ortho-locked.
     std::vector<uint32_t> sketch_pts_snap_;  // per vertex: existing point id or kNone
@@ -499,7 +590,9 @@ private:
     bool sketch_has_content() const;
     void sk_push_undo();
     bool sk_undo();
-    sketch::Ref sk_pick(glm::vec2 cursor, uint32_t* relation = nullptr) const;
+    // What the pointer is on: a relation glyph (relation set), else a point,
+    // else an entity. glyphs = false skips the glyphs (a drag grabs geometry).
+    sketch::Ref sk_pick(glm::vec2 cursor, uint32_t* relation = nullptr, bool glyphs = true) const;
     bool sk_apply(const sketch::Relation& relation);     // add + solve, hint on refusal
     bool sk_apply_text(const std::string& row);
     bool sk_set_value(uint32_t relation, double value_mm_or_deg);
@@ -634,7 +727,8 @@ private:
     void tree_start_hold();
     bool tree_commit_hold();
     void draw_tree_panel();
-    void draw_tree_overlay();
+    void draw_tree_overlay(); // link glyphs in the viewport
+    void draw_tree_strip();   // where you are and how the selected part is held (sidebar)
     alu::JValue tree_status_json();
     glm::mat4 preview_{1.0f};
     bool preview_active_ = false;
@@ -750,6 +844,14 @@ private:
     bool panning_ = false;
     double last_x_ = 0.0, last_y_ = 0.0;
     double last_rclick_time_ = -1e9;
+    // A right click that does not drag (and is not the first of a double
+    // click) opens the viewport's context menu a moment after release.
+    double rmb_press_t_ = -1e9, rmb_press_x_ = 0.0, rmb_press_y_ = 0.0;
+    bool rmb_dragged_ = false, rmb_double_ = false;
+    bool ctx_menu_armed_ = false;
+    double ctx_menu_t_ = 0.0;
+    float ctx_menu_x_ = 0.0f, ctx_menu_y_ = 0.0f;
+    void draw_context_menu();
     double last_rclick_x_ = 0.0, last_rclick_y_ = 0.0;
 
     bool pivot_pick_pending_ = false;
@@ -797,6 +899,7 @@ private:
     std::array<char, 256> cad_line_{};         // the command line
     bool cad_line_focus_ = false;              // Space put the cursor there
     bool cad_line_open_ = false;
+    int cad_line_open_frame_ = 0; // frame it was summoned (focus lands a frame later)
     int cad_line_pick_ = 0;                    // highlighted completion
     std::string cad_last_command_;
     std::vector<std::string> cad_history_;
@@ -839,7 +942,22 @@ private:
     bool cad_place_point(glm::dvec3* out) const;
     bool cad_value(double* out, cad::Dim dim);
     bool run_command(const std::string& text);
+    double cad_height_at_cursor() const; // along the base normal, for sizing a primitive
+    bool cad_size_by_click();            // a click sizes a box / cylinder / sphere
+    glm::dvec3 cad_size_anchor_{0.0};    // the last sizing click (heights are measured above it)
     void draw_cad_ui();
+    // --- toolbar and prompt (app_toolbar.cpp) -------------------------------------------
+    static constexpr float kBottomBar = 34.0f; // timeline + prompt + command line, docked at the bottom
+    void draw_tool_palette();   // every tool as a glyph, at the top of the sidebar
+    void draw_extrude_options(); // the running extrude's modes, under the tools
+    bool prompt_line(std::string* text, float* alpha, bool* running);
+    bool toolbar_button(const char* id, icons::Icon icon, bool active, bool enabled, const char* tip,
+                        const char* key);
+    bool verb_running(const std::string& verb) const;
+    void toolbar_run(const std::string& verb);
+    std::map<std::string, int> toolbar_pick_; // which member of a tool group the button shows
+    std::string hint_last_;                   // the prompt line fades a result after a while
+    double hint_t0_ = 0.0;
     void draw_cad_browser();
     void draw_cad_editor();
     void draw_cad_overlay(struct ImDrawList* dl);

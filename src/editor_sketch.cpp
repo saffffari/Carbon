@@ -7,6 +7,7 @@
 // result, stays a fixed loop beside them. Nothing here mutates committed
 // geometry until Extrude lowers the sketch to a feature (editor_part.cpp).
 #include "app.hpp"
+#include "ui_icons.hpp"
 #include "sketch_snap.hpp"
 #include "theme.hpp"
 
@@ -14,6 +15,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 
@@ -97,46 +99,14 @@ char relation_key(sketch::RelationKind kind) {
         case RelationKind::Angle: return 'A';
         case RelationKind::Diameter: return 'D';
         case RelationKind::Radius: return 'R';
+        case RelationKind::Tangent: return 'G';
+        case RelationKind::Concentric: return 'O';
+        case RelationKind::Midpoint: return 'M';
+        case RelationKind::Symmetric: return 'S';
+        case RelationKind::Fix: return 'J';
+        case RelationKind::Collinear: return 'I';
     }
     return 0;
-}
-
-std::string chip_label(const sketch::Sketch& sk, const sketch::Relation& r, float unit_scale,
-                       const char* unit) {
-    using sketch::RelationKind;
-    char buf[96];
-    const sketch::Entity* ea =
-        r.a.type == sketch::Ref::Type::Entity ? sk.entity(r.a.id) : nullptr;
-    switch (r.kind) {
-        case RelationKind::Coincident: return "COINCIDENT";
-        case RelationKind::Horizontal: return "HORIZONTAL";
-        case RelationKind::Vertical: return "VERTICAL";
-        case RelationKind::Parallel: return "PARALLEL";
-        case RelationKind::Perpendicular: return "PERPENDICULAR";
-        case RelationKind::Equal: return "EQUAL";
-        case RelationKind::Distance:
-            std::snprintf(buf, sizeof buf, "%s %.2f %s", r.b.valid() ? "DISTANCE" : "LENGTH",
-                          r.value / unit_scale, unit);
-            return buf;
-        case RelationKind::DistanceX:
-            std::snprintf(buf, sizeof buf, "X %.2f %s", r.value / unit_scale, unit);
-            return buf;
-        case RelationKind::DistanceY:
-            std::snprintf(buf, sizeof buf, "Y %.2f %s", r.value / unit_scale, unit);
-            return buf;
-        case RelationKind::Angle:
-            std::snprintf(buf, sizeof buf, "ANGLE %.1f\xC2\xB0", r.value);
-            return buf;
-        case RelationKind::Diameter:
-            std::snprintf(buf, sizeof buf, "%s %.2f %s",
-                          ea && ea->kind == sketch::EntityKind::Slot ? "WIDTH" : "DIAMETER",
-                          r.value / unit_scale, unit);
-            return buf;
-        case RelationKind::Radius:
-            std::snprintf(buf, sizeof buf, "RADIUS %.2f %s", r.value / unit_scale, unit);
-            return buf;
-    }
-    return "";
 }
 
 } // namespace
@@ -150,6 +120,10 @@ bool App::is_sketch_cmd(Cmd c) {
         case Cmd::SkArc:
         case Cmd::SkOffset:
         case Cmd::SkTrim:
+        case Cmd::SkSpline:
+        case Cmd::SkPolygon:
+        case Cmd::SkFillet:
+        case Cmd::SkProject:
         case Cmd::Extrude:
         case Cmd::SkPlane:
             return true;
@@ -182,6 +156,7 @@ void App::sketch_clear() {
     extrude_through_ = false;
     plane_hover_axis_ = plane_hover_face_ = -1;
     sk_escape_armed_ = -1e9;
+    sk_arm_ = -1;
     ++sk_stamp_;
 }
 
@@ -397,8 +372,7 @@ void App::start_sketch_command(Cmd c) {
             sketch_clear();
             cmd_ = c;
             cmd_stage_ = 0;
-            hint_ = std::string("SKETCH: CLICK XY / XZ / YZ OR A FLAT FACE \xC2\xB7 TYPE AN OFFSET ") +
-                    unit_label() + " FIRST";
+            hint_ = "SKETCH: PICK A PLANE OR A FLAT FACE";
             return;
         case Cmd::SkLine:
             cmd_ = c;
@@ -408,9 +382,10 @@ void App::start_sketch_command(Cmd c) {
                 sketch_pts_len_.clear();
                 sketch_pts_ortho_.clear();
                 sketch_pts_arc_ = false;
+                sk_chain_start_ = sketch::kNone;
+                sk_chain_after_arc_ = false;
             }
-            hint_ = sketch_path_construction_ ? "REFERENCE: CLICK POINTS \xC2\xB7 LENGTH + ENTER \xC2\xB7 ENTER FINISHES" :
-                    "LINE: CLICK POINTS \xC2\xB7 LENGTH + ENTER \xC2\xB7 SHIFT ORTHO";
+            hint_ = sketch_path_construction_ ? "CONSTRUCTION LINE: CLICK POINTS" : "LINE: CLICK POINTS";
             return;
         case Cmd::SkRect:
             cmd_ = c;
@@ -428,13 +403,39 @@ void App::start_sketch_command(Cmd c) {
             hint_ = "SLOT: CLICK START OF CENTERLINE";
             return;
         case Cmd::SkArc:
-            if (sketch_pts_.empty()) {
-                hint_ = "ARC CONTINUES A POLYLINE \xE2\x80\x94 START WITH L";
+            // While a line is being drawn, A makes the next segment a tangent arc.
+            if (cmd_ == Cmd::SkLine && sketch_pts_.size() >= 2 && sk_arc_from_line()) return;
+            sketch_pts_.clear();
+            sk_arc_tangent_ = false;
+            cmd_ = c;
+            cmd_stage_ = 0;
+            hint_ = "ARC: CLICK THE START";
+            return;
+        case Cmd::SkSpline:
+            sk_spline_pts_.clear();
+            sk_spline_snap_.clear();
+            cmd_ = c;
+            cmd_stage_ = 0;
+            hint_ = "SPLINE: CLICK POINTS";
+            return;
+        case Cmd::SkPolygon:
+            cmd_ = c;
+            cmd_stage_ = 0;
+            hint_ = "POLYGON: CLICK THE CENTRE";
+            return;
+        case Cmd::SkFillet:
+            cmd_ = c;
+            cmd_stage_ = 0;
+            hint_ = "FILLET: CLICK A CORNER \xC2\xB7 TYPE A RADIUS FIRST IF YOU LIKE";
+            return;
+        case Cmd::SkProject:
+            if (emesh_.empty()) {
+                hint_ = "PROJECT: NO BODY TO PROJECT";
                 return;
             }
             cmd_ = c;
             cmd_stage_ = 0;
-            hint_ = "ARC: CLICK END POINT";
+            hint_ = "PROJECT: CLICK AN EDGE OF A BODY";
             return;
         case Cmd::SkOffset:
             sk_bake_to_loops(); // Offset and Trim work on fixed loops
@@ -446,25 +447,11 @@ void App::start_sketch_command(Cmd c) {
             cmd_stage_ = 0;
             hint_ = std::string("OFFSET: \xC2\xB1 DISTANCE ") + unit_label() + " + ENTER";
             return;
-        case Cmd::SkTrim: {
-            sk_bake_to_loops();
-            if (sketch_loops_.size() < 2) {
-                hint_ = "TRIM: NEEDS 2+ LOOPS (LAST ONE CUTS THE OTHERS)";
-                return;
-            }
-            geom::Profile keep, cut;
-            keep.loops.assign(sketch_loops_.begin(), sketch_loops_.end() - 1);
-            cut.loops = {sketch_loops_.back()};
-            geom::Profile out =
-                geom::profile_boolean(keep, cut, geom::ProfileBool::Difference);
-            if (out.empty()) {
-                hint_ = "TRIM: RESULT IS EMPTY \xE2\x80\x94 NOT APPLIED";
-                return;
-            }
-            sketch_loops_ = std::move(out.loops);
-            hint_ = "TRIMMED";
+        case Cmd::SkTrim:
+            cmd_ = c;
+            cmd_stage_ = 0;
+            hint_ = "TRIM: CLICK THE PIECE TO REMOVE";
             return;
-        }
         case Cmd::Extrude: {
             int open_paths = 0;
             geom::Profile prof = sketch_profile(&open_paths);
@@ -495,35 +482,12 @@ void App::start_sketch_command(Cmd c) {
                     extrude_through_ = f->through;
                 }
             }
-            hint_ = std::string("EXTRUDE: DRAG \xC2\xB7 TYPE \xC2\xB1") + unit_label() +
-                    " + ENTER \xC2\xB7 TAB PICKS ADD / CUT / INTERSECT / NEW BODY";
+            hint_ = "EXTRUDE: DRAG OR TYPE A DEPTH";
             return;
         }
         default:
             return;
     }
-}
-
-// Circumcircle arc through (a via m to b), tessellated. Falls back to the
-// straight segment when the three points are collinear.
-static std::vector<glm::dvec2> arc_through(const glm::dvec2& a, const glm::dvec2& m,
-                                           const glm::dvec2& b) {
-    const double d = 2.0 * (a.x * (m.y - b.y) + m.x * (b.y - a.y) + b.x * (a.y - m.y));
-    if (std::fabs(d) < 1e-12) return {b};
-    const double a2 = glm::dot(a, a), m2 = glm::dot(m, m), b2 = glm::dot(b, b);
-    const glm::dvec2 c((a2 * (m.y - b.y) + m2 * (b.y - a.y) + b2 * (a.y - m.y)) / d,
-                       (a2 * (b.x - m.x) + m2 * (a.x - b.x) + b2 * (m.x - a.x)) / d);
-    const double r = glm::length(a - c);
-    double a0 = std::atan2(a.y - c.y, a.x - c.x);
-    double a1 = std::atan2(b.y - c.y, b.x - c.x);
-    double am = std::atan2(m.y - c.y, m.x - c.x);
-    // Choose the sweep that passes through m.
-    auto wrap = [](double x) { return x < 0.0 ? x + 2.0 * kPi : x; };
-    const double fwd_m = wrap(am - a0), fwd_b = wrap(a1 - a0);
-    const double sweep = (fwd_m <= fwd_b) ? fwd_b : fwd_b - 2.0 * kPi;
-    std::vector<glm::dvec2> pts = geom::arc_points(c, r, a0, a0 + sweep);
-    pts.erase(pts.begin()); // caller already has the start point
-    return pts;
 }
 
 // A straight polyline becomes sketch entities: one point per vertex (an
@@ -686,6 +650,18 @@ void App::sketch_click() {
 
     switch (cmd_) {
         case Cmd::SkLine: {
+            if (sk_chain_after_arc_ && on_point != sketch::kNone && on_point == sk_chain_start_ &&
+                !sketch_pts_.empty()) {
+                sketch_pts_.push_back(p);
+                sketch_pts_snap_.push_back(on_point);
+                sketch_pts_len_.push_back(0.0);
+                sketch_pts_ortho_.push_back(0);
+                sk_commit_open_line(); // the chain ends on its own start: closed
+                sketch_pts_.clear();
+                hint_ = "PROFILE CLOSED";
+                cancel_command(false);
+                return;
+            }
             if (sketch_pts_.size() >= 3) {
                 // Clicking the first point (within pick tolerance px) closes.
                 glm::vec2 first_px, cur_px;
@@ -699,7 +675,7 @@ void App::sketch_click() {
                                         sketch_pts_ortho_, true, sketch_path_construction_);
                         hint_ = sketch_path_construction_
                                     ? "REFERENCE LINES ADDED \xC2\xB7 EXCLUDED FROM EXTRUDE"
-                                    : "PROFILE CLOSED \xC2\xB7 REST ON A LINE TO CONSTRAIN \xC2\xB7 E EXTRUDES";
+                                    : "PROFILE CLOSED";
                     }
                     sketch_pts_.clear();
                     cancel_command(false);
@@ -751,9 +727,7 @@ void App::sketch_click() {
                 };
                 pin(a, snap_a);
                 pin(p, on_point);
-                hint_ = "RECTANGLE " + sketch::ref_label(sk_, sketch::Ref::entity(lines[0])) +
-                        "\xE2\x80\x93" + sketch::ref_label(sk_, sketch::Ref::entity(lines[3])) +
-                        " \xC2\xB7 REST ON A SIDE AND TYPE ITS LENGTH";
+                hint_ = "RECTANGLE";
                 cancel_command(false);
             }
             return;
@@ -762,8 +736,7 @@ void App::sketch_click() {
                 op_origin_ = glm::dvec3(p, 0.0);
                 sketch_pts_snap_.assign(1, on_point);
                 cmd_stage_ = 1;
-                hint_ = std::string("CIRCLE: CLICK RADIUS OR TYPE \xC3\x98 ") +
-                        unit_label() + " + ENTER";
+                hint_ = "CIRCLE: CLICK THE RADIUS OR TYPE THE DIAMETER";
             } else {
                 const double radius = glm::length(p - glm::dvec2(op_origin_));
                 if (radius <= 0.0) return;
@@ -773,8 +746,7 @@ void App::sketch_click() {
                 const uint32_t center =
                     onto != sketch::kNone ? onto : sk_.add_point(glm::dvec2(op_origin_));
                 const uint32_t c = sk_.add_circle(center, radius, sketch_path_construction_);
-                hint_ = "CIRCLE " + sketch::ref_label(sk_, sketch::Ref::entity(c)) +
-                        " \xC2\xB7 REST ON IT AND TYPE ITS DIAMETER";
+                hint_ = "CIRCLE " + sketch::ref_label(sk_, sketch::Ref::entity(c));
                 cancel_command(false);
             }
             return;
@@ -807,23 +779,12 @@ void App::sketch_click() {
                 sketch_enter(); // one place builds the slot
             }
             return;
-        case Cmd::SkArc:
-            if (cmd_stage_ == 0) {
-                op_origin_ = glm::dvec3(p, 0.0); // arc end point
-                cmd_stage_ = 1;
-                hint_ = "ARC: CLICK A POINT ON THE ARC";
-            } else {
-                const glm::dvec2 start = sketch_pts_.back();
-                std::vector<glm::dvec2> pts =
-                    arc_through(start, p, glm::dvec2(op_origin_));
-                sketch_pts_.insert(sketch_pts_.end(), pts.begin(), pts.end());
-                sketch_pts_arc_ = true; // this path finishes as a fixed loop
-                // Hand back to LINE to keep drawing the same polyline.
-                cmd_ = Cmd::SkLine;
-                cmd_stage_ = 0;
-                hint_ = "LINE: CLICK POINTS \xC2\xB7 CLICK FIRST POINT OR ENTER CLOSES";
-            }
-            return;
+        case Cmd::SkArc: sk_arc_click(p, on_point); return;
+        case Cmd::SkSpline: sk_spline_click(p, on_point); return;
+        case Cmd::SkPolygon: sk_polygon_click(p, on_point); return;
+        case Cmd::SkFillet: sk_fillet_click(); return;
+        case Cmd::SkTrim: sk_trim_click(); return;
+        case Cmd::SkProject: sk_project_click(); return;
         default:
             return;
     }
@@ -869,6 +830,9 @@ void App::sketch_enter() {
                 else if (sketch_pts_.size() >= 3)
                     sketch_finish_path(sketch_pts_, true);
                 else hint_.clear();
+            } else if (sk_chain_after_arc_) {
+                sk_commit_open_line(); // a chain that went through an arc closes on its start, not here
+                hint_ = "LINES ADDED";
             } else if (sketch_pts_.size() >= 2) {
                 // Enter closes a chain of three or more points; two points
                 // (or a reference path) stay an open chain of lines.
@@ -928,6 +892,33 @@ void App::sketch_enter() {
                 cancel_command(false);
             }
             return;
+        case Cmd::SkSpline:
+            sk_spline_finish(false);
+            return;
+        case Cmd::SkPolygon:
+            if (have_number) {
+                sk_polygon_sides_ = std::clamp((int)std::lround(typed), 3, 64);
+                hint_ = "POLYGON: " + std::to_string(sk_polygon_sides_) + " SIDES";
+            }
+            return;
+        case Cmd::SkFillet:
+            if (!have_number || !(v > 0.0)) return;
+            // Right after a fillet the number retypes its radius; otherwise it
+            // is the radius of the next corner clicked.
+            if (sk_fresh_relation_)
+                if (const sketch::Relation* r = sk_.relation(sk_fresh_relation_);
+                    r && r->kind == sketch::RelationKind::Radius) {
+                    sk_set_value(r->id, v);
+                    sk_fillet_radius_ = v;
+                    return;
+                }
+            sk_fillet_radius_ = v;
+            {
+                char buf[64];
+                std::snprintf(buf, sizeof buf, "FILLET R%.2f %s: CLICK A CORNER", typed, unit_label());
+                hint_ = buf;
+            }
+            return;
         case Cmd::SkOffset: {
             if (!have_number || v == 0.0) {
                 hint_ = "OFFSET: DISTANCE MUST BE NON-ZERO";
@@ -963,9 +954,9 @@ void App::sketch_enter() {
 // and Enter to set its dimension.
 // ---------------------------------------------------------------------------
 
-sketch::Ref App::sk_pick(glm::vec2 cursor, uint32_t* relation) const {
+sketch::Ref App::sk_pick(glm::vec2 cursor, uint32_t* relation, bool glyphs) const {
     if (relation) *relation = 0;
-    for (const SkGlyph& g : sk_glyphs_)
+    for (const SkGlyph& g : glyphs ? sk_glyphs_ : std::vector<SkGlyph>{})
         if (cursor.x >= g.rect.x && cursor.x <= g.rect.z && cursor.y >= g.rect.y &&
             cursor.y <= g.rect.w) {
             if (relation) *relation = g.relation;
@@ -1073,7 +1064,9 @@ bool App::sketch_idle_click() {
     double mx = 0, my = 0;
     cursor_pos(&mx, &my);
     uint32_t relation = 0;
-    const sketch::Ref ref = sk_pick(glm::vec2((float)mx, (float)my), &relation);
+    // With a constraint armed the picks are geometry: a glyph sitting on a
+    // line must not swallow the click meant for the line.
+    const sketch::Ref ref = sk_pick(glm::vec2((float)mx, (float)my), &relation, sk_arm_ < 0);
     if (relation) {
         sk_sel_relation_ = relation;
         sk_sel_.clear();
@@ -1093,16 +1086,33 @@ bool App::sketch_idle_click() {
     const auto it = std::find(sk_sel_.begin(), sk_sel_.end(), ref);
     if (it != sk_sel_.end()) sk_sel_.erase(it);
     else {
-        if (sk_sel_.size() >= 2) sk_sel_.erase(sk_sel_.begin());
+        if (sk_sel_.size() >= 3) sk_sel_.erase(sk_sel_.begin());
         sk_sel_.push_back(ref);
     }
     numbuf_.clear();
-    if (sk_sel_.size() == 1)
-        hint_ = sketch::ref_label(sk_, sk_sel_[0]) +
-                " \xC2\xB7 PICK A CHIP \xC2\xB7 TYPE ITS SIZE \xC2\xB7 CLICK A SECOND ONE FOR A PAIR";
-    else if (sk_sel_.size() == 2)
-        hint_ = sketch::ref_label(sk_, sk_sel_[0]) + " + " + sketch::ref_label(sk_, sk_sel_[1]) +
-                " \xC2\xB7 PICK A CHIP OR TYPE THE DISTANCE";
+    if (sk_arm_ >= 0 && sk_try_armed(sk_arm_)) return true;
+    if (sk_arm_ < 0) hint_.clear(); // the toolbar shows what can be said; no sentence needed
+    return true;
+}
+
+// A constraint armed from the toolbar completes as soon as the selection
+// fits it: the selection is the whole context (no hover), so what you clicked
+// is what it applies to. It stays armed for the next pair, like a tool.
+bool App::sk_try_armed(int kind) {
+    if (kind < 0 || sk_sel_.empty()) return false;
+    auto want = (sketch::RelationKind)kind;
+    sketch::Relation r;
+    bool fits = sketch::relation_for(sk_, want, sk_sel_, &r);
+    // Dimension means the natural size: a circle's diameter, an arc's radius.
+    if (!fits && want == sketch::RelationKind::Distance && sk_sel_.size() == 1) {
+        fits = sketch::relation_for(sk_, sketch::RelationKind::Diameter, sk_sel_, &r);
+        if (const sketch::Entity* e = sk_sel_[0].type == sketch::Ref::Type::Entity ? sk_.entity(sk_sel_[0].id) : nullptr;
+            e && e->kind == sketch::EntityKind::Arc)
+            fits = sketch::relation_for(sk_, sketch::RelationKind::Radius, sk_sel_, &r);
+    }
+    if (!fits) return false;
+    if (!sk_apply(r)) return false;
+    sk_sel_.clear();
     return true;
 }
 
@@ -1684,6 +1694,7 @@ void App::draw_sketch_overlay(ImDrawList* dl) {
 
     for (const auto& loop : sketch_loops_) polyline(loop, true, col, 2.0f);
     draw_sketch_entities(dl);
+    draw_sketch_tool_preview(dl);
 
     // Reference paths are distinct dashed blue geometry. They remain outside
     // sketch_loops_, so Offset, Trim and Extrude cannot accidentally consume them.
@@ -1776,7 +1787,7 @@ void App::draw_sketch_overlay(ImDrawList* dl) {
         else if (extrude_through_)
             std::snprintf(buf, sizeof buf, "EXTRUDE %s THROUGH \xC2\xB7 ENTER", sketch::mode_word(mode));
         else
-            std::snprintf(buf, sizeof buf, "EXTRUDE %s %+.2f %s \xC2\xB7 ENTER \xC2\xB7 TAB CHANGES MODE",
+            std::snprintf(buf, sizeof buf, "EXTRUDE %s %+.2f %s",
                           sketch::mode_word(mode), vraw / unit_scale(), unit_label());
         hint_ = buf;
         double shown = vraw;
@@ -1837,169 +1848,725 @@ void App::draw_sketch_overlay(ImDrawList* dl) {
 // The word chips: what can be said about the entity under the cursor (or the
 // clicked pair), and the four extrude modes. Small flat buttons on the panel
 // grey; a click applies.
+// The running extrude's modes and THROUGH, as one row of glyphs under the
+// tools in the sidebar; until one is chosen the direction decides, and the
+// glyph shows which.
+void App::draw_extrude_options() {
+    using namespace theme;
+    using icons::Icon;
+    ImGui::Dummy(ImVec2(0.0f, 2.0f));
+    sketch::FeatureMode shown = extrude_mode_;
+    if (!extrude_mode_explicit_) {
+        const bool negative = numbuf_.empty() ? cmd_value_ < 0.0f : numbuf_[0] == '-';
+        shown = negative ? sketch::FeatureMode::Cut
+                : sketch_body_ != EditMesh::kNone ? sketch::FeatureMode::Add
+                                                  : sketch::FeatureMode::NewBody;
+    }
+    const sketch::FeatureMode modes[4] = {sketch::FeatureMode::NewBody, sketch::FeatureMode::Add,
+                                          sketch::FeatureMode::Cut, sketch::FeatureMode::Intersect};
+    const char* mode_keys[4] = {"mode:new", "mode:add", "mode:cut", "mode:intersect"};
+    const Icon glyphs[4] = {Icon::Body, Icon::Union, Icon::Subtract, Icon::Intersect};
+    const char* tips[4] = {"New body", "Join", "Cut", "Intersect"};
+    for (int i = 0; i < 4; ++i) {
+        if (i) ImGui::SameLine(0.0f, 1.0f);
+        const bool clicked = toolbar_button(mode_keys[i], glyphs[i], shown == modes[i], true, tips[i], "Tab");
+        ui_target(mode_keys[i]);
+        if (clicked) {
+            extrude_mode_ = modes[i];
+            extrude_mode_explicit_ = true;
+        }
+    }
+    ImGui::SameLine(0.0f, 8.0f);
+    const bool through_clicked = toolbar_button("mode:through", Icon::Hole, extrude_through_, true, "Through all", nullptr);
+    ui_target("mode:through");
+    if (through_clicked) {
+        extrude_through_ = !extrude_through_;
+        // Through only means something for a cut or an intersection.
+        if (extrude_through_ && shown != sketch::FeatureMode::Cut && shown != sketch::FeatureMode::Intersect) {
+            extrude_mode_ = sketch::FeatureMode::Cut;
+            extrude_mode_explicit_ = true;
+        }
+    }
+}
+
 void App::draw_sketch_chips() {
     using namespace theme;
-    const ImGuiWindowFlags flags =
-        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
-        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoFocusOnAppearing |
-        ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings;
-    auto chip = [&](const char* label, bool active) {
-        ImGui::PushStyleColor(ImGuiCol_Button, lin(active ? BG_HOVER : BG_RAISED));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, lin(BG_HOVER));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, lin(BG_HOVER));
-        ImGui::PushStyleColor(ImGuiCol_Text, lin(active ? INK : MUTE));
-        const bool clicked = ImGui::Button(label);
-        ImGui::PopStyleColor(4);
-        return clicked;
-    };
 
-    if (cmd_ == Cmd::Extrude) {
-        ImGui::SetNextWindowPos(ImVec2(ui_.sidebar_width() + 12.0f, ui_.menu_height() + 44.0f),
-                                ImGuiCond_Always);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 4.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 2.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 3.0f));
-        ImGui::Begin("##extrude_chips", nullptr, flags);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("EXTRUDE");
-        sketch::FeatureMode shown = extrude_mode_;
-        if (!extrude_mode_explicit_) {
-            const bool negative = numbuf_.empty() ? cmd_value_ < 0.0f : numbuf_[0] == '-';
-            shown = negative ? sketch::FeatureMode::Cut
-                    : sketch_body_ != EditMesh::kNone ? sketch::FeatureMode::Add
-                                                      : sketch::FeatureMode::NewBody;
-        }
-        const sketch::FeatureMode modes[4] = {sketch::FeatureMode::NewBody, sketch::FeatureMode::Add,
-                                              sketch::FeatureMode::Cut,
-                                              sketch::FeatureMode::Intersect};
-        const char* mode_keys[4] = {"mode:new", "mode:add", "mode:cut", "mode:intersect"};
-        for (int i = 0; i < 4; ++i) {
-            ImGui::SameLine(0, i == 0 ? 6.0f : 2.0f);
-            const bool clicked = chip(sketch::mode_word(modes[i]), shown == modes[i]);
-            ui_target(mode_keys[i]);
-            if (clicked) {
-                extrude_mode_ = modes[i];
-                extrude_mode_explicit_ = true;
-            }
-        }
-        ImGui::SameLine(0, 10.0f);
-        const bool through_clicked = chip("THROUGH", extrude_through_);
-        ui_target("mode:through");
-        if (through_clicked) {
-            extrude_through_ = !extrude_through_;
-            // Through only means something for a cut or an intersection.
-            if (extrude_through_ && shown != sketch::FeatureMode::Cut &&
-                shown != sketch::FeatureMode::Intersect) {
-                extrude_mode_ = sketch::FeatureMode::Cut;
-                extrude_mode_explicit_ = true;
-            }
-        }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("CUT / INTERSECT RIGHT THROUGH THE BODY; ENTER COMMITS");
-        ImGui::End();
-        ImGui::PopStyleVar(3);
-        ImGui::PopStyleColor();
-        return;
-    }
-
-    if (!sketch_idle()) return;
+    // Idle sketch: no card. A number being typed shows beside what it will
+    // size, so "point, type, Enter" stays visible without a sentence.
+    if (!sketch_idle() || numbuf_.empty()) return;
     sketch::Ref a, b;
     sketch_context(&a, &b);
     if (!a.valid()) return;
-    const std::vector<sketch::Relation> offers = sketch::candidates(sk_, a, b);
     glm::vec2 anchor;
     if (!sk_anchor(b.valid() ? b : a, &anchor)) return;
-    std::string name = sketch::ref_label(sk_, a);
-    if (b.valid()) name += " + " + sketch::ref_label(sk_, b);
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    ImFont* mono = ui_.mono() ? ui_.mono() : ImGui::GetFont();
+    const float size = ImGui::GetFontSize();
+    const std::string text = numbuf_ + " " + unit_label();
+    const ImVec2 ts = mono->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str());
+    const ImVec2 pos(anchor.x + 16.0f, anchor.y + 14.0f);
+    dl->AddRectFilled(ImVec2(pos.x - 6, pos.y - 3), ImVec2(pos.x + ts.x + 6, pos.y + ts.y + 3), u32(BG_PANEL), 4.0f);
+    dl->AddText(mono, size, pos, u32(INK), text.c_str());
+}
 
-    if (sk_sel_.empty()) {
-        // Resting on an entity: a card that only informs. It takes no pointer
-        // input, so it can never hide the next thing you point at. Each offer
-        // carries the key that applies it; a typed number sets the dimension.
-        ImDrawList* dl = ImGui::GetForegroundDrawList();
-        ImFont* font = ImGui::GetFont();
-        const float size = ImGui::GetFontSize();
-        struct Run { std::string text; ImU32 color; };
-        std::vector<std::vector<Run>> lines(1);
-        lines[0].push_back({name, u32(INK)});
-        int shown = 0;
-        for (const sketch::Relation& offer : offers) {
-            if (shown && shown % 3 == 0) lines.emplace_back();
-            std::vector<Run>& line = lines.back();
-            line.push_back({std::string("   ") + relation_key(offer.kind) + " ", u32(INK)});
-            line.push_back({chip_label(sk_, offer, unit_scale(), unit_label()), u32(MUTE)});
-            ++shown;
+namespace {
+
+// Centre of the circle through three points; false when they are collinear.
+bool circumcentre(const glm::dvec2& a, const glm::dvec2& b, const glm::dvec2& c, glm::dvec2* out) {
+    const double d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+    const double scale = std::max({glm::length(b - a), glm::length(c - b), glm::length(c - a), 1e-12});
+    if (std::fabs(d) < 1e-9 * scale * scale) return false;
+    const double a2 = glm::dot(a, a), b2 = glm::dot(b, b), c2 = glm::dot(c, c);
+    out->x = (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d;
+    out->y = (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d;
+    return true;
+}
+
+double cross2(const glm::dvec2& a, const glm::dvec2& b) { return a.x * b.y - a.y * b.x; }
+
+// The arc from `start` that leaves along `tangent` and ends at `end`: its
+// centre, and whether it turns counter-clockwise. False when `end` lies on
+// the tangent line (no arc, a straight continuation).
+bool tangent_arc(const glm::dvec2& start, const glm::dvec2& tangent, const glm::dvec2& end, glm::dvec2* centre,
+                 bool* ccw) {
+    const glm::dvec2 t = glm::normalize(tangent);
+    const glm::dvec2 n(-t.y, t.x); // left of the direction of travel
+    const glm::dvec2 d = end - start;
+    const double dn = glm::dot(d, n);
+    if (std::fabs(dn) < 1e-9 * std::max(1.0, glm::length(d))) return false;
+    const double s = glm::dot(d, d) / (2.0 * dn); // signed distance to the centre along n
+    *centre = start + n * s;
+    *ccw = s > 0.0; // centre on the left: the path turns left, counter-clockwise
+    return true;
+}
+
+} // namespace
+
+// ===========================================================================
+// The sketch tools that came with arcs, splines and the new relations: a
+// three-point or tangent arc, a spline through clicked points, a regular
+// polygon, a corner fillet, a trim that cuts at crossings, edges projected
+// from the bodies, and dragging with every relation kept.
+// ===========================================================================
+
+// --- arc --------------------------------------------------------------------------------------
+// Without a line in progress: click the start, the end, then a point the arc
+// passes through. While drawing a line: A turns the next segment into an arc
+// tangent to the last one; clicking its end goes back to the line.
+void App::sk_arc_click(const glm::dvec2& p, uint32_t on_point) {
+    if (sk_arc_tangent_) {
+        const glm::dvec2 start = sk_.at(sk_arc_from_point_);
+        glm::dvec2 centre;
+        bool ccw = true;
+        if (!tangent_arc(start, sk_arc_dir_, p, &centre, &ccw)) {
+            hint_ = "ARC: MOVE OFF THE LINE";
+            return;
         }
-        if (!numbuf_.empty()) {
-            lines.emplace_back();
-            lines.back().push_back({"> " + numbuf_, u32(INK)});
-            lines.back().push_back({"   ENTER SETS IT", u32(MUTE)});
-        } else if (offers.empty()) {
-            lines[0].push_back({"   FULLY SAID", u32(MUTE)});
+        sk_push_undo();
+        const uint32_t end = on_point != sketch::kNone ? on_point : sk_.add_point(p);
+        const uint32_t c = sk_.add_point(centre);
+        const uint32_t arc = ccw ? sk_.add_arc(c, sk_arc_from_point_, end, sketch_path_construction_)
+                                 : sk_.add_arc(c, end, sk_arc_from_point_, sketch_path_construction_);
+        if (arc == sketch::kNone) {
+            sk_undo();
+            hint_ = "ARC: TOO SMALL";
+            return;
         }
-        float width = 0.0f;
-        for (const auto& line : lines) {
-            float w = 0.0f;
-            for (const Run& run : line) w += font->CalcTextSizeA(size, FLT_MAX, 0.0f, run.text.c_str()).x;
-            width = std::max(width, w);
+        if (sk_arc_from_line_ != sketch::kNone) {
+            sketch::Relation r;
+            r.kind = sketch::RelationKind::Tangent;
+            r.a = sketch::Ref::entity(sk_arc_from_line_);
+            r.b = sketch::Ref::entity(arc);
+            sk_.add_relation(r); // a refusal leaves the arc as drawn
         }
-        const float row = size + 4.0f;
-        const ImVec2 display = ImGui::GetIO().DisplaySize;
-        ImVec2 pos(anchor.x + 18.0f, anchor.y + 16.0f);
-        pos.x = std::min(pos.x, display.x - width - 24.0f);
-        pos.y = std::min(pos.y, display.y - row * (float)lines.size() - 24.0f);
-        dl->AddRectFilled(ImVec2(pos.x - 7, pos.y - 4),
-                          ImVec2(pos.x + width + 7, pos.y + row * (float)lines.size() + 2),
-                          u32(BG_PANEL), 3.0f);
-        for (size_t i = 0; i < lines.size(); ++i) {
-            float x = pos.x;
-            for (const Run& run : lines[i]) {
-                dl->AddText(font, size, ImVec2(x, pos.y + row * (float)i), run.color, run.text.c_str());
-                x += font->CalcTextSizeA(size, FLT_MAX, 0.0f, run.text.c_str()).x;
-            }
-        }
+        ++sk_stamp_;
+        // Back to the line from the arc's end, leaving along the arc.
+        const glm::dvec2 rad = p - centre;
+        sk_arc_dir_ = ccw ? glm::dvec2(-rad.y, rad.x) : glm::dvec2(rad.y, -rad.x);
+        sketch_pts_.assign(1, p);
+        sketch_pts_snap_.assign(1, end);
+        sketch_pts_len_.clear();
+        sketch_pts_ortho_.clear();
+        sk_arc_tangent_ = false;
+        sk_chain_after_arc_ = true;
+        cmd_ = Cmd::SkLine;
+        cmd_stage_ = 0;
+        hint_ = "LINE: CLICK POINTS \xC2\xB7 A FOR ANOTHER ARC \xC2\xB7 THE START CLOSES IT";
         return;
     }
+    if (cmd_stage_ == 0) {
+        op_origin_ = glm::dvec3(p, 0.0);
+        sketch_pts_snap_.assign(1, on_point);
+        cmd_stage_ = 1;
+        hint_ = "ARC: CLICK THE END";
+    } else if (cmd_stage_ == 1) {
+        if (glm::length(p - glm::dvec2(op_origin_)) <= 1e-12) return;
+        op_normal_ = glm::dvec3(p, 0.0);
+        sketch_pts_snap_.resize(1, sketch::kNone);
+        sketch_pts_snap_.push_back(on_point);
+        cmd_stage_ = 2;
+        hint_ = "ARC: CLICK A POINT IT PASSES THROUGH";
+    } else {
+        const glm::dvec2 a(op_origin_), b(op_normal_);
+        glm::dvec2 centre;
+        if (!circumcentre(a, p, b, &centre)) {
+            hint_ = "ARC: THE THREE POINTS ARE IN A LINE";
+            return;
+        }
+        // Counter-clockwise from a to b must pass through p.
+        const bool ccw = cross2(b - a, p - a) < 0.0;
+        sk_push_undo();
+        const uint32_t ia = sketch_pts_snap_.size() > 0 && sketch_pts_snap_[0] != sketch::kNone
+                                ? sketch_pts_snap_[0] : sk_.add_point(a);
+        const uint32_t ib = sketch_pts_snap_.size() > 1 && sketch_pts_snap_[1] != sketch::kNone
+                                ? sketch_pts_snap_[1] : sk_.add_point(b);
+        const uint32_t ic = sk_.add_point(centre);
+        const uint32_t arc = ccw ? sk_.add_arc(ic, ia, ib, sketch_path_construction_)
+                                 : sk_.add_arc(ic, ib, ia, sketch_path_construction_);
+        sketch_pts_snap_.clear();
+        if (arc == sketch::kNone) {
+            sk_undo();
+            hint_ = "ARC: TOO SMALL";
+            return;
+        }
+        ++sk_stamp_;
+        hint_ = "ARC " + sketch::ref_label(sk_, sketch::Ref::entity(arc));
+        cancel_command(false);
+    }
+}
 
-    // Clicked: the same offers as buttons that stay until the selection goes.
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    ImVec2 pos(anchor.x + 18.0f, anchor.y + 16.0f);
-    pos.x = std::clamp(pos.x, ui_.sidebar_width() + 8.0f, std::max(ui_.sidebar_width() + 8.0f, display.x - 440.0f));
-    pos.y = std::clamp(pos.y, ui_.menu_height() + 8.0f, std::max(ui_.menu_height() + 8.0f, display.y - 90.0f));
-    ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 4.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 2.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 3.0f));
-    ImGui::Begin("##sketch_chips", nullptr, flags);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(lin(ORANGE), "%s", name.c_str());
-    int shown = 0;
-    for (const sketch::Relation& offer : offers) {
-        if (shown == 0) ImGui::SameLine(0, 8.0f);
-        else if (shown % 3 != 0) ImGui::SameLine(0, 2.0f); // three to a row
-        ImGui::PushID(shown);
-        const std::string label = std::string(1, relation_key(offer.kind)) + "  " +
-                                  chip_label(sk_, offer, unit_scale(), unit_label());
-        const bool clicked = chip(label.c_str(), false);
-        ui_target(std::string("chip:") + sketch::relation_word(offer.kind));
-        if (clicked) sk_apply(offer);
-        ImGui::PopID();
-        ++shown;
+void App::sk_commit_open_line() {
+    if (cmd_ == Cmd::SkLine && sketch_pts_.size() >= 2 && !sketch_pts_arc_) {
+        sk_push_undo();
+        commit_polyline(sk_, sketch_pts_, sketch_pts_snap_, sketch_pts_len_, sketch_pts_ortho_, false,
+                        sketch_path_construction_);
+        ++sk_stamp_;
     }
-    if (offers.empty()) {
-        ImGui::SameLine(0, 8.0f);
-        ImGui::TextDisabled("FULLY SAID");
+    sk_chain_start_ = sketch::kNone;
+    sk_chain_after_arc_ = false;
+}
+
+// A pressed while a line is being drawn: what has been drawn becomes entities
+// and the next segment is an arc tangent to the last one.
+bool App::sk_arc_from_line() {
+    if (sketch_pts_.size() < 2) return false;
+    const glm::dvec2 dir = sketch_pts_.back() - sketch_pts_[sketch_pts_.size() - 2];
+    if (glm::length(dir) <= 1e-12) return false;
+    sk_push_undo();
+    const size_t before = sk_.entities.size();
+    commit_polyline(sk_, sketch_pts_, sketch_pts_snap_, sketch_pts_len_, sketch_pts_ortho_, false,
+                         sketch_path_construction_);
+    if (sk_.entities.size() == before) {
+        sk_undo();
+        return false;
     }
+    if (sk_chain_start_ == sketch::kNone && before < sk_.entities.size())
+        sk_chain_start_ = sk_.entities[before].a; // where the whole chain began
+    const sketch::Entity& last = sk_.entities.back();
+    sk_arc_from_line_ = last.kind == sketch::EntityKind::Line ? last.id : sketch::kNone;
+    sk_arc_from_point_ = last.b;
+    sk_arc_dir_ = dir;
+    sk_arc_tangent_ = true;
+    sketch_pts_.clear();
+    sketch_pts_snap_.clear();
+    sketch_pts_len_.clear();
+    sketch_pts_ortho_.clear();
+    ++sk_stamp_;
+    cmd_ = Cmd::SkArc;
+    cmd_stage_ = 1;
+    hint_ = "ARC: CLICK ITS END \xC2\xB7 IT LEAVES THE LINE TANGENT";
+    return true;
+}
+
+// --- spline -----------------------------------------------------------------------------------
+void App::sk_spline_click(const glm::dvec2& p, uint32_t on_point) {
+    if (sk_spline_pts_.size() >= 3) {
+        glm::vec2 first_px, cur_px;
+        if (sk_world(sk_spline_pts_.front(), &first_px) && sk_world(p, &cur_px) &&
+            glm::length(first_px - cur_px) < 12.0f) {
+            sk_spline_finish(true);
+            return;
+        }
+    }
+    if (!sk_spline_pts_.empty() && glm::length(p - sk_spline_pts_.back()) <= 1e-9) return;
+    sk_spline_pts_.push_back(p);
+    sk_spline_snap_.push_back(on_point);
+    hint_ = sk_spline_pts_.size() < 2 ? "SPLINE: CLICK POINTS"
+                                      : "SPLINE: CLICK POINTS \xC2\xB7 ENTER FINISHES \xC2\xB7 FIRST POINT CLOSES";
+}
+
+void App::sk_spline_finish(bool closed) {
+    if (sk_spline_pts_.size() < 2 || (closed && sk_spline_pts_.size() < 3)) {
+        hint_ = "SPLINE: AT LEAST TWO POINTS";
+        return;
+    }
+    sk_push_undo();
+    std::vector<uint32_t> ids;
+    for (size_t i = 0; i < sk_spline_pts_.size(); ++i) {
+        const uint32_t reuse = i < sk_spline_snap_.size() ? sk_spline_snap_[i] : sketch::kNone;
+        ids.push_back(reuse != sketch::kNone && sk_.point(reuse) ? reuse : sk_.add_point(sk_spline_pts_[i]));
+    }
+    if (closed) ids.push_back(ids.front());
+    const uint32_t s = sk_.add_spline(ids, sketch_path_construction_);
+    sk_spline_pts_.clear();
+    sk_spline_snap_.clear();
+    if (s == sketch::kNone) {
+        sk_undo();
+        hint_ = "SPLINE: POINTS TOO CLOSE";
+        return;
+    }
+    ++sk_stamp_;
+    hint_ = "SPLINE " + sketch::ref_label(sk_, sketch::Ref::entity(s)) + " \xC2\xB7 DRAG ITS POINTS TO SHAPE IT";
+    cancel_command(false);
+}
+
+// --- polygon ----------------------------------------------------------------------------------
+void App::sk_polygon_click(const glm::dvec2& p, uint32_t on_point) {
+    if (cmd_stage_ == 0) {
+        op_origin_ = glm::dvec3(p, 0.0);
+        sketch_pts_snap_.assign(1, on_point);
+        cmd_stage_ = 1;
+        hint_ = "POLYGON: CLICK A CORNER \xC2\xB7 TYPE THE SIDES (" + std::to_string(sk_polygon_sides_) + ")";
+        return;
+    }
+    if (glm::length(p - glm::dvec2(op_origin_)) <= 1e-12) return;
+    sk_push_undo();
+    const std::vector<uint32_t> lines =
+        sk_.add_polygon(glm::dvec2(op_origin_), p, sk_polygon_sides_, sketch_path_construction_);
+    if (lines.empty()) {
+        sk_undo();
+        hint_ = "POLYGON: TOO SMALL";
+        return;
+    }
+    // A centre clicked onto an existing point stays there.
+    if (!sketch_pts_snap_.empty() && sketch_pts_snap_[0] != sketch::kNone) {
+        for (const sketch::Point& q : sk_.points)
+            if (q.id != sketch_pts_snap_[0] && glm::length(q.p - glm::dvec2(op_origin_)) <= 1e-9) {
+                sketch::Relation r;
+                r.kind = sketch::RelationKind::Coincident;
+                r.a = sketch::Ref::point(q.id);
+                r.b = sketch::Ref::point(sketch_pts_snap_[0]);
+                sk_.add_relation(r);
+                break;
+            }
+    }
+    sketch_pts_snap_.clear();
+    ++sk_stamp_;
+    hint_ = std::to_string(sk_polygon_sides_) + "-SIDED POLYGON";
+    cancel_command(false);
+}
+
+// --- fillet -----------------------------------------------------------------------------------
+// The corner nearest the pointer: a point where exactly two lines (or a line
+// and an arc) end.
+uint32_t App::sk_corner_at(glm::vec2 cursor) const {
+    uint32_t best = sketch::kNone;
+    float best_d = 14.0f;
+    for (const sketch::Point& q : sk_.points) {
+        if (q.id == sketch::kOrigin) continue;
+        int ends = 0;
+        for (const sketch::Entity& e : sk_.entities)
+            if ((e.kind == sketch::EntityKind::Line || e.kind == sketch::EntityKind::Arc) && !e.construction &&
+                (e.a == q.id || e.b == q.id))
+                ++ends;
+        if (ends != 2) continue;
+        glm::vec2 px;
+        if (!sk_world(q.p, &px)) continue;
+        const float d = glm::length(px - cursor);
+        if (d < best_d) {
+            best_d = d;
+            best = q.id;
+        }
+    }
+    return best;
+}
+
+void App::sk_fillet_click() {
+    double mx = 0, my = 0;
+    cursor_pos(&mx, &my);
+    const uint32_t corner = sk_corner_at(glm::vec2((float)mx, (float)my));
+    if (corner == sketch::kNone) {
+        hint_ = "FILLET: CLICK A CORNER";
+        return;
+    }
+    // The radius: a typed one, the last one used, or a fifth of the shorter side.
+    double r = sk_fillet_radius_;
     if (!numbuf_.empty()) {
-        ImGui::TextColored(lin(INK), "> %s", numbuf_.c_str());
-        ImGui::SameLine();
-        ImGui::TextDisabled("ENTER SETS IT");
+        r = std::atof(numbuf_.c_str()) * unit_scale();
+        numbuf_.clear();
     }
-    ImGui::End();
-    ImGui::PopStyleVar(3);
-    ImGui::PopStyleColor();
+    if (!(r > 0.0)) {
+        double shortest = 1e300;
+        for (const sketch::Entity& e : sk_.entities)
+            if (e.kind == sketch::EntityKind::Line && (e.a == corner || e.b == corner))
+                shortest = std::min(shortest, glm::length(sk_.at(e.b) - sk_.at(e.a)));
+        r = shortest < 1e300 ? 0.2 * shortest : 1.0;
+    }
+    sk_push_undo();
+    uint32_t arc = sketch::kNone;
+    std::string why;
+    if (!sk_.fillet(corner, r, &arc, &why)) {
+        sk_undo();
+        hint_ = why.empty() ? "FILLET: THE RADIUS DOES NOT FIT" : why;
+        return;
+    }
+    sk_fillet_radius_ = r;
+    ++sk_stamp_;
+    // A number typed next retypes this radius.
+    for (const sketch::Relation& rel : sk_.relations)
+        if (rel.kind == sketch::RelationKind::Radius && rel.a == sketch::Ref::entity(arc)) {
+            sk_fresh_relation_ = rel.id;
+            sk_fresh_a_ = sketch::Ref::entity(arc);
+            sk_fresh_b_ = sketch::Ref::none();
+            sk_sel_.assign(1, sketch::Ref::entity(arc));
+        }
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "FILLET R%.2f %s \xC2\xB7 TYPE A RADIUS \xC2\xB7 CLICK THE NEXT CORNER",
+                  r / unit_scale(), unit_label());
+    hint_ = buf;
+}
+
+// --- trim -------------------------------------------------------------------------------------
+// The entity under the pointer, and the plane point where it was hit.
+uint32_t App::sk_entity_at(glm::vec2 cursor, glm::dvec2* at) const {
+    uint32_t best = sketch::kNone;
+    float best_d = 10.0f;
+    for (const sketch::Entity& e : sk_.entities) {
+        bool closed = false;
+        const std::vector<glm::dvec2> outline = sk_.outline(e, &closed);
+        const size_t n = outline.size() + (closed ? 1 : 0);
+        glm::vec2 prev;
+        bool have = false;
+        for (size_t i = 0; i < n; ++i) {
+            glm::vec2 px;
+            if (!sk_world(outline[i % outline.size()], &px)) {
+                have = false;
+                continue;
+            }
+            if (have) {
+                const glm::vec2 ab = px - prev;
+                const float l2 = glm::dot(ab, ab);
+                const float t = l2 > 1e-6f ? std::clamp(glm::dot(cursor - prev, ab) / l2, 0.0f, 1.0f) : 0.0f;
+                const float d = glm::length(cursor - (prev + ab * t));
+                if (d < best_d) {
+                    best_d = d;
+                    best = e.id;
+                    if (at) {
+                        const glm::dvec2 a = outline[(i - 1) % outline.size()], b = outline[i % outline.size()];
+                        *at = a + (b - a) * (double)t;
+                    }
+                }
+            }
+            prev = px;
+            have = true;
+        }
+    }
+    return best;
+}
+
+void App::sk_trim_click() {
+    double mx = 0, my = 0;
+    cursor_pos(&mx, &my);
+    glm::dvec2 at;
+    const uint32_t e = sk_entity_at(glm::vec2((float)mx, (float)my), &at);
+    if (e == sketch::kNone) {
+        hint_ = "TRIM: CLICK THE PIECE TO REMOVE";
+        return;
+    }
+    sk_push_undo();
+    std::string why;
+    if (!sk_.trim(e, at, &why)) {
+        sk_undo();
+        hint_ = why.empty() ? "TRIM: NOTHING TO TRIM" : why;
+        return;
+    }
+    sk_sel_.clear();
+    sk_hot_ = sketch::Ref::none();
+    ++sk_stamp_;
+    hint_ = "TRIMMED \xC2\xB7 CLICK THE NEXT PIECE";
+}
+
+// --- project ----------------------------------------------------------------------------------
+// A body edge clicked while sketching comes into the sketch where it lies on
+// (or is seen through) the plane: a straight edge becomes a line, a round one
+// a circle, anything else a chain of lines. Projected geometry is fixed: it
+// follows the body, not the sketch's relations.
+void App::sk_project_click() {
+    double mx = 0, my = 0;
+    cursor_pos(&mx, &my);
+    const glm::vec2 cursor((float)mx, (float)my);
+    // The feature edge whose screen image passes nearest the pointer.
+    auto to_px = [&](const glm::vec3& w, glm::vec2* out) { return project_px(last_vp_, last_viewport_, w, out); };
+    int best_edge = -1;
+    float best_d = 10.0f;
+    for (int i = 0; i < (int)emesh_.edges.size(); ++i) {
+        const EditMesh::Edge& fe = emesh_.edges[(size_t)i];
+        if (!fe.feature) continue;
+        glm::vec2 a, b;
+        if (!to_px(emesh_.pos[fe.v0], &a) || !to_px(emesh_.pos[fe.v1], &b)) continue;
+        const glm::vec2 ab = b - a;
+        const float l2 = glm::dot(ab, ab);
+        const float t = l2 > 1e-6f ? std::clamp(glm::dot(cursor - a, ab) / l2, 0.0f, 1.0f) : 0.0f;
+        const float d = glm::length(cursor - (a + ab * t));
+        if (d < best_d) {
+            best_d = d;
+            best_edge = i;
+        }
+    }
+    if (best_edge < 0) {
+        hint_ = "PROJECT: CLICK AN EDGE OF A BODY";
+        return;
+    }
+    // Grow the chain through vertices where exactly two feature edges meet
+    // and the direction barely turns (one logical edge, tessellated).
+    std::vector<uint32_t> chain = {emesh_.edges[(size_t)best_edge].v0, emesh_.edges[(size_t)best_edge].v1};
+    {
+        std::vector<std::vector<int>> at(emesh_.pos.size());
+        for (int i = 0; i < (int)emesh_.edges.size(); ++i) {
+            if (!emesh_.edges[(size_t)i].feature) continue;
+            at[emesh_.edges[(size_t)i].v0].push_back(i);
+            at[emesh_.edges[(size_t)i].v1].push_back(i);
+        }
+        std::vector<char> used(emesh_.edges.size(), 0);
+        used[(size_t)best_edge] = 1;
+        auto grow = [&](bool forward) {
+            for (int guard = 0; guard < 4096; ++guard) {
+                const uint32_t tip = forward ? chain.back() : chain.front();
+                const uint32_t prev = forward ? chain[chain.size() - 2] : chain[1];
+                if (at[tip].size() != 2) return;
+                int next = -1;
+                for (int e : at[tip])
+                    if (!used[(size_t)e]) next = e;
+                if (next < 0) return;
+                const EditMesh::Edge& fe = emesh_.edges[(size_t)next];
+                const uint32_t other = fe.v0 == tip ? fe.v1 : fe.v0;
+                const glm::vec3 d0 = glm::normalize(emesh_.pos[tip] - emesh_.pos[prev]);
+                const glm::vec3 d1 = glm::normalize(emesh_.pos[other] - emesh_.pos[tip]);
+                if (glm::dot(d0, d1) < 0.94f) return; // a corner: the edge ends here
+                used[(size_t)next] = 1;
+                if (forward) chain.push_back(other);
+                else chain.insert(chain.begin(), other);
+                if (other == (forward ? chain.front() : chain.back())) return; // closed loop
+            }
+        };
+        grow(true);
+        if (chain.front() != chain.back()) grow(false);
+    }
+    std::vector<glm::dvec2> pts;
+    for (uint32_t v : chain) pts.push_back(sketch_frame_.to_plane(glm::dvec3(emesh_.pos[v])));
+    const bool closed = chain.size() > 3 && chain.front() == chain.back();
+    if (closed) pts.pop_back();
+    sk_push_undo();
+    auto fix = [&](uint32_t pid) {
+        sketch::Relation r;
+        r.kind = sketch::RelationKind::Fix;
+        r.a = sketch::Ref::point(pid);
+        r.value = sk_.at(pid).x;
+        r.value2 = sk_.at(pid).y;
+        sk_.add_relation(r);
+    };
+    // Round: every point the same distance from the centroid.
+    glm::dvec2 c(0.0);
+    for (const glm::dvec2& p : pts) c += p;
+    c /= (double)std::max<size_t>(1, pts.size());
+    double rmin = 1e300, rmax = 0.0;
+    for (const glm::dvec2& p : pts) {
+        rmin = std::min(rmin, glm::length(p - c));
+        rmax = std::max(rmax, glm::length(p - c));
+    }
+    std::string what;
+    if (closed && pts.size() >= 8 && rmax > 0.0 && (rmax - rmin) <= 0.01 * rmax) {
+        const uint32_t centre = sk_.add_point(c);
+        const uint32_t circle = sk_.add_circle(centre, 0.5 * (rmin + rmax));
+        fix(centre);
+        sketch::Relation r;
+        r.kind = sketch::RelationKind::Diameter;
+        r.a = sketch::Ref::entity(circle);
+        r.value = rmin + rmax;
+        sk_.add_relation(r);
+        what = "CIRCLE";
+    } else if (!closed && pts.size() == 2) {
+        const uint32_t a = sk_.add_point(pts[0]), b = sk_.add_point(pts[1]);
+        sk_.add_line(a, b);
+        fix(a);
+        fix(b);
+        what = "LINE";
+    } else {
+        std::vector<uint32_t> ids;
+        for (const glm::dvec2& p : pts) ids.push_back(sk_.add_point(p));
+        const size_t n = ids.size() - (closed ? 0 : 1);
+        for (size_t i = 0; i < n; ++i) sk_.add_line(ids[i], ids[(i + 1) % ids.size()]);
+        for (uint32_t id : ids) fix(id);
+        what = std::to_string(n) + " LINES";
+    }
+    ++sk_stamp_;
+    hint_ = "PROJECTED " + what + " \xC2\xB7 CLICK ANOTHER EDGE";
+}
+
+// --- drag -------------------------------------------------------------------------------------
+// With no tool running, pressing on a point or an entity and moving drags it:
+// the solver keeps every relation and moves the rest as little as it can. A
+// press that does not move stays a click (select).
+void App::sketch_drag_update() {
+    if (!sketch_idle()) {
+        sk_drag_ref_ = sketch::Ref::none();
+        sk_dragging_ = false;
+        return;
+    }
+    double mx = 0, my = 0;
+    cursor_pos(&mx, &my);
+    if (lmb_down_ && !sk_drag_armed_) {
+        sk_drag_armed_ = true;
+        // Geometry under the press, ignoring the constraint glyphs drawn on it
+        // (a coincident mark sits right on the point you want to grab).
+        sk_drag_ref_ = sk_pick(marquee_a_, nullptr, false);
+        sk_drag_last_ = sketch_cursor_raw();
+    }
+    if (!lmb_down_) {
+        if (sk_dragging_) {
+            sk_dragging_ = false;
+            click_pending_ = false; // the release ends the drag; it is not a click
+            if (!sk_drag_moved_ && !sk_undo_.empty()) sk_undo_.pop_back();
+            hint_.clear();
+        }
+        sk_drag_armed_ = false;
+        sk_drag_ref_ = sketch::Ref::none();
+        return;
+    }
+    if (!sk_drag_ref_.valid()) return;
+    if (!sk_dragging_) {
+        if (glm::length(glm::vec2((float)mx, (float)my) - marquee_a_) < 4.0f) return;
+        sk_dragging_ = true;
+        sk_drag_moved_ = false;
+        marquee_ = false;
+        sk_push_undo();
+    }
+    marquee_ = false; // never a selection box while dragging geometry
+    const glm::dvec2 to = sketch_cursor_raw();
+    if (glm::length(to - sk_drag_last_) <= 1e-12) return;
+    sketch::SolveReport rep;
+    if (sk_.drag(sk_drag_ref_, sk_drag_last_, to, &rep)) {
+        sk_drag_moved_ = true;
+        ++sk_stamp_;
+    }
+    sk_drag_last_ = to;
+}
+
+// The pointer on the sketch plane, without snapping (a drag follows the hand).
+glm::dvec2 App::sketch_cursor_raw() const {
+    glm::vec3 ro, rd;
+    cursor_ray(&ro, &rd);
+    const glm::dvec3 n = sketch_frame_.z;
+    const double denom = glm::dot(glm::dvec3(rd), n);
+    if (std::fabs(denom) < 1e-9) return sk_drag_last_;
+    const double t = glm::dot(sketch_frame_.origin - glm::dvec3(ro), n) / denom;
+    return sketch_frame_.to_plane(glm::dvec3(ro) + glm::dvec3(rd) * t);
+}
+
+// --- previews ---------------------------------------------------------------------------------
+void App::draw_sketch_tool_preview(ImDrawList* dl) {
+    using namespace theme;
+    const ImU32 dim = (u32(GREEN) & 0x00FFFFFFu) | 0x88000000u;
+    const ImU32 hot = u32(INK);
+    auto px = [&](const glm::dvec2& p, glm::vec2* out) { return sk_world(p, out); };
+    auto polyline = [&](const std::vector<glm::dvec2>& pts, bool closed, ImU32 c, float w) {
+        for (size_t i = 0; i + 1 < pts.size() + (closed ? 1 : 0); ++i) {
+            glm::vec2 a, b;
+            if (px(pts[i], &a) && px(pts[(i + 1) % pts.size()], &b))
+                dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), c, w);
+        }
+    };
+    auto arc_pts = [&](const glm::dvec2& c, const glm::dvec2& a, const glm::dvec2& b, bool ccw) {
+        const double r = glm::length(a - c);
+        double a0 = std::atan2(a.y - c.y, a.x - c.x), a1 = std::atan2(b.y - c.y, b.x - c.x);
+        if (ccw) { while (a1 <= a0) a1 += 2.0 * 3.14159265358979; }
+        else { while (a1 >= a0) a1 -= 2.0 * 3.14159265358979; }
+        std::vector<glm::dvec2> out;
+        const int n = 48;
+        for (int i = 0; i <= n; ++i) {
+            const double t = a0 + (a1 - a0) * i / n;
+            out.push_back(c + glm::dvec2(std::cos(t), std::sin(t)) * r);
+        }
+        return out;
+    };
+    const glm::dvec2 cur = sketch_cursor();
+    if (cmd_ == Cmd::SkArc) {
+        if (sk_arc_tangent_) {
+            glm::dvec2 c;
+            bool ccw = true;
+            const glm::dvec2 s = sk_.at(sk_arc_from_point_);
+            if (tangent_arc(s, sk_arc_dir_, cur, &c, &ccw)) polyline(arc_pts(c, s, cur, ccw), false, dim, 1.6f);
+        } else if (cmd_stage_ == 1) {
+            polyline({glm::dvec2(op_origin_), cur}, false, dim, 1.2f);
+        } else if (cmd_stage_ == 2) {
+            const glm::dvec2 a(op_origin_), b(op_normal_);
+            glm::dvec2 c;
+            if (circumcentre(a, cur, b, &c)) {
+                const bool ccw = cross2(b - a, cur - a) < 0.0;
+                polyline(ccw ? arc_pts(c, a, b, true) : arc_pts(c, b, a, true), false, dim, 1.6f);
+            }
+        }
+    } else if (cmd_ == Cmd::SkSpline && !sk_spline_pts_.empty()) {
+        // The curve the next click makes: a throwaway sketch, solved by no one.
+        sketch::Sketch t;
+        std::vector<uint32_t> ids;
+        for (const glm::dvec2& p : sk_spline_pts_) ids.push_back(t.add_point(p));
+        if (glm::length(cur - sk_spline_pts_.back()) > 1e-9) ids.push_back(t.add_point(cur));
+        if (ids.size() >= 2) {
+            const uint32_t s = t.add_spline(ids);
+            if (const sketch::Entity* e = t.entity(s)) polyline(t.outline(*e), false, dim, 1.6f);
+        }
+        for (const glm::dvec2& p : sk_spline_pts_) {
+            glm::vec2 q;
+            if (px(p, &q)) dl->AddRectFilled(ImVec2(q.x - 3, q.y - 3), ImVec2(q.x + 3, q.y + 3), hot);
+        }
+        glm::vec2 f;
+        if (sk_spline_pts_.size() >= 3 && px(sk_spline_pts_.front(), &f))
+            dl->AddCircle(ImVec2(f.x, f.y), 6.0f, dim, 0, 1.5f);
+    } else if (cmd_ == Cmd::SkPolygon && cmd_stage_ == 1) {
+        const glm::dvec2 c(op_origin_);
+        const glm::dvec2 r = cur - c;
+        std::vector<glm::dvec2> pts;
+        for (int i = 0; i < sk_polygon_sides_; ++i) {
+            const double a = 2.0 * 3.14159265358979 * i / sk_polygon_sides_;
+            pts.push_back(c + glm::dvec2(r.x * std::cos(a) - r.y * std::sin(a), r.x * std::sin(a) + r.y * std::cos(a)));
+        }
+        polyline(pts, true, dim, 1.6f);
+    } else if (cmd_ == Cmd::SkFillet) {
+        double mx = 0, my = 0;
+        cursor_pos(&mx, &my);
+        const uint32_t corner = sk_corner_at(glm::vec2((float)mx, (float)my));
+        glm::vec2 q;
+        if (corner != sketch::kNone && px(sk_.at(corner), &q)) dl->AddCircle(ImVec2(q.x, q.y), 7.0f, hot, 0, 1.8f);
+    } else if (cmd_ == Cmd::SkTrim) {
+        // The piece the click removes, lit: the hovered entity between its
+        // nearest crossings either side of the pointer.
+        double mx = 0, my = 0;
+        cursor_pos(&mx, &my);
+        glm::dvec2 at;
+        const uint32_t id = sk_entity_at(glm::vec2((float)mx, (float)my), &at);
+        const sketch::Entity* e = id != sketch::kNone ? sk_.entity(id) : nullptr;
+        if (e) {
+            sketch::Sketch t = sk_;
+            std::string why;
+            if (t.trim(id, at, &why)) {
+                // Draw what disappears: the outline of `e` minus what survives near it.
+                bool closed = false;
+                const std::vector<glm::dvec2> before = sk_.outline(*e, &closed);
+                for (size_t i = 0; i + 1 < before.size() + (closed ? 1 : 0); ++i) {
+                    const glm::dvec2 a = before[i], b = before[(i + 1) % before.size()];
+                    const glm::dvec2 m = 0.5 * (a + b);
+                    bool kept = false;
+                    for (const sketch::Entity& f : t.entities)
+                        if (t.distance_to(f, m) <= 1e-6 * std::max(1.0, sk_.extent())) kept = true;
+                    if (kept) continue;
+                    glm::vec2 pa, pb;
+                    if (px(a, &pa) && px(b, &pb)) dl->AddLine(ImVec2(pa.x, pa.y), ImVec2(pb.x, pb.y), u32(RED), 3.0f);
+                }
+            }
+        }
+    }
 }
 
 } // namespace photon

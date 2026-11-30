@@ -73,6 +73,9 @@ public:
     // is set, so update() eases the current orientation into place — the snap
     // glides rather than cutting. Any coasting spin is cancelled so it lands clean.
     void set_view_preset(ViewPreset preset);
+    // The same glide, to any view: the eye ends up on `back` from the pivot
+    // (optionally a new one) with `up` up on screen. Used to face a sketch.
+    void look_along(const glm::vec3& back, const glm::vec3& up, const glm::vec3* pivot = nullptr);
 
     // Eye-space distance a pan pixel should track (distance to the point under
     // the cursor). <= 0 => fall back to the pivot distance.

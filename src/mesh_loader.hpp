@@ -9,6 +9,11 @@ namespace photon {
 // Load a triangle mesh from a file. Supported:
 //   - PLY (ascii or binary) with a "face" element (vertex_indices); reads
 //     optional per-vertex normals (nx/ny/nz) and colors (red/green/blue or r/g/b).
+//     Vertex or face colours become imported materials: one per colour
+//     (binned within 1/64 per channel), past 237 merged by colour (the note
+//     says how many).
+//   - glTF 2.0 (.glb, .gltf) through import_gltf.cpp, with its materials.
+//     The scene formats keep their object structure through load_rich.
 //   - Wavefront OBJ (v / vn / f, with f a/b/c, a/t/n, or a//n forms), with its
 //     materials: mtllib (relative to the OBJ) and usemtl per face. The MTL's
 //     newmtl / Kd / Ks / Ns / d / Tr / Ke / illum / Pr / Pm / map_Kd become
@@ -26,7 +31,7 @@ Mesh load_mesh(const std::string& path, std::string* err = nullptr,
 // PLY-only stream core (e.g. a mesh PLY embedded in memory): consumes the
 // stream from its current position. load_mesh's .ply branch delegates here;
 // OBJ stays path-based (its line parser wants a text-mode file).
-Mesh load_mesh_ply(std::istream& is, std::string* err = nullptr);
+Mesh load_mesh_ply(std::istream& is, std::string* err = nullptr, std::string* note = nullptr);
 
 // True if the file looks like a triangle mesh (an .obj, or a .ply that declares
 // a "face" element) rather than a bare point cloud. Cheap header-only sniff.

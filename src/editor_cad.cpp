@@ -11,6 +11,7 @@
 // surfaces, primitives) live here, as do the command line, the timeline and
 // the browser.
 #include "app.hpp"
+#include "ui_icons.hpp"
 #include "trace.hpp"
 
 #include "cad/document_json.hpp"
@@ -69,6 +70,55 @@ std::string upper(std::string s) {
 }
 
 // Two letters for a timeline chip; the full name lives in the tooltip.
+// The glyph a timeline chip draws: the same one as the tool that made it.
+icons::Icon chip_icon(const cad::FeatureData& d) {
+    using namespace cad;
+    using icons::Icon;
+    return std::visit(
+        [](const auto& f) -> Icon {
+            using T = std::decay_t<decltype(f)>;
+            if constexpr (std::is_same_v<T, SketchF>) return Icon::Sketch;
+            else if constexpr (std::is_same_v<T, ExtrudeF>) return Icon::Extrude;
+            else if constexpr (std::is_same_v<T, RevolveF>) return Icon::Revolve;
+            else if constexpr (std::is_same_v<T, SweepF>) return Icon::Sweep;
+            else if constexpr (std::is_same_v<T, LoftF>) return Icon::Loft;
+            else if constexpr (std::is_same_v<T, FilletF>) return Icon::Fillet;
+            else if constexpr (std::is_same_v<T, ChamferF>) return Icon::Chamfer;
+            else if constexpr (std::is_same_v<T, ShellF>) return Icon::Shell;
+            else if constexpr (std::is_same_v<T, DraftF>) return Icon::Draft;
+            else if constexpr (std::is_same_v<T, HoleF>) return Icon::Hole;
+            else if constexpr (std::is_same_v<T, CombineF>)
+                return f.op == Op::Cut ? Icon::Subtract : f.op == Op::Intersect ? Icon::Intersect : Icon::Union;
+            else if constexpr (std::is_same_v<T, MirrorF>) return Icon::Mirror;
+            else if constexpr (std::is_same_v<T, PatternF>)
+                return f.kind == PatternKind::Linear ? Icon::Pattern : Icon::Polar;
+            else if constexpr (std::is_same_v<T, MoveF>) return Icon::Move;
+            else if constexpr (std::is_same_v<T, SplitF>) return Icon::Split;
+            else if constexpr (std::is_same_v<T, DeleteFaceF>) return Icon::DeleteFace;
+            else if constexpr (std::is_same_v<T, PressPullF>) return Icon::PushPull;
+            else if constexpr (std::is_same_v<T, PrimitiveF>)
+                return f.kind == PrimitiveKind::Box ? Icon::Box : f.kind == PrimitiveKind::Cylinder ? Icon::Cylinder
+                       : f.kind == PrimitiveKind::Sphere ? Icon::Sphere : f.kind == PrimitiveKind::Cone ? Icon::Cone
+                                                                                                 : Icon::Torus;
+            else if constexpr (std::is_same_v<T, DeleteBodyF>) return Icon::Discard;
+            else if constexpr (std::is_same_v<T, ImportF>) return Icon::Import;
+            else if constexpr (std::is_same_v<T, CurveF>)
+                return f.kind == CurveKind::Helix ? Icon::Helix : f.kind == CurveKind::Circle ? Icon::Circle
+                       : f.kind == CurveKind::Polyline ? Icon::Line : Icon::Curve;
+            else if constexpr (std::is_same_v<T, SurfaceF>)
+                return f.kind == SurfaceKind::Loft ? Icon::Surface : f.kind == SurfaceKind::Patch ? Icon::Patch
+                       : f.kind == SurfaceKind::Planar ? Icon::PlanarSurface
+                       : f.kind == SurfaceKind::Extrude ? Icon::ExtrudeCurve
+                       : f.kind == SurfaceKind::Revolve ? Icon::RevolveSurface
+                       : f.kind == SurfaceKind::Offset ? Icon::OffsetSurface : Icon::Surface;
+            else if constexpr (std::is_same_v<T, JoinF>) return Icon::Join;
+            else if constexpr (std::is_same_v<T, CapF>) return Icon::Cap;
+            else if constexpr (std::is_same_v<T, ThickenF>) return Icon::Thicken;
+            else return Icon::More;
+        },
+        d);
+}
+
 const char* chip_code(const cad::FeatureData& d) {
     using namespace cad;
     return std::visit(
@@ -161,7 +211,11 @@ const std::vector<Verb>& verbs() {
         {"rectangle", "sketch rectangle"},
         {"circle", "sketch circle"},
         {"slot", "sketch slot"},
-        {"arc", "continue the polyline with an arc"},
+        {"arc", "sketch arc: start, end, a point on it (A in a line: tangent arc)"},
+        {"spline", "sketch spline through clicked points"},
+        {"polygon", "sketch regular polygon: centre, corner (type the sides)"},
+        {"trim", "trim a sketch piece back to its crossings"},
+        {"project", "bring a body edge into the sketch"},
         {"finish", "finish the open sketch into the timeline"},
         {"extrude", "extrude the open sketch: new body, join, cut, intersect"},
         {"revolve", "revolve the open sketch about a line or an axis"},
@@ -1302,6 +1356,7 @@ void App::cad_click() {
         case CadTool::Sphere:
         case CadTool::Cone:
         case CadTool::Torus: {
+            if (cmd_stage_ == 1 && cad_size_by_click()) return;
             if (cmd_stage_ != 0) return;
             glm::dvec3 p;
             if (!cad_place_point(&p)) return;
@@ -1320,12 +1375,98 @@ void App::cad_click() {
                                 : cad_tool_ == CadTool::Torus ? "RING DIAMETER"
                                 : cad_tool_ == CadTool::Circle3D || cad_tool_ == CadTool::Helix ? "RADIUS"
                                                                                                  : "DIAMETER";
-            hint_ = W + ": " + first + " " + U + " + ENTER";
+            cad_size_anchor_ = p;
+            if (cad_tool_ == CadTool::Box) hint_ = W + ": CLICK THE OPPOSITE CORNER, OR TYPE THE LENGTH";
+            else if (cad_tool_ == CadTool::Cylinder || cad_tool_ == CadTool::Sphere)
+                hint_ = W + ": CLICK THE RADIUS, OR TYPE THE DIAMETER";
+            else hint_ = W + ": " + first + " " + U + " + ENTER";
             return;
         }
         default:
             return;
     }
+}
+
+// Where the pointer is along the normal through the base point: the height
+// a moving pointer gives a box or a cylinder.
+double App::cad_height_at_cursor() const {
+    glm::vec3 ro, rd;
+    cursor_ray(&ro, &rd);
+    // Measured on the vertical through the last clicked point (the opposite
+    // corner, the rim), where the hand already is.
+    const glm::dvec3 c = cad_size_anchor_, n = glm::normalize(cad_place_.z);
+    const glm::dvec3 o(ro), r = glm::normalize(glm::dvec3(rd));
+    const glm::dvec3 w0 = c - o;
+    const double b = glm::dot(n, r), d = glm::dot(n, w0), e = glm::dot(r, w0);
+    const double den = 1.0 - b * b;
+    if (den < 1e-9) return 0.0;
+    const double h = (b * e - d) / den;
+    // The soft grid of the snap ladder, along the normal: a height lands on a
+    // round value when the pointer is within a few pixels of it, and is free
+    // in between (Alt: always free).
+    if (glfwGetKey(window_, GLFW_KEY_LEFT_ALT) == GLFW_PRESS || glfwGetKey(window_, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS)
+        return h;
+    const SnapContext ctx = snap_context();
+    const float pitch = SnapEngine::grid_pitch(ctx, last_vp_, last_viewport_, glm::vec3(c + n * h));
+    if (!(pitch > 0.0f)) return h;
+    const double round = std::round(h / pitch) * pitch;
+    glm::vec2 a, q, step;
+    if (project(last_vp_, last_viewport_, glm::vec3(c + n * h), &a) &&
+        project(last_vp_, last_viewport_, glm::vec3(c + n * round), &q) &&
+        project(last_vp_, last_viewport_, glm::vec3(c + n * (round + pitch)), &step)) {
+        const float reach = std::min(ctx.grid_snap_px, 0.34f * glm::length(step - q));
+        if (glm::length(a - q) <= reach) return round;
+    }
+    return h;
+}
+
+// After the base point, clicks size a box (the opposite corner, then the
+// height), a cylinder (the radius, then the height) and a sphere (its radius),
+// so a primitive can be drawn as well as typed. A typed number still wins at
+// every step.
+bool App::cad_size_by_click() {
+    const bool box = cad_tool_ == CadTool::Box, cyl = cad_tool_ == CadTool::Cylinder,
+               sph = cad_tool_ == CadTool::Sphere;
+    if (!(box || cyl || sph) || !numbuf_.empty()) return false;
+    const glm::dvec3 o = cad_place_.origin;
+    const glm::dvec3 x = cad_place_.x, y = cad_place_.y, z = cad_place_.z;
+    const double tiny = 1e-6 * std::max(1.0, (double)scene_radius_);
+    const size_t have = cad_vals_.size();
+    auto send = [&](double v) {
+        numbuf_ = cad::format_number(v / unit_scale());
+        cad_enter();
+    };
+    if (have == 0) {
+        glm::dvec3 p;
+        if (!cad_place_point(&p)) return true;
+        glm::dvec3 q = p - o;
+        q -= z * glm::dot(q, z); // onto the base plane
+        if (box) {
+            double dx = glm::dot(q, x), dy = glm::dot(q, y);
+            if (std::fabs(dx) < tiny || std::fabs(dy) < tiny) return true;
+            // The clicked corner may lie on any side: the base point moves to
+            // the low corner, so the box covers what was drawn.
+            cad_size_anchor_ = o + q;
+            if (dx < 0.0) { cad_place_.origin += x * dx; dx = -dx; }
+            if (dy < 0.0) { cad_place_.origin += y * dy; dy = -dy; }
+            cad_vals_.push_back(dx);
+            send(dy);
+            return true;
+        }
+        const double r = glm::length(q);
+        if (r < tiny) return true;
+        cad_size_anchor_ = o + q;
+        send(2.0 * r);
+        return true;
+    }
+    if ((box && have == 2) || (cyl && have == 1)) {
+        double h = cad_height_at_cursor();
+        if (std::fabs(h) < tiny) return true;
+        if (h < 0.0) { cad_place_.origin += z * h; h = -h; }
+        send(h);
+        return true;
+    }
+    return false;
 }
 
 bool App::cad_key(int key, int mods) {
@@ -1551,8 +1692,8 @@ void App::cad_enter() {
                                 : cad_tool_ == CadTool::Sphere ? 1
                                                                 : 2;
             if (cad_vals_.size() < want) {
-                static const char* box_words[] = {"LENGTH (X)", "WIDTH (Y)", "HEIGHT (Z)"};
-                static const char* cyl_words[] = {"DIAMETER", "HEIGHT"};
+                static const char* box_words[] = {"LENGTH (X)", "WIDTH (Y)", "HEIGHT: MOVE UP AND CLICK, OR TYPE IT"};
+                static const char* cyl_words[] = {"DIAMETER", "HEIGHT: MOVE UP AND CLICK, OR TYPE IT"};
                 static const char* cone_words[] = {"BASE DIAMETER", "HEIGHT", "TOP DIAMETER (0 = POINT)"};
                 static const char* tor_words[] = {"RING DIAMETER", "TUBE DIAMETER"};
                 const size_t k = cad_vals_.size();
@@ -1560,7 +1701,7 @@ void App::cad_enter() {
                                 : cad_tool_ == CadTool::Cone ? cone_words[k]
                                 : cad_tool_ == CadTool::Torus ? tor_words[k]
                                                               : cyl_words[k];
-                hint_ = W + ": " + w + " " + U + " + ENTER";
+                hint_ = W + ": " + w + (std::strstr(w, "CLICK") ? "" : std::string(" ") + U + " + ENTER");
                 return;
             }
             cad::PrimitiveF p;
@@ -1783,12 +1924,17 @@ bool App::run_command(const std::string& raw) {
     else if (word == "circle") start_command(Cmd::SkCircle);
     else if (word == "slot") start_command(Cmd::SkSlot);
     else if (word == "arc") start_command(Cmd::SkArc);
+    else if (word == "spline") start_command(Cmd::SkSpline);
+    else if (word == "polygon") start_command(Cmd::SkPolygon);
+    else if (word == "trim") start_command(Cmd::SkTrim);
+    else if (word == "project") start_command(Cmd::SkProject);
     else if (word == "finish") {
         if (cad_mode_) cad_finish_sketch();
     } else if (word == "extrude") start_command(Cmd::Extrude);
     else if (word == "revolve") tool(CadTool::Revolve);
     else if (word == "sweep") tool(CadTool::Sweep);
     else if (word == "loft") tool(CadTool::Loft);
+    else if (word == "fillet" && sketch_active_) start_command(Cmd::SkFillet); // a sketch's fillet rounds a corner
     else if (word == "fillet") tool(CadTool::Fillet);
     else if (word == "chamfer") start_command(Cmd::Chamfer);
     else if (word == "shell") tool(CadTool::Shell);
@@ -1975,6 +2121,55 @@ void App::draw_cad_overlay(ImDrawList* dl) {
         if (have && cad_place_point(&q) && project(last_vp_, last_viewport_, glm::vec3(q), &s))
             dl->AddLine(ImVec2(prev.x, prev.y), ImVec2(s.x, s.y), u32a(INK, 0.5f), 1.0f);
     }
+    // The primitive being sized by the pointer: its base, then its height.
+    if (cmd_ == Cmd::Cad && cmd_stage_ == 1 && numbuf_.empty() &&
+        (cad_tool_ == CadTool::Box || cad_tool_ == CadTool::Cylinder || cad_tool_ == CadTool::Sphere)) {
+        const glm::dvec3 o = cad_place_.origin, x = cad_place_.x, y = cad_place_.y, z = cad_place_.z;
+        const ImU32 rub = u32a(INK, 0.6f);
+        auto seg = [&](const glm::dvec3& a, const glm::dvec3& b) {
+            glm::vec2 pa, pb;
+            if (project(last_vp_, last_viewport_, glm::vec3(a), &pa) &&
+                project(last_vp_, last_viewport_, glm::vec3(b), &pb))
+                dl->AddLine(ImVec2(pa.x, pa.y), ImVec2(pb.x, pb.y), rub, 1.4f);
+        };
+        auto ring = [&](const glm::dvec3& c, double r) {
+            glm::dvec3 prev = c + x * r;
+            for (int i = 1; i <= 48; ++i) {
+                const double a = 2.0 * 3.14159265358979 * i / 48.0;
+                const glm::dvec3 q = c + (x * std::cos(a) + y * std::sin(a)) * r;
+                seg(prev, q);
+                prev = q;
+            }
+        };
+        const size_t have = cad_vals_.size();
+        glm::dvec3 p;
+        if (have == 0 && cad_place_point(&p)) {
+            glm::dvec3 q = p - o;
+            q -= z * glm::dot(q, z);
+            if (cad_tool_ == CadTool::Box) {
+                const glm::dvec3 a = o + x * glm::dot(q, x), b = o + q, c = o + y * glm::dot(q, y);
+                seg(o, a); seg(a, b); seg(b, c); seg(c, o);
+            } else {
+                ring(o, glm::length(q));
+            }
+        } else if (cad_tool_ == CadTool::Box && have == 2) {
+            const double h = cad_height_at_cursor();
+            const glm::dvec3 a = o + x * cad_vals_[0], c = o + y * cad_vals_[1], b = a + y * cad_vals_[1];
+            const glm::dvec3 up = z * h;
+            const glm::dvec3 base[4] = {o, a, b, c};
+            for (int i = 0; i < 4; ++i) {
+                seg(base[i], base[(i + 1) % 4]);
+                seg(base[i] + up, base[(i + 1) % 4] + up);
+                seg(base[i], base[i] + up);
+            }
+        } else if (cad_tool_ == CadTool::Cylinder && have == 1) {
+            const double h = cad_height_at_cursor(), r = 0.5 * cad_vals_[0];
+            ring(o, r);
+            ring(o + z * h, r);
+            seg(o + x * r, o + x * r + z * h);
+            seg(o - x * r, o - x * r + z * h);
+        }
+    }
     // A primitive's base point.
     if (cmd_ == Cmd::Cad && cmd_stage_ >= 1 &&
         (cad_tool_ == CadTool::Box || cad_tool_ == CadTool::Cylinder || cad_tool_ == CadTool::Sphere ||
@@ -1989,249 +2184,236 @@ void App::draw_cad_overlay(ImDrawList* dl) {
 void App::draw_cad_ui() {
     using namespace theme;
     const ImGuiIO& io = ImGui::GetIO();
-    const float left = ui_.sidebar_width() + (show_ui_ ? 112.0f : 120.0f);
-    const float right = io.DisplaySize.x - 12.0f;
-    if (right - left < 260.0f) return;
     ImFont* mono = ui_.mono();
-
-    // --- the command line (Rhino): top of the viewport, beside the axes strip -----
-    {
-        const float x = std::max(left, ui_.sidebar_width() + 500.0f);
-        const float w = std::min(560.0f, right - x - 170.0f);
-        if (w > 220.0f) {
-            ImGui::SetNextWindowPos(ImVec2(x, ui_.menu_height() + 6.0f), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2(w, 30.0f), ImGuiCond_Always);
-            ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
-            ImGui::PushStyleColor(ImGuiCol_FrameBg, lin(BG_CANVAS));
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 5.0f));
-            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f, 2.0f));
-            ImGui::Begin("##cadline", nullptr,
-                         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                             ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
-                             ImGuiWindowFlags_NoFocusOnAppearing);
-            ImGui::TextColored(lin(MUTE), cmd_ != Cmd::None ? "VALUE" : "COMMAND");
-            ImGui::SameLine();
-            if (cad_line_focus_) {
-                ImGui::SetKeyboardFocusHere();
-                cad_line_focus_ = false;
-                cad_line_open_ = true;
-            }
-            ImGui::PushFont(mono);
-            ImGui::SetNextItemWidth(170.0f);
-            const bool entered = ImGui::InputTextWithHint(
-                "##cmd", cmd_ != Cmd::None ? "value or expression" : "space, then type", cad_line_.data(),
-                cad_line_.size(), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
-            const bool active = ImGui::IsItemActive();
-            ui_target("cad:line");
-            ImGui::PopFont();
-            // Completions: what the typed letters could be, best first.
-            const std::string typed = lower(trim(cad_line_.data()));
-            std::vector<const Verb*> hits;
-            if (active && !typed.empty() && cmd_ == Cmd::None && typed.find('=') == std::string::npos) {
-                for (const Verb& v : verbs())
-                    if (std::string(v.name).rfind(typed, 0) == 0) hits.push_back(&v);
-                for (const Verb& v : verbs())
-                    if (std::string(v.name).find(typed) != std::string::npos &&
-                        std::string(v.name).rfind(typed, 0) != 0)
-                        hits.push_back(&v);
-                for (const auto& [a, target] : aliases())
-                    if (a.rfind(typed, 0) == 0)
-                        for (const Verb& v : verbs())
-                            if (target == v.name && std::find(hits.begin(), hits.end(), &v) == hits.end())
-                                hits.push_back(&v);
-                if (hits.size() > 8) hits.resize(8);
-                if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) cad_line_pick_ = std::min(cad_line_pick_ + 1, (int)hits.size() - 1);
-                if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) cad_line_pick_ = std::max(cad_line_pick_ - 1, 0);
-            } else {
-                cad_line_pick_ = 0;
-            }
-            if (cad_line_pick_ >= (int)hits.size()) cad_line_pick_ = 0;
-            ImGui::SameLine();
-            {
-                // The prompt: what the running command wants, or the last status.
-                std::string prompt = hint_.empty() ? std::string(cad_mode_ ? "EXACT \xC2\xB7 SPACE TYPES A COMMAND"
-                                                                           : "SPACE TYPES A COMMAND")
-                                                   : hint_;
-                const float room = ImGui::GetContentRegionAvail().x;
-                ImGui::PushFont(mono);
-                while (prompt.size() > 8 && ImGui::CalcTextSize(prompt.c_str()).x > room) prompt.pop_back();
-                ImGui::TextColored(!hint_.empty() && cmd_ != Cmd::None ? lin(ORANGE) : lin(MUTE), "%s", prompt.c_str());
-                ImGui::PopFont();
-            }
-            if (entered) {
-                std::string text = cad_line_.data();
-                if (!hits.empty() && cad_line_pick_ < (int)hits.size() && cmd_ == Cmd::None &&
-                    std::string(hits[(size_t)cad_line_pick_]->name).rfind(lower(trim(text)), 0) == 0)
-                    text = hits[(size_t)cad_line_pick_]->name;
-                cad_line_[0] = '\0';
-                run_command(text);
-                cad_line_open_ = false;
-                ImGui::SetWindowFocus(nullptr);
-            } else if (!active && cad_line_open_) {
-                cad_line_open_ = false;
-            }
-            if (active && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-                cad_line_[0] = '\0';
-                ImGui::SetWindowFocus(nullptr);
-            }
-            const ImVec2 below = ImVec2(ImGui::GetWindowPos().x, ImGui::GetWindowPos().y + ImGui::GetWindowSize().y + 2.0f);
-            ImGui::End();
-            ImGui::PopStyleVar(2);
-            ImGui::PopStyleColor(2);
-            if (!hits.empty()) {
-                ImGui::SetNextWindowPos(below, ImGuiCond_Always);
-                ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
-                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 6.0f));
-                ImGui::Begin("##cadhits", nullptr,
-                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
-                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
-                for (size_t i = 0; i < hits.size(); ++i) {
-                    ImGui::PushFont(mono);
-                    ImGui::TextColored(lin((int)i == cad_line_pick_ ? INK : MUTE), "%-13s", upper(hits[i]->name).c_str());
-                    ImGui::PopFont();
-                    ImGui::SameLine();
-                    ImGui::TextColored(lin(MUTE), "%s", hits[i]->help);
-                }
-                ImGui::End();
-                ImGui::PopStyleVar();
-                ImGui::PopStyleColor();
-            }
-        }
-    }
-
-    if (!cad_mode_) return;
-
-    // --- the timeline (Fusion): bottom of the viewport ---------------------------------
-    const float bottom = io.DisplaySize.y -
-                         (environment_open_ ? std::min(270.0f, io.DisplaySize.y * .40f) + 16.0f : 30.0f);
-    ImGui::SetNextWindowPos(ImVec2(left, bottom), ImGuiCond_Always, ImVec2(0.0f, 1.0f));
-    ImGui::SetNextWindowSize(ImVec2(right - left, 32.0f), ImGuiCond_Always);
+    // One bar docked along the bottom of the viewport: the timeline, then the
+    // command line (Space) or the prompt. Nothing of it floats over the model.
+    const float x0 = ui_.sidebar_width();
+    const float bar_w = std::max(1.0f, io.DisplaySize.x - x0);
+    const float bar_y = io.DisplaySize.y - kBottomBar;
+    ImGui::SetNextWindowPos(ImVec2(x0, bar_y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(bar_w, kBottomBar), ImGuiCond_Always);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 6.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3.0f, 2.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::Begin("##timeline", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
-                     ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoFocusOnAppearing);
-    auto step_button = [&](const char* label, const char* target) {
-        ImGui::PushStyleColor(ImGuiCol_Button, lin(BG_RAISED));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, lin(BG_HOVER));
-        ImGui::PushFont(mono);
-        const bool c = ImGui::Button(label, ImVec2(22.0f, 20.0f));
-        ImGui::PopFont();
-        ImGui::PopStyleColor(2);
-        ui_target(target);
-        return c;
-    };
-    const size_t n = cad_doc_.features.size();
-    const size_t marker = std::min(cad_doc_.marker, n);
-    auto set_marker = [&](size_t m) {
-        if (transform_active() || sketch_active_) {
-            hint_ = "FINISH THE SKETCH OR COMMAND BEFORE MOVING THE MARKER";
-            return;
-        }
-        cad::Document d = cad_doc_;
-        d.marker = std::min(m, n);
-        cad_commit(std::move(d), d.marker >= n ? "AT THE END" : "ROLLED BACK TO " + std::to_string(d.marker));
-    };
-    if (step_button("|<", "cad:start") && marker != 0) set_marker(0);
-    ImGui::SameLine();
-    if (step_button("<", "cad:back") && marker > 0) set_marker(marker - 1);
-    ImGui::SameLine();
-    if (step_button(">", "cad:fwd") && marker < n) set_marker(marker + 1);
-    ImGui::SameLine();
-    if (step_button(">|", "cad:end") && marker < n) set_marker(n);
-    ImGui::SameLine();
-    ImGui::Dummy(ImVec2(6.0f, 0.0f));
-    ImGui::SameLine();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    float marker_x = ImGui::GetCursorScreenPos().x - 2.0f;
-    const float chip_h = 20.0f;
+                     ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoFocusOnAppearing |
+                     ImGuiWindowFlags_NoBringToFrontOnFocus);
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(x0, bar_y + 0.5f), ImVec2(x0 + bar_w, bar_y + 0.5f), u32(HAIRLINE), 1.0f);
     uint32_t open_menu = 0;
-    for (size_t i = 0; i < n; ++i) {
-        const cad::Feature& f = cad_doc_.features[i];
-        const cad::FeatureResult* r = i < cad_ev_.results.size() ? &cad_ev_.results[i] : nullptr;
-        const bool failed = r && r->state == cad::FeatureState::Failed;
-        const bool rolled = i >= marker;
-        const bool selected = f.id == cad_sel_feature_;
-        char label[32];
-        std::snprintf(label, sizeof label, "%s##chip%u", chip_code(f.data), f.id);
-        ImVec4 ink = lin(rolled ? MUTE : INK);
-        if (f.suppressed) ink = lin(MUTE);
-        if (failed) ink = lin(RED);
-        if (selected) ink = lin(ORANGE);
-        ImGui::PushStyleColor(ImGuiCol_Button, lin(selected ? BG_HOVER : BG_RAISED));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, lin(BG_HOVER));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, lin(BG_HOVER));
-        ImGui::PushStyleColor(ImGuiCol_Text, ink);
-        ImGui::PushFont(mono);
-        if (i == marker) {
+    if (cad_mode_) {
+        using icons::Icon;
+        auto step_button = [&](Icon icon, const char* target, const char* tip) {
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            ImGui::PushID(target);
+            const bool c = ImGui::InvisibleButton("##step", ImVec2(22.0f, 22.0f));
+            const bool hov = ImGui::IsItemHovered();
+            ImGui::PopID();
+            ImDrawList* sdl = ImGui::GetWindowDrawList();
+            if (hov) sdl->AddRectFilled(p, ImVec2(p.x + 22.0f, p.y + 22.0f), u32(BG_RAISED), 4.0f);
+            icons::draw(sdl, icon, ImVec2(p.x + 11.0f, p.y + 11.0f), 11.0f, u32(hov ? INK : MUTE));
+            if (hov && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
+            ui_target(target);
+            return c;
+        };
+        const size_t n = cad_doc_.features.size();
+        const size_t marker = std::min(cad_doc_.marker, n);
+        auto set_marker = [&](size_t m) {
+            if (transform_active() || sketch_active_) {
+                hint_ = "FINISH THE SKETCH OR COMMAND BEFORE MOVING THE MARKER";
+                return;
+            }
+            cad::Document d = cad_doc_;
+            d.marker = std::min(m, n);
+            cad_commit(std::move(d), d.marker >= n ? "AT THE END" : "ROLLED BACK TO " + std::to_string(d.marker));
+        };
+        if (step_button(Icon::First, "cad:start", "Roll back to the start") && marker != 0) set_marker(0);
+        ImGui::SameLine();
+        if (step_button(Icon::Prev, "cad:back", "One step back") && marker > 0) set_marker(marker - 1);
+        ImGui::SameLine();
+        if (step_button(Icon::Next, "cad:fwd", "One step forward") && marker < n) set_marker(marker + 1);
+        ImGui::SameLine();
+        if (step_button(Icon::Last, "cad:end", "To the end") && marker < n) set_marker(n);
+        ImGui::SameLine();
+        ImGui::Dummy(ImVec2(8.0f, 0.0f));
+        ImGui::SameLine();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        float marker_x = ImGui::GetCursorScreenPos().x - 2.0f;
+        const float chip_h = 22.0f, chip_w = 26.0f;
+        uint32_t open_menu = 0;
+        for (size_t i = 0; i < n; ++i) {
+            const cad::Feature& f = cad_doc_.features[i];
+            const cad::FeatureResult* r = i < cad_ev_.results.size() ? &cad_ev_.results[i] : nullptr;
+            const bool failed = r && r->state == cad::FeatureState::Failed;
+            const bool rolled = i >= marker;
+            const bool selected = f.id == cad_sel_feature_;
+            C ink = rolled || f.suppressed ? FAINT : rgb(0xb8, 0xb8, 0xb8);
+            if (failed) ink = RED;
+            if (selected) ink = ORANGE;
+            if (i == marker) {
+                marker_x = ImGui::GetCursorScreenPos().x - 2.0f;
+                ImGui::Dummy(ImVec2(6.0f, chip_h));
+                ImGui::SameLine();
+            }
+            const ImVec2 cp = ImGui::GetCursorScreenPos();
+            ImGui::PushID((int)f.id);
+            const bool clicked = ImGui::InvisibleButton("##chip", ImVec2(chip_w, chip_h));
+            const bool hov = ImGui::IsItemHovered();
+            ImGui::PopID();
+            if (selected || hov)
+                dl->AddRectFilled(cp, ImVec2(cp.x + chip_w, cp.y + chip_h), u32(selected ? BG_HOVER : BG_RAISED), 4.0f);
+            icons::draw(dl, chip_icon(f.data), ImVec2(cp.x + chip_w * 0.5f, cp.y + chip_h * 0.5f), 15.0f,
+                        u32(hov && !selected && !failed ? INK : ink));
+            if (clicked) {
+                cad_sel_feature_ = f.id;
+                cad_edit_feature_ = std::holds_alternative<cad::SketchF>(f.data) ? 0 : f.id;
+                // Light up what it made or changed.
+                if (r && !r->bodies.empty()) {
+                    edit_mode_ = sel_kind_ = EditMode::Object;
+                    sel_.clear();
+                    for (const cad::BodyKey& k : r->bodies)
+                        if (int bi = cad_ev_.model.body_index(k); bi >= 0) sel_.push_back((uint32_t)bi);
+                }
+            }
+            ui_target("cad:chip:" + f.name);
+            if (hov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                if (std::holds_alternative<cad::SketchF>(f.data)) cad_edit_sketch(f.id);
+                else cad_edit_feature_ = f.id;
+            }
+            if (hov && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+                ImGui::BeginTooltip();
+                ImGui::TextColored(lin(INK), "%s", f.name.c_str());
+                if (r && r->state != cad::FeatureState::Ok) {
+                    const char* st = r->state == cad::FeatureState::Failed ? "failed"
+                                     : r->state == cad::FeatureState::Suppressed ? "suppressed"
+                                                                                  : "rolled back";
+                    ImGui::SameLine();
+                    ImGui::TextColored(lin(failed ? RED : MUTE), "%s", st);
+                    if (!r->message.empty()) ImGui::TextColored(lin(RED), "%s", r->message.c_str());
+                }
+                ImGui::EndTooltip();
+            }
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) open_menu = f.id;
+            if (failed)
+                dl->AddLine(ImVec2(cp.x + 4, cp.y + chip_h - 2), ImVec2(cp.x + chip_w - 4, cp.y + chip_h - 2), u32(RED), 2.0f);
+            if (f.suppressed)
+                dl->AddLine(ImVec2(cp.x + 4, cp.y + chip_h * 0.5f), ImVec2(cp.x + chip_w - 4, cp.y + chip_h * 0.5f),
+                            u32(MUTE), 1.0f);
+            ImGui::SameLine();
+        }
+        if (marker >= n) {
             marker_x = ImGui::GetCursorScreenPos().x - 2.0f;
             ImGui::Dummy(ImVec2(6.0f, chip_h));
             ImGui::SameLine();
         }
-        if (ImGui::Button(label, ImVec2(30.0f, chip_h))) {
-            cad_sel_feature_ = f.id;
-            cad_edit_feature_ = std::holds_alternative<cad::SketchF>(f.data) ? 0 : f.id;
-            // Light up what it made or changed.
-            if (r && !r->bodies.empty()) {
-                edit_mode_ = sel_kind_ = EditMode::Object;
-                sel_.clear();
-                for (const cad::BodyKey& k : r->bodies)
-                    if (int bi = cad_ev_.model.body_index(k); bi >= 0) sel_.push_back((uint32_t)bi);
-            }
+        {
+            const float y0 = ImGui::GetItemRectMin().y - 2.0f;
+            dl->AddRectFilled(ImVec2(marker_x, y0), ImVec2(marker_x + 2.0f, y0 + chip_h + 4.0f), u32(INK));
         }
-        ui_target("cad:chip:" + f.name);
-        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-            if (std::holds_alternative<cad::SketchF>(f.data)) cad_edit_sketch(f.id);
-            else cad_edit_feature_ = f.id;
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::PopFont();
-            ImGui::BeginTooltip();
-            ImGui::TextColored(lin(INK), "%s", upper(f.name).c_str());
-            ImGui::SameLine();
-            ImGui::TextColored(lin(MUTE), "%s", cad::kind_word(f.data));
-            if (r) {
-                const char* st = r->state == cad::FeatureState::Ok ? "BUILT"
-                                 : r->state == cad::FeatureState::Failed ? "FAILED"
-                                 : r->state == cad::FeatureState::Suppressed ? "SUPPRESSED"
-                                                                              : "ROLLED BACK";
-                ImGui::TextColored(lin(failed ? RED : MUTE), "%s  %.1f MS", st, r->ms);
-                if (!r->message.empty()) ImGui::TextColored(lin(RED), "%s", r->message.c_str());
-            }
-            ImGui::TextColored(lin(MUTE), "CLICK EDITS \xC2\xB7 DOUBLE-CLICK A SKETCH REOPENS IT \xC2\xB7 RIGHT-CLICK MORE");
-            ImGui::EndTooltip();
-            ImGui::PushFont(mono);
-        }
-        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) open_menu = f.id;
-        ImGui::PopFont();
-        ImGui::PopStyleColor(4);
-        if (failed) {
-            const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-            dl->AddLine(ImVec2(a.x + 3, b.y - 2), ImVec2(b.x - 3, b.y - 2), u32(RED), 2.0f);
-        }
-        if (f.suppressed) {
-            const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-            dl->AddLine(ImVec2(a.x + 4, 0.5f * (a.y + b.y)), ImVec2(b.x - 4, 0.5f * (a.y + b.y)), u32(MUTE), 1.0f);
-        }
-        ImGui::SameLine();
+        ImGui::SameLine(0.0f, 18.0f);
     }
-    if (marker >= n) {
-        marker_x = ImGui::GetCursorScreenPos().x - 2.0f;
-        ImGui::Dummy(ImVec2(6.0f, chip_h));
-        ImGui::SameLine();
-    }
-    if (n == 0) {
-        ImGui::TextColored(lin(MUTE), "TIMELINE \xC2\xB7 EMPTY \xC2\xB7 Q SKETCH \xC2\xB7 SPACE, THEN BOX / CURVE / ...");
-    }
+
+    // --- the command line (Rhino), summoned by Space, or the prompt --------------------
     {
-        const float y0 = ImGui::GetItemRectMin().y - 2.0f;
-        dl->AddRectFilled(ImVec2(marker_x, y0), ImVec2(marker_x + 3.0f, y0 + chip_h + 4.0f), u32(INK));
+        const float room = ImGui::GetContentRegionAvail().x;
+        if (cad_line_focus_ || cad_line_open_) {
+            if (cad_line_focus_) {
+                ImGui::SetKeyboardFocusHere();
+                cad_line_focus_ = false;
+                cad_line_open_ = true;
+                cad_line_open_frame_ = ImGui::GetFrameCount();
+            }
+            ImGui::PushFont(mono);
+            ImGui::PushStyleColor(ImGuiCol_FrameBg, lin(BG_CANVAS));
+            ImGui::SetNextItemWidth(std::min(380.0f, room));
+            const bool entered = ImGui::InputTextWithHint(
+                "##cmd", cmd_ != Cmd::None ? "value or expression" : "command", cad_line_.data(), cad_line_.size(),
+                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+            ImGui::PopStyleColor();
+            const bool active = ImGui::IsItemActive();
+            const ImVec2 field = ImGui::GetItemRectMin();
+            ui_target("cad:line");
+            ImGui::PopFont();
+        // Completions: what the typed letters could be, best first.
+        const std::string typed = lower(trim(cad_line_.data()));
+        std::vector<const Verb*> hits;
+        if (active && !typed.empty() && cmd_ == Cmd::None && typed.find('=') == std::string::npos) {
+            for (const Verb& v : verbs())
+                if (std::string(v.name).rfind(typed, 0) == 0) hits.push_back(&v);
+            for (const Verb& v : verbs())
+                if (std::string(v.name).find(typed) != std::string::npos &&
+                    std::string(v.name).rfind(typed, 0) != 0)
+                    hits.push_back(&v);
+            for (const auto& [a, target] : aliases())
+                if (a.rfind(typed, 0) == 0)
+                    for (const Verb& v : verbs())
+                        if (target == v.name && std::find(hits.begin(), hits.end(), &v) == hits.end())
+                            hits.push_back(&v);
+            if (hits.size() > 8) hits.resize(8);
+            if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) cad_line_pick_ = std::min(cad_line_pick_ + 1, (int)hits.size() - 1);
+            if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) cad_line_pick_ = std::max(cad_line_pick_ - 1, 0);
+        } else {
+            cad_line_pick_ = 0;
+        }
+        if (cad_line_pick_ >= (int)hits.size()) cad_line_pick_ = 0;
+        if (entered) {
+            std::string text = cad_line_.data();
+            if (!hits.empty() && cad_line_pick_ < (int)hits.size() && cmd_ == Cmd::None &&
+                std::string(hits[(size_t)cad_line_pick_]->name).rfind(lower(trim(text)), 0) == 0)
+                text = hits[(size_t)cad_line_pick_]->name;
+            cad_line_[0] = '\0';
+            run_command(text);
+            cad_line_open_ = false;
+            ImGui::SetWindowFocus(nullptr);
+        } else if (!active && cad_line_open_ && ImGui::GetFrameCount() > cad_line_open_frame_ + 2) {
+            cad_line_open_ = false; // clicked away: the line puts itself away
+        }
+        if (active && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            cad_line_[0] = '\0';
+            cad_line_open_ = false;
+            ImGui::SetWindowFocus(nullptr);
+        }
+            // The completions open upwards, out of the bar.
+            if (!hits.empty()) {
+                const float rows = (float)hits.size() * ImGui::GetTextLineHeightWithSpacing() + 12.0f;
+                ImGui::SetNextWindowPos(ImVec2(field.x - 2.0f, bar_y - rows - 4.0f), ImGuiCond_Always);
+                ImGui::SetNextWindowSize(ImVec2(std::min(480.0f, room), rows), ImGuiCond_Always);
+                ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 6.0f));
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+                ImGui::Begin("##cadhits", nullptr,
+                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                 ImGuiWindowFlags_NoNav);
+                for (size_t i = 0; i < hits.size(); ++i) {
+                    const bool pick = (int)i == cad_line_pick_;
+                    ImGui::PushFont(mono);
+                    ImGui::TextColored(lin(pick ? INK : MUTE), "%-13s", hits[i]->name);
+                    ImGui::PopFont();
+                    if (pick) {
+                        ImGui::SameLine();
+                        ImGui::TextColored(lin(MUTE), "%s", hits[i]->help);
+                    }
+                }
+                ImGui::End();
+                ImGui::PopStyleVar(2);
+                ImGui::PopStyleColor();
+            }
+        } else {
+            std::string text;
+            float alpha = 1.0f;
+            bool running = false;
+            if (prompt_line(&text, &alpha, &running)) {
+                ImGui::AlignTextToFramePadding();
+                while (text.size() > 8 && ImGui::CalcTextSize(text.c_str()).x > room) text.pop_back();
+                ImGui::TextColored(lin_a(running ? INK : MUTE, alpha), "%s", text.c_str());
+            }
+        }
     }
     ImGui::End();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar(3);
     ImGui::PopStyleColor();
 
     if (open_menu) {
@@ -2265,7 +2447,6 @@ void App::draw_cad_ui() {
         ImGui::EndPopup();
     }
     ImGui::PopStyleColor();
-    draw_cad_editor();
 }
 
 void App::draw_cad_editor() {
@@ -2276,26 +2457,17 @@ void App::draw_cad_editor() {
         cad_edit_feature_ = 0;
         return;
     }
-    const ImGuiIO& io = ImGui::GetIO();
-    const float width = 360.0f;
-    const float bottom = io.DisplaySize.y -
-                         (environment_open_ ? std::min(270.0f, io.DisplaySize.y * .40f) + 16.0f : 30.0f) - 42.0f;
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 12.0f, bottom), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0), ImVec2(width, 520.0f));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
+    // Drawn inside the sidebar (SidebarState::feature_panel), under the tools.
+    const float width = ImGui::GetContentRegionAvail().x;
     ImGui::PushStyleColor(ImGuiCol_FrameBg, lin(BG_CANVAS));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 8.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f, 4.0f));
-    ImGui::Begin("##cadedit", nullptr,
-                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize |
-                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings);
     ImFont* mono = ui_.mono();
     const int idx = cad_doc_.index_of(fp->id);
     const cad::FeatureResult* r = idx >= 0 && (size_t)idx < cad_ev_.results.size() ? &cad_ev_.results[(size_t)idx] : nullptr;
     ImGui::TextColored(lin(INK), "%s", upper(fp->name).c_str());
     ImGui::SameLine();
     ImGui::TextColored(lin(MUTE), "%s", cad::kind_word(fp->data));
-    ImGui::SameLine(width - 34.0f);
+    ImGui::SameLine(std::max(0.0f, width - 18.0f));
     if (ImGui::SmallButton("x##closeedit")) cad_edit_feature_ = 0;
     if (r && r->state == cad::FeatureState::Failed) ImGui::TextColored(lin(RED), "%s", r->message.c_str());
     else if (r) ImGui::TextColored(lin(MUTE), "%s \xC2\xB7 %.1f MS", r->state == cad::FeatureState::Ok ? "BUILT" : "NOT BUILT", r->ms);
@@ -2383,9 +2555,8 @@ void App::draw_cad_editor() {
                 changed = true;
             });
             if (changed) cad_commit(std::move(d), upper(fp->name) + " " + upper(fl.label) + " " + text);
-            ImGui::End();
-            ImGui::PopStyleVar(2);
-            ImGui::PopStyleColor(2);
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor();
             return;
         }
     }
@@ -2460,9 +2631,8 @@ void App::draw_cad_editor() {
         ImGui::TextColored(lin(MUTE), "%zu EDGES", ch->edges.size());
     }
     if (done) {
-        ImGui::End();
-        ImGui::PopStyleVar(2);
-        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
         return;
     }
     ImGui::Separator();
@@ -2490,55 +2660,66 @@ void App::draw_cad_editor() {
         }
     }
     ImGui::PopStyleColor();
-    ImGui::End();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
 }
 
 void App::draw_cad_browser() {
     using namespace theme;
+    using icons::Icon;
     ImFont* mono = ui_.mono();
     const auto& bodies = cad_ev_.model.bodies();
-    // Document line.
-    ImGui::TextColored(lin(INK), "%s", cad_doc_.name.empty() ? "UNTITLED" : upper(cad_doc_.name).c_str());
-    ImGui::SameLine();
-    ImGui::TextColored(lin(MUTE), "\xC2\xB7 %zu FEATURES \xC2\xB7 %zu BODIES", cad_doc_.features.size(), bodies.size());
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float row_h = ImGui::GetTextLineHeight();
+    // A glyph in the gutter of the row about to be drawn.
+    auto gutter = [&](Icon icon, C col) {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        icons::draw(dl, icon, ImVec2(p.x + 7.0f, p.y + row_h * 0.5f + 1.0f), 12.0f, u32(col));
+        ImGui::SetCursorScreenPos(ImVec2(p.x + 20.0f, p.y));
+    };
+    auto section = [&](const char* word) {
+        ImGui::Dummy(ImVec2(0.0f, 2.0f));
+        ImGui::TextColored(lin(MUTE), "%s", word);
+    };
+    ImGui::TextColored(lin(INK), "%s", cad_doc_.name.empty() ? "Untitled" : cad_doc_.name.c_str());
+
     // Parameters: name = expression, value. A typed row adds or retypes one.
-    if (ImGui::TreeNodeEx("##params", cad_params_open_ ? ImGuiTreeNodeFlags_DefaultOpen : 0, "PARAMETERS  %zu",
-                          cad_doc_.params.size())) {
-        cad_params_open_ = true;
+    if (!cad_doc_.params.empty() || cad_params_open_) {
+        section("Parameters");
         for (const cad::Parameter& p : cad_doc_.params) {
             ImGui::PushFont(mono);
+            gutter(Icon::Parameter, MUTE);
             ImGui::TextColored(lin(INK), "%s", p.name.c_str());
             ImGui::SameLine();
-            ImGui::TextColored(lin(MUTE), "= %s", p.expr.c_str());
-            ImGui::SameLine();
             const double shown = p.dim == cad::Dim::Length ? p.value / unit_scale() : p.value;
-            ImGui::TextColored(lin(MUTE), "(%s)", cad::format_number(shown).c_str());
+            ImGui::TextColored(lin(MUTE), "%s", cad::format_number(shown).c_str());
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s = %s", p.name.c_str(), p.expr.c_str());
             ImGui::PopFont();
         }
+    }
+    {
         ImGui::PushFont(mono);
         ImGui::SetNextItemWidth(-1.0f);
-        if (ImGui::InputTextWithHint("##paramrow", "width = 120", cad_param_row_.data(), cad_param_row_.size(),
-                                     ImGuiInputTextFlags_EnterReturnsTrue)) {
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, lin(BG_PANEL));
+        if (ImGui::InputTextWithHint("##paramrow", "+ parameter  (name = value)", cad_param_row_.data(),
+                                     cad_param_row_.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
             const std::string row = cad_param_row_.data();
             if (row.find('=') != std::string::npos && run_command(row)) cad_param_row_[0] = '\0';
         }
+        ImGui::PopStyleColor();
+        cad_params_open_ = ImGui::IsItemActive();
         ui_target("cad:param-row");
         ImGui::PopFont();
-        ImGui::TreePop();
-    } else {
-        cad_params_open_ = false;
     }
-    // Bodies: a row each, the eye hides, a click selects.
-    ImGui::TextColored(lin(MUTE), "BODIES");
+    // Bodies: the eye hides, a click selects; the volume is the tooltip.
+    if (!bodies.empty()) section("Bodies");
     for (uint32_t i = 0; i < (uint32_t)bodies.size(); ++i) {
         const cad::BodyInfo& b = bodies[i];
         const bool hidden = i < solid_hidden_.size() && solid_hidden_[i];
         const bool selected = sel_kind_ == EditMode::Object && std::find(sel_.begin(), sel_.end(), i) != sel_.end();
         ImGui::PushID((int)i);
-        ImGui::PushStyleColor(ImGuiCol_Text, lin(hidden ? MUTE : INK));
-        if (ImGui::SmallButton(hidden ? "-" : "o")) {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        if (ImGui::InvisibleButton("##eye", ImVec2(16.0f, row_h))) {
             cad::Document d = cad_doc_;
             d.style_for(b.key).hidden = !hidden;
             cad_doc_ = d; // display state only: no replay, no undo step
@@ -2546,10 +2727,12 @@ void App::draw_cad_browser() {
             rebuild_render_data();
             dirty_ = true;
         }
-        ImGui::PopStyleColor();
-        ImGui::SameLine();
+        const bool eye_hov = ImGui::IsItemHovered();
+        icons::draw(dl, hidden ? Icon::EyeOff : Icon::Eye, ImVec2(p.x + 7.0f, p.y + row_h * 0.5f + 1.0f), 12.0f,
+                    u32(eye_hov ? INK : hidden ? FAINT : MUTE));
+        ImGui::SameLine(0.0f, 4.0f);
         ImGui::PushStyleColor(ImGuiCol_Text, lin(selected ? ORANGE : hidden ? MUTE : INK));
-        if (ImGui::Selectable((b.name + "##body").c_str(), selected, 0, ImVec2(150.0f, 0))) {
+        if (ImGui::Selectable((b.name + "##body").c_str(), selected)) {
             edit_mode_ = sel_kind_ = EditMode::Object;
             if (ImGui::GetIO().KeyShift) {
                 auto it = std::find(sel_.begin(), sel_.end(), i);
@@ -2561,15 +2744,15 @@ void App::draw_cad_browser() {
             ++selection_epoch_;
         }
         ui_target("cad:body:" + b.name);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+            const double u = unit_scale();
+            if (b.kind == cad::BodyKind::Solid)
+                ImGui::SetTooltip("%s %s\xC2\xB3", cad::format_number(std::round(b.volume / (u * u * u) * 100.0) / 100.0).c_str(),
+                                  unit_label());
+            else
+                ImGui::SetTooltip("Surface");
+        }
         ImGui::PopStyleColor();
-        ImGui::SameLine();
-        const double u = unit_scale();
-        ImGui::PushFont(mono);
-        if (b.kind == cad::BodyKind::Solid)
-            ImGui::TextColored(lin(MUTE), "%s %s3", cad::format_number(std::round(b.volume / (u * u * u) * 100.0) / 100.0).c_str(), unit_label());
-        else
-            ImGui::TextColored(lin(MUTE), "SURFACE");
-        ImGui::PopFont();
         ImGui::PopID();
     }
     // Sketches and curves: click selects in the timeline, double-click reopens.
@@ -2578,32 +2761,15 @@ void App::draw_cad_browser() {
         const bool sk = std::holds_alternative<cad::SketchF>(f.data);
         const bool cv = std::holds_alternative<cad::CurveF>(f.data);
         if (!sk && !cv) continue;
-        if (!any) ImGui::TextColored(lin(MUTE), "SKETCHES & CURVES");
+        if (!any) section("Sketches");
         any = true;
         const bool selected = cad_sel_feature_ == f.id;
+        gutter(sk ? Icon::SketchRow : Icon::Curve, selected ? ORANGE : MUTE);
         ImGui::PushStyleColor(ImGuiCol_Text, lin(selected ? ORANGE : INK));
         if (ImGui::Selectable((f.name + "##sk").c_str(), selected)) cad_sel_feature_ = f.id;
         if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && sk) cad_edit_sketch(f.id);
+        if (sk && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Double-click to edit");
         ImGui::PopStyleColor();
-    }
-    // The exact tools by name: the same verbs as the command line.
-    ImGui::Separator();
-    ImGui::TextColored(lin(MUTE), "EXACT TOOLS");
-    static const std::vector<std::pair<const char*, const char*>> tools = {
-        {"FILLET", "fillet"},   {"SHELL", "shell"},     {"DRAFT", "draft"},     {"REVOLVE", "revolve"},
-        {"SWEEP", "sweep"},     {"LOFT", "loft"},       {"BOX", "box"},         {"CYLINDER", "cylinder"},
-        {"SPHERE", "sphere"},   {"TORUS", "torus"},     {"CURVE", "curve"},     {"HELIX", "helix"},
-        {"LOFT SRF", "loftsrf"}, {"PATCH", "patch"},    {"PLANAR SRF", "planarsrf"}, {"EXTRUDE CRV", "extrudecrv"},
-        {"JOIN", "join"},       {"CAP", "cap"},         {"THICKEN", "thicken"}, {"DELETE FACE", "deleteface"},
-    };
-    const float bw = (ImGui::GetContentRegionAvail().x - 6.0f) * 0.5f;
-    for (size_t i = 0; i < tools.size(); ++i) {
-        if (i % 2) ImGui::SameLine();
-        ImGui::PushStyleColor(ImGuiCol_Button, lin(BG_RAISED));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, lin(BG_HOVER));
-        if (ImGui::Button(tools[i].first, ImVec2(bw, 0))) run_command(tools[i].second);
-        ui_target(std::string("cad:tool:") + tools[i].second);
-        ImGui::PopStyleColor(2);
     }
 }
 

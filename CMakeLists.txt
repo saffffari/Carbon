@@ -80,6 +80,66 @@ FetchContent_Declare(tinyexr
 
 FetchContent_MakeAvailable(vk_bootstrap vma tinyply imgui stb tinyexr)
 
+# Scene import (src/import_*.cpp, mesh_import.hpp): glTF through cgltf (MIT),
+# COLLADA and 3MF models through pugixml (MIT), USD through tinyusdz
+# (Apache-2.0). All PINNED per AGENTS.md; see third_party/GEOMETRY-DEPS.md.
+# 3MF packages are read with the miniz already compiled for tinyexr.
+FetchContent_Declare(cgltf
+  GIT_REPOSITORY https://github.com/jkuhlmann/cgltf
+  GIT_TAG        360db1a95480fe102ae9c69b27c5d101167ff5ba # v1.15
+  SOURCE_SUBDIR  _skip_build)
+FetchContent_Declare(pugixml
+  GIT_REPOSITORY https://github.com/zeux/pugixml
+  GIT_TAG        ee86beb30e4973f5feffe3ce63bfa4fbadf72f38 # v1.15
+  SOURCE_SUBDIR  _skip_build)
+FetchContent_Declare(tinyusdz
+  URL      https://github.com/lighttransport/tinyusdz/archive/a04ee0bcbd1a930e30cc40938fcee3526a6fa8eb.tar.gz # v0.9.1
+  URL_HASH SHA256=5ec1a79171a8835a7dadbd28b444f27dcafedecae4bad6a488d080cbcd93a2dd
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  SOURCE_SUBDIR  _skip_build)
+FetchContent_MakeAvailable(cgltf pugixml tinyusdz)
+
+# tinyusdz: only its USDA/USDC/USDZ core, layer composition and the Tydra
+# render-scene converter, compiled here as one static library behind
+# src/import_usd.cpp. Its viewer, Python, audio, EXR/TIFF, MaterialX and its
+# own stb implementations stay out (it links Carbon's, src/stb_impl.cpp).
+# Built as C++17 with its warnings silenced; GCC 13+ needs <cstdint> forced
+# in (upstream headers omit it).
+set(CARBON_TINYUSDZ_SOURCES
+  asset-resolution.cc tinyusdz.cc xform.cc performance.cc ascii-parser.cc
+  ascii-parser-basetype.cc ascii-parser-timesamples.cc ascii-parser-timesamples-array.cc
+  audio-loader.cc base122.cc usda-reader.cc usdc-reader.cc usda-writer.cc usdc-writer.cc
+  composition.cc crate-reader.cc crate-format.cc crate-writer.cc crate-pprint.cc path-util.cc
+  prim-reconstruct.cc prim-composition.cc prim-types.cc primvar.cc str-util.cc value-pprint.cc
+  value-types.cc tiny-format.cc io-util.cc image-loader.cc image-writer.cc image-util.cc
+  linear-algebra.cc usdGeom.cc usdSkel.cc usdShade.cc usdLux.cc usdMtlx.cc usdObj.cc
+  pprinter.cc stage.cc tydra/facial.cc tydra/prim-apply.cc tydra/scene-access.cc
+  tydra/attribute-eval.cc tydra/attribute-eval-typed.cc tydra/attribute-eval-typed-animatable.cc
+  tydra/attribute-eval-typed-fallback.cc tydra/attribute-eval-typed-animatable-fallback.cc
+  tydra/obj-export.cc tydra/usd-export.cc tydra/shader-network.cc tydra/render-data.cc
+  tydra/texture-util.cc integerCoding.cpp lz4-compression.cc)
+list(TRANSFORM CARBON_TINYUSDZ_SOURCES PREPEND ${tinyusdz_SOURCE_DIR}/src/)
+set_source_files_properties(${CARBON_TINYUSDZ_SOURCES} PROPERTIES COMPILE_OPTIONS "-include;cstdint")
+set_source_files_properties(${tinyusdz_SOURCE_DIR}/src/external/fpng.cpp PROPERTIES
+  COMPILE_DEFINITIONS FPNG_NO_SSE=1)
+add_library(carbon_tinyusdz STATIC ${CARBON_TINYUSDZ_SOURCES}
+  ${tinyusdz_SOURCE_DIR}/src/lz4/lz4.c ${tinyusdz_SOURCE_DIR}/src/external/fpng.cpp)
+set_target_properties(carbon_tinyusdz PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+  POSITION_INDEPENDENT_CODE ON)
+target_include_directories(carbon_tinyusdz SYSTEM PUBLIC ${tinyusdz_SOURCE_DIR}/src)
+target_compile_definitions(carbon_tinyusdz PRIVATE TINYUSDZ_WITH_TYDRA TINYUSDZ_PRODUCTION_BUILD
+  TINYUSDZ_NO_STB_IMAGE_IMPLEMENTATION TINYUSDZ_NO_STB_IMAGE_WRITE_IMPLEMENTATION)
+target_compile_options(carbon_tinyusdz PRIVATE -w)
+
+# Everything a scene import needs, shared by the app and the headless tests.
+set(CARBON_IMPORT_SOURCES
+  ${CMAKE_SOURCE_DIR}/src/mesh_import.cpp ${CMAKE_SOURCE_DIR}/src/scene_import.cpp
+  ${CMAKE_SOURCE_DIR}/src/import_gltf.cpp ${CMAKE_SOURCE_DIR}/src/import_collada.cpp
+  ${CMAKE_SOURCE_DIR}/src/import_3mf.cpp ${CMAKE_SOURCE_DIR}/src/import_usd.cpp
+  ${CMAKE_SOURCE_DIR}/src/cgltf_impl.cpp ${pugixml_SOURCE_DIR}/src/pugixml.cpp)
+set(CARBON_IMPORT_INCLUDES ${cgltf_SOURCE_DIR} ${pugixml_SOURCE_DIR}/src ${stb_SOURCE_DIR}
+  ${tinyexr_SOURCE_DIR}/deps/miniz)
+
 # Manifold — robust solid-mesh booleans/extrusion (Apache-2.0), PINNED per the
 # dependency policy in AGENTS.md. MANIFOLD_CROSS_SECTION brings Clipper2
 # (BSL-1.0) for 2D profile offset/clipping ONLY (its triangulator stays
@@ -154,10 +214,15 @@ target_include_directories(carbon PRIVATE
   ${tinyply_SOURCE_DIR}/source
   ${stb_SOURCE_DIR}
   ${tinyexr_SOURCE_DIR}
-  ${tinyexr_SOURCE_DIR}/deps/miniz)
+  ${tinyexr_SOURCE_DIR}/deps/miniz
+  ${CARBON_IMPORT_INCLUDES})
 
-# tinyexr's zlib (miniz) compiles as C alongside the app sources.
-target_sources(carbon PRIVATE ${tinyexr_SOURCE_DIR}/deps/miniz/miniz.c)
+# tinyexr's zlib (miniz) compiles as C alongside the app sources; it also
+# reads 3MF packages. pugixml (COLLADA / 3MF) compiles with them.
+target_sources(carbon PRIVATE ${tinyexr_SOURCE_DIR}/deps/miniz/miniz.c
+  ${pugixml_SOURCE_DIR}/src/pugixml.cpp)
+target_compile_definitions(carbon PRIVATE CARBON_HAS_TINYUSDZ)
+target_link_libraries(carbon PRIVATE carbon_tinyusdz)
 
 target_compile_definitions(carbon PRIVATE
   PHOTON_SHADER_DIR="${SIXP_SHADER_OUT}"
@@ -256,21 +321,39 @@ target_include_directories(operation_json_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(operation_json_test PRIVATE glm::glm manifold::manifold)
 
 add_executable(format_io_test tools/format_io_test.cpp src/format_io.cpp
-  src/alu/jsonio.cpp src/geom/validate.cpp src/edit_mesh.cpp src/primitives.cpp)
-target_include_directories(format_io_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(format_io_test PRIVATE glm::glm)
+  src/alu/jsonio.cpp src/geom/validate.cpp src/edit_mesh.cpp src/primitives.cpp
+  src/import_gltf.cpp src/mesh_import.cpp src/cgltf_impl.cpp src/stb_impl.cpp)
+target_include_directories(format_io_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CARBON_IMPORT_INCLUDES})
+target_link_libraries(format_io_test PRIVATE glm::glm Threads::Threads)
 
 # Headless OBJ + MTL import: imported materials, per-face assignment, the
 # missing-file fallbacks, topology ops on imported ids and their persistence.
 add_executable(obj_material_test tools/obj_material_test.cpp src/mesh_loader.cpp
   src/format_io.cpp src/alu/jsonio.cpp src/alu/part_mesh.cpp src/blender_export.cpp
   src/tinyply_impl.cpp src/stb_impl.cpp src/edit_mesh.cpp src/primitives.cpp
+  src/import_gltf.cpp src/mesh_import.cpp src/cgltf_impl.cpp
   ${SIXP_GEOM_SOURCES})
 target_include_directories(obj_material_test PRIVATE ${CMAKE_SOURCE_DIR}/src
-  ${tinyply_SOURCE_DIR}/source ${stb_SOURCE_DIR})
+  ${tinyply_SOURCE_DIR}/source ${CARBON_IMPORT_INCLUDES})
 target_compile_definitions(obj_material_test PRIVATE
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
 target_link_libraries(obj_material_test PRIVATE glm::glm manifold::manifold Threads::Threads)
+
+# Headless scene import with materials: glTF (data-URI .gltf, external .bin,
+# .glb), COLLADA, USD (.usda, references, .usdz), 3MF, coloured PLY, FBX and
+# 3DM fixtures written by the test; triangle and material counts, linear
+# albedo / metallic / roughness / emission, per-triangle assignment, unit
+# scale and up axis, objects per node, malformed inputs, large-file timing.
+add_executable(format_material_test tools/format_material_test.cpp src/mesh_loader.cpp
+  src/rich_loader.cpp src/format_io.cpp src/alu/jsonio.cpp src/geom/validate.cpp
+  src/tinyply_impl.cpp src/stb_impl.cpp src/edit_mesh.cpp src/primitives.cpp
+  ${CARBON_IMPORT_SOURCES} ${tinyexr_SOURCE_DIR}/deps/miniz/miniz.c
+  ${CMAKE_SOURCE_DIR}/third_party/ufbx/ufbx.c)
+target_include_directories(format_material_test PRIVATE ${CMAKE_SOURCE_DIR}/src
+  ${tinyply_SOURCE_DIR}/source ${CARBON_IMPORT_INCLUDES} ${CMAKE_SOURCE_DIR}/third_party/ufbx)
+target_compile_definitions(format_material_test PRIVATE CARBON_HAS_TINYUSDZ
+  GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
+target_link_libraries(format_material_test PRIVATE glm::glm carbon_tinyusdz Threads::Threads)
 
 add_executable(inspection_test tools/inspection_test.cpp src/inspection.cpp
   src/geom/profile.cpp src/edit_mesh.cpp src/primitives.cpp)
@@ -442,6 +525,9 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/opennurbs/CMakeLists.txt)
   # zlib (inside openNURBS) calls back into opennurbs' zcalloc — repeat the
   # archive after zlib to close the static-link cycle.
   target_link_libraries(carbon PRIVATE opennurbsStatic zlib opennurbsStatic)
+  target_compile_definitions(format_material_test PRIVATE SIXP_HAS_OPENNURBS)
+  target_include_directories(format_material_test PRIVATE ${CMAKE_SOURCE_DIR}/third_party/opennurbs)
+  target_link_libraries(format_material_test PRIVATE opennurbsStatic zlib opennurbsStatic)
   message(STATUS "carbon: openNURBS found — .3dm import enabled")
 else()
   message(STATUS "carbon: third_party/opennurbs missing — building without .3dm import")

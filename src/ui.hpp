@@ -125,6 +125,15 @@ struct SidebarState {
     // When set, the app draws the component tree here instead of the flat
     // object list (a Workshop assembly is bound; DESIGN.md "One tree").
     std::function<void()> tree_panel;
+    // The tool palette (every tool as a glyph), drawn at the top of the sidebar.
+    std::function<void()> tool_panel;
+    // Names the last ImGui item as a click target for agents and reviews.
+    std::function<void(const std::string&)> target;
+    // The open sketch (or a part's feature list), drawn under the tools while
+    // there is one.
+    std::function<void()> sketch_panel;
+    // The selected timeline feature's values, drawn under the tools.
+    std::function<void()> feature_panel;
     int tree_rows = 0;
     std::string tree_title = "COMPONENTS"; // header over tree_panel
     // Headline of the selection panel when the selection is a component.
@@ -165,6 +174,7 @@ struct SidebarState {
     // FRAME (aluframe, ALUFRAME.md): record counts + active profile. The
     // panel hides itself while alu_available is false.
     bool alu_available = false;
+    bool alu_frame_active = false; // a frame is being built: rails exist or a frame tool runs
     int alu_rails = 0, alu_brackets = 0, alu_mounts = 0, alu_open_joints = 0;
     int alu_parts = 0;
     std::string alu_profile;  // active profile display name
@@ -225,7 +235,12 @@ public:
     // The space-invader orientation cube (top-right). az/el describe the live
     // camera pose; returns a clicked ViewPreset 0..5, -2 for iso reset (RMB),
     // -3 for ortho toggle (RMB on the invader), or -1 for none.
-    int view_cube(float az, float el, bool moving, bool ortho, float left_x);
+    // bottom_y: the lower edge of the viewport it sits in (< 0: the window's).
+    int view_cube(float az, float el, bool moving, bool ortho, float left_x, float bottom_y = -1.0f);
+    // The bar docked along the bottom of the viewport (timeline, prompt,
+    // command line); drawers and the view cube sit above it.
+    void set_bottom_bar(float h) { bottom_bar_ = h; }
+    float bottom_bar() const { return bottom_bar_; }
     bool platonic_button(const char* label, int kind, bool active, float w,
                          bool show_label = true);
     // Modeling-tool button: a static isometric wireframe diagram of the tool
@@ -259,7 +274,8 @@ private:
     int shortcut_capture_ = -1;
     std::string shortcut_status_;
     SelectionReveal selection_reveal_;
-    void selection_details(SidebarState& s);
+    void selection_details(SidebarState& s); // the selection, as the sidebar's last section
+    void view_row(SidebarState& s);         // selection modes, display modes, view layouts
     void apply_theme();
     // Segmented-control cell: solid when active, text-only when idle.
     bool segment(const char* label, bool active, const ImVec2& size = ImVec2(0, 0),
@@ -272,6 +288,7 @@ private:
     float dpi_ = 1.0f;
     float sidebar_w_ = 0.0f; // 0 while hidden
     float menu_h_ = 0.0f;
+    float bottom_bar_ = 0.0f;
     bool inited_ = false;
 };
 

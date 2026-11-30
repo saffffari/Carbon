@@ -319,6 +319,28 @@ void Camera::set_view_preset(ViewPreset preset) {
     t_orient_ = target;    // current eases toward this in update()
 }
 
+void Camera::look_along(const glm::vec3& back_in, const glm::vec3& up_in, const glm::vec3* pivot) {
+    const float bl = glm::length(back_in);
+    if (bl < 1e-6f) return;
+    const glm::vec3 back = back_in / bl;
+    glm::vec3 fwd = -back;
+    glm::vec3 right = glm::cross(fwd, up_in);
+    float rl = glm::length(right);
+    if (rl < 1e-4f) { // up along the view: any perpendicular will do
+        right = glm::cross(fwd, std::fabs(fwd.z) < 0.9f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0));
+        rl = glm::length(right);
+        if (rl < 1e-4f) return;
+    }
+    right /= rl;
+    const glm::vec3 ortho_up = glm::cross(right, fwd);
+    glm::quat target = glm::normalize(glm::quat_cast(glm::mat3(right, ortho_up, -fwd)));
+    if (glm::dot(c_orient_, target) < 0.0f) target = -target;
+    spin_rate_ = 0.0f;
+    orbit_active_ = false;
+    t_orient_ = target;
+    if (pivot) t_pivot_ = *pivot;
+}
+
 void Camera::set_state(const State& s) {
     t_orient_ = glm::normalize(s.orient);
     t_pivot_ = s.pivot;

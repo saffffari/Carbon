@@ -32,9 +32,12 @@ inline constexpr int kMaterialCount = 19;
 inline constexpr uint8_t kMaterialLightWarm = 8;
 inline constexpr uint8_t kMaterialLightCool = 9;
 inline constexpr uint8_t kMaterialDisplay = 10;
+inline constexpr uint8_t kMaterialSteel = 1;     // STEEL 304
+inline constexpr uint8_t kMaterialAluminum = 3;  // satin aluminium: extrusions, cast brackets
+inline constexpr uint8_t kMaterialAnodized = 6;  // dark anodised / black plastic caps
 
 inline constexpr MaterialPreset kMaterials[kMaterialCount] = {
-    {"DEFAULT",    {0.78f, 0.78f, 0.80f},   0.0f,  0.55f, 0.25f},
+    {"DEFAULT",    {0.66f, 0.66f, 0.66f},   0.0f,  0.48f, 0.25f},
     {"STEEL 304",  {0.60f, 0.60f, 0.62f},   1.0f,  0.38f, 0.45f},
     {"STEEL 316L", {0.62f, 0.62f, 0.65f},   1.0f,  0.22f, 0.35f},
     {"ALUMINUM",   {0.91f, 0.92f, 0.92f},   1.0f,  0.45f, 1.00f},

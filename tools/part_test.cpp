@@ -474,6 +474,148 @@ int main() {
         });
     }
 
+    // --- arcs, splines and the new relations through replay and .carbon-part -----------------
+    {
+        Part p;
+        p.name = "curves";
+        Feature f;
+        f.name = "ROUNDED";
+        {
+            Sketch& s = f.sketch;
+            const std::vector<uint32_t> lines = s.add_rectangle({0, 0}, {60, 40});
+            s.add_relation(rel(RelationKind::Distance, Ref::entity(lines[0]), Ref::none(), 60.0));
+            s.add_relation(rel(RelationKind::Distance, Ref::entity(lines[1]), Ref::none(), 40.0));
+            s.add_relation(rel(RelationKind::Coincident, Ref::point(s.entity(lines[0])->a), Ref::point(kOrigin)));
+            std::vector<uint32_t> corners;
+            for (uint32_t l : lines) corners.push_back(s.entity(l)->a);
+            for (uint32_t c : corners) s.fillet(c, 6.0);
+            // A closed spline hole, its first point fixed, and a hole tangent
+            // to the bottom line with its centre on the vertical midline.
+            const uint32_t q0 = s.add_point({20, 15});
+            const uint32_t q1 = s.add_point({30, 12});
+            const uint32_t q2 = s.add_point({36, 20});
+            const uint32_t q3 = s.add_point({26, 28});
+            s.add_spline({q0, q1, q2, q3, q0});
+            Relation fx = rel(RelationKind::Fix, Ref::point(q0), Ref::none(), 20.0);
+            fx.value2 = 15.0;
+            s.add_relation(fx);
+            const uint32_t hc = s.add_point({48, 9});
+            const uint32_t hole = s.add_circle(hc, 3.0);
+            s.add_relation(rel(RelationKind::Tangent, Ref::entity(lines[0]), Ref::entity(hole)));
+            s.add_relation(rel(RelationKind::Radius, Ref::entity(hole), Ref::none(), 3.0));
+            const uint32_t axis = s.add_line(s.add_point({50, -5}), s.add_point({50, 45}), true);
+            s.add_relation(rel(RelationKind::Vertical, Ref::entity(axis)));
+            const uint32_t m = s.add_point({52, 30});
+            Relation sym = rel(RelationKind::Symmetric, Ref::point(m), Ref::entity(hole));
+            sym.c = Ref::entity(axis);
+            s.add_relation(sym);
+        }
+        f.mode = FeatureMode::NewBody;
+        f.distance = 5.0;
+        p.add(f);
+        int open = -1;
+        const geom::Profile prof = p.features[0].sketch.profile(&open);
+        CHECK(prof.loops.size() == 3 && open == 0, "rounded plate, spline hole, tangent hole: three loops");
+        const ReplayResult a = replay(empty, p);
+        const double plate = 60 * 40 - 4 * (36 - 3.14159265358979 * 9);
+        CHECK(a.ok && valid_solids(a.mesh), "a sketch with arcs and splines replays to a valid solid");
+        const double v = a.ok ? solid_volume(a.mesh, 0) : 0.0;
+        CHECK(v < plate * 5.0 - 3.14159265358979 * 9 * 5.0 * 0.99 && v > plate * 5.0 * 0.85,
+              "both holes are cut from the rounded plate");
+        const alu::JValue json = part_to_json(p);
+        const std::string text = alu::json_write(json);
+        CHECK(text.find("\"kind\": \"arc\"") != std::string::npos &&
+                  text.find("\"kind\": \"spline\"") != std::string::npos &&
+                  text.find("\"pts\"") != std::string::npos && text.find("\"value2\"") != std::string::npos &&
+                  text.find("\"symmetric\"") != std::string::npos,
+              "arcs, splines, c, pts and value2 are written");
+        Part back;
+        std::string why;
+        CHECK(part_from_json(json, &back, &why), "the curved part parses back");
+        CHECK(alu::json_write(part_to_json(back)) == text, "and round trips exactly");
+        const ReplayResult b = replay(empty, back);
+        CHECK(b.ok && near(solid_volume(b.mesh, 0), v, 1e-9), "the reloaded part replays to the same solid");
+
+        auto member = [](alu::JValue& o, const char* key) -> alu::JValue& {
+            for (size_t i = 0; i < o.keys.size(); ++i)
+                if (o.keys[i] == key) return o.array[i];
+            return o;
+        };
+        auto rejected = [&](const char* what, auto&& change) {
+            alu::JValue broken = part_to_json(p);
+            change(member(member(broken, "features").array[0], "sketch"));
+            Part out;
+            std::string err;
+            ++checks;
+            if (part_from_json(broken, &out, &err) || err.empty()) {
+                ++fails;
+                std::fprintf(stderr, "FAIL: malformed curve accepted: %s\n", what);
+            }
+        };
+        auto first_of = [&](alu::JValue& sk, const char* list, const char* kind) -> alu::JValue& {
+            for (alu::JValue& row : member(sk, list).array)
+                if (row.str("kind") == kind) return row;
+            return sk;
+        };
+        rejected("arc without a centre", [&](alu::JValue& sk) {
+            member(first_of(sk, "entities", "arc"), "c") = alu::JValue::of(9999.0);
+        });
+        rejected("spline naming a missing point", [&](alu::JValue& sk) {
+            member(first_of(sk, "entities", "spline"), "pts").array[1] = alu::JValue::of(9999.0);
+        });
+        rejected("tangent side 3", [&](alu::JValue& sk) {
+            member(first_of(sk, "relations", "tangent"), "value") = alu::JValue::of(3.0);
+        });
+        rejected("symmetric without its line", [&](alu::JValue& sk) {
+            member(first_of(sk, "relations", "symmetric"), "c") = alu::JValue::of("P9999");
+        });
+        rejected("a second fix holding the same point elsewhere", [&](alu::JValue& sk) {
+            alu::JValue extra = first_of(sk, "relations", "fix");
+            member(extra, "id") = alu::JValue::of(900.0);
+            member(extra, "value") = alu::JValue::of(1000.0);
+            member(sk, "relations").push(std::move(extra));
+        });
+    }
+
+    // --- files written before arcs read unchanged ---------------------------------------------
+    {
+        // A point coincident with a circle used to mean its centre; such a
+        // file keeps that meaning (the relation names the centre point now).
+        const char* old = R"({"points": [[1, 12, 7], [2, 12, 7], [3, 40, 7]],
+            "entities": [{"id": 1, "kind": "circle", "a": 1, "radius": 3},
+                         {"id": 2, "kind": "line", "a": 2, "b": 3}],
+            "relations": [{"id": 1, "kind": "coincident", "a": "P2", "b": "C1"},
+                          {"id": 2, "kind": "horizontal", "a": "L2"},
+                          {"id": 3, "kind": "diameter", "a": "C1", "value": 6}],
+            "next": [4, 3, 4]})";
+        alu::JValue value;
+        std::string why;
+        Sketch s;
+        CHECK(alu::json_parse(old, &value, &why) && sketch_from_json(value, &s, &why), "an old sketch loads");
+        CHECK(s.relations.size() == 3 && s.relations[0].b == Ref::point(1) && near(s.at(2).x, 12.0, 1e-12) &&
+                  near(s.at(2).y, 7.0, 1e-12) && near(s.entity(1)->size, 3.0, 1e-12),
+              "its point-circle coincident still means the centre; nothing moved");
+        // Written today, a point on a circle stays on the circle.
+        Sketch t;
+        const uint32_t c = t.add_circle(t.add_point({0, 0}), 5.0);
+        const uint32_t q = t.add_point({4, 4});
+        t.add_relation(rel(RelationKind::Coincident, Ref::point(q), Ref::entity(c)));
+        Sketch t2;
+        CHECK(sketch_from_json(sketch_to_json(t), &t2, &why) && t2.relations[0].b == Ref::entity(c) &&
+                  near(glm::length(t2.at(q) - t2.at(t2.entity(c)->a)), t2.entity(c)->size, 1e-9) &&
+                  t2.at(q) == t.at(q),
+              "a point on a circle round trips as a point on a circle");
+        // A hand-written tangent without its side takes it from the geometry.
+        const char* hand = R"({"points": [[1, 0, 0], [2, 50, 0], [3, 20, -8]],
+            "entities": [{"id": 1, "kind": "line", "a": 1, "b": 2},
+                         {"id": 2, "kind": "circle", "a": 3, "radius": 8}],
+            "relations": [{"id": 1, "kind": "tangent", "a": "C2", "b": "L1"}]})";
+        Sketch h;
+        CHECK(alu::json_parse(hand, &value, &why) && sketch_from_json(value, &h, &why) &&
+                  h.relations[0].value == -1.0,
+              "a tangent written without its side takes the side the circle is on");
+    }
+
     std::printf("part_test: %d checks, %d failed\n", checks, fails);
     return fails == 0 ? 0 : 1;
 }

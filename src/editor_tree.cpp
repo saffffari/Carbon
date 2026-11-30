@@ -743,6 +743,14 @@ void App::draw_tree_overlay() {
         }
     }
 
+}
+
+// Where you are in the assembly and how the selected part is held: a
+// section of the sidebar (under the tools), not a strip over the model.
+void App::draw_tree_strip() {
+    using namespace theme;
+    if (!workshop_bound_) return;
+    const rechner::AssemblyDocument& doc = workshop_.document();
     // One strip states where you are and how the selected part is held.
     const Id one = tree_sel_.size() == 1 ? tree_sel_[0] : 0;
     if (tree_active_ == 0 && !one && tree_tool_ == TreeTool::None) return;
@@ -760,13 +768,9 @@ void App::draw_tree_overlay() {
         ImGui::PopStyleColor(4);
         return clicked;
     };
-    ImGui::SetNextWindowPos(ImVec2(ui_.sidebar_width() + 12.0f, ui_.menu_height() + 44.0f),
-                            ImGuiCond_Always);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 4.0f));
+    (void)flags;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 3.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 3.0f));
-    ImGui::Begin("##tree_strip", nullptr, flags);
 
     // The path: every word is a way back.
     {
@@ -787,9 +791,7 @@ void App::draw_tree_overlay() {
             ui_target("crumb:" + std::to_string(step));
         }
         if (went && go != tree_active_) {
-            ImGui::End();
-            ImGui::PopStyleVar(3);
-            ImGui::PopStyleColor();
+            ImGui::PopStyleVar(2);
             tree_activate(go);
             return;
         }
@@ -801,8 +803,8 @@ void App::draw_tree_overlay() {
                             tree_hold_holder_ ? upper_text(rechner::tree_label(doc, tree_hold_holder_)).c_str()
                                               : upper_text(doc.name).c_str());
         bool commit = false;
-        for (int i = 0; i < 3; ++i) {
-            ImGui::SameLine(0.0f, i == 0 ? 8.0f : 2.0f);
+        for (int i = 0; i < 3; ++i) { // the words on their own line: the sidebar is narrow
+            if (i) ImGui::SameLine(0.0f, 2.0f);
             if (chip(rechner::hold_word(kHoldKinds[i]), tree_hold_kind_ == kHoldKinds[i])) {
                 // A second click on the chosen word commits, like Enter.
                 commit = tree_hold_kind_ == kHoldKinds[i];
@@ -814,9 +816,7 @@ void App::draw_tree_overlay() {
         if (chip("ENTER", false)) commit = true;
         ui_target("hold:commit");
         if (commit) {
-            ImGui::End();
-            ImGui::PopStyleVar(3);
-            ImGui::PopStyleColor();
+            ImGui::PopStyleVar(2);
             tree_commit_hold();
             return;
         }
@@ -853,8 +853,7 @@ void App::draw_tree_overlay() {
                 const std::string word = rechner::hold_word(item->hold.kind);
                 const char* unit = rechner::hold_unit(item->hold.kind);
                 bool set_value = false, set_limit = false;
-                ImGui::SameLine(0.0f, 12.0f);
-                if (!numbuf_.empty()) {
+                if (!numbuf_.empty()) { // the value, then its limits, each on a line of its own
                     ImGui::PushStyleColor(ImGuiCol_Text, lin(ORANGE));
                     ImGui::Text("%s_", numbuf_.c_str());
                     ImGui::PopStyleColor();
@@ -866,7 +865,7 @@ void App::draw_tree_overlay() {
                 }
                 ImGui::SameLine(0.0f, 4.0f);
                 ImGui::TextDisabled("%s", unit);
-                ImGui::SameLine(0.0f, 12.0f);
+                ImGui::AlignTextToFramePadding();
                 ImGui::TextDisabled("FROM");
                 ImGui::SameLine(0.0f, 4.0f);
                 ImGui::SetNextItemWidth(58.0f);
@@ -882,9 +881,7 @@ void App::draw_tree_overlay() {
                 ui_target("link:upper");
                 if (set_value || set_limit) {
                     const std::string value_text = tree_cell_[0], lower_text = tree_cell_[1], upper_cell = tree_cell_[2];
-                    ImGui::End();
-                    ImGui::PopStyleVar(3);
-                    ImGui::PopStyleColor();
+                    ImGui::PopStyleVar(2);
                     if (!set_value && lower_text.empty() != upper_cell.empty()) {
                         hint_ = "A RANGE NEEDS BOTH ENDS: FROM AND TO";
                         return;
@@ -910,10 +907,9 @@ void App::draw_tree_overlay() {
             }
         }
     }
-    ImGui::End();
-    ImGui::PopStyleVar(3);
-    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
 }
+
 
 // --- automation -----------------------------------------------------------------
 

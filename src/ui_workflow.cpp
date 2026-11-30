@@ -102,17 +102,18 @@ void Ui::shortcuts_page(Shortcuts &shortcuts) {
 }
 
 void Ui::environment_drawer(SidebarState &s) {
-    if (!s.environment_open || !s.hdri)
+    // Closed, the drawer leaves no tab behind: F9 or VIEW opens it.
+    if (!s.environment_open || !s.hdri || !*s.environment_open)
         return;
     using namespace theme;
     const auto &io = ImGui::GetIO();
-    const float x = sidebar_w_ + 132.0f;
+    const float x = sidebar_w_ + 104.0f;
     const bool open = *s.environment_open;
     // Closed: one flat tab hugging the bottom edge. Open: a solid drawer.
     const float width = open ? std::max(100.0f, io.DisplaySize.x - x - 12.0f) : 0.0f;
     const float height = open ? std::min(270.0f, io.DisplaySize.y * .40f) : 0.0f;
     if (open) {
-        ImGui::SetNextWindowPos(ImVec2(x, io.DisplaySize.y - height - 8.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowPos(ImVec2(x, io.DisplaySize.y - bottom_bar_ - height - 4.0f), ImGuiCond_Always);
         ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
     } else {
         ImGui::SetNextWindowPos(ImVec2(x, io.DisplaySize.y - 8.0f), ImGuiCond_Always,

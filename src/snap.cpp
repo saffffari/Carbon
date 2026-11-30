@@ -94,16 +94,21 @@ void SnapEngine::rebuild(const EditMesh& em, const std::vector<ExactSnapPoint>* 
 }
 
 float SnapEngine::grid_pitch(const SnapContext& ctx, const glm::mat4& vp, const glm::vec2& viewport,
-                             const glm::vec3& p) {
+                             const glm::vec3& p, float* spacing_px) {
     glm::vec2 a, bx, by;
     const float base = std::max(ctx.grid_base, 1e-6f);
+    if (spacing_px) *spacing_px = 0.0f;
     if (!project(vp, viewport, p, &a) || !project(vp, viewport, p + ctx.x * base, &bx) ||
         !project(vp, viewport, p + ctx.y * base, &by))
         return base;
     const float px = std::min(glm::length(bx - a), glm::length(by - a)); // the foreshortened way
     if (px <= 1e-6f) return base * 1e6f;
+    // The finest decade of the drawn grid at least grid_cell_px apart: what
+    // you see is what you snap to.
     const float k = std::clamp(std::ceil(std::log10(ctx.grid_cell_px / px)), -6.0f, 8.0f);
-    return base * std::pow(10.0f, k);
+    const float f = std::pow(10.0f, k);
+    if (spacing_px) *spacing_px = px * f;
+    return base * f;
 }
 
 SnapHit SnapEngine::query(const EditMesh& em, const glm::vec2& cursor, const glm::mat4& vp,
@@ -279,13 +284,35 @@ SnapHit SnapEngine::query(const EditMesh& em, const glm::vec2& cursor, const glm
             glm::vec3 p = ray_origin + ray_dir * t;
             SnapType type = SnapType::Plane;
             if (ctx.grid) {
-                const float pitch = grid_pitch(ctx, vp, viewport, p);
+                // Per axis, like the grid shader draws it: along a foreshortened
+                // axis the coarser decade is what shows, and what snaps.
+                const float base = std::max(ctx.grid_base, 1e-6f);
+                glm::vec2 a0, ax, ay;
+                float pu = base, pv = base, su = 0.0f, sv = 0.0f;
+                if (project(vp, viewport, p, &a0) && project(vp, viewport, p + ctx.x * base, &ax) &&
+                    project(vp, viewport, p + ctx.y * base, &ay)) {
+                    auto decade = [&](float px, float* pitch, float* spacing) {
+                        if (px <= 1e-6f) {
+                            *pitch = base * 1e6f;
+                            return;
+                        }
+                        const float f = std::pow(10.0f, std::clamp(std::ceil(std::log10(ctx.grid_cell_px / px)), -6.0f, 8.0f));
+                        *pitch = base * f;
+                        *spacing = px * f;
+                    };
+                    decade(glm::length(ax - a0), &pu, &su);
+                    decade(glm::length(ay - a0), &pv, &sv);
+                }
                 const glm::vec3 l = p - ctx.origin;
-                const float u = std::round(glm::dot(l, ctx.x) / pitch) * pitch;
-                const float v = std::round(glm::dot(l, ctx.y) / pitch) * pitch;
+                const float u = std::round(glm::dot(l, ctx.x) / pu) * pu;
+                const float v = std::round(glm::dot(l, ctx.y) / pv) * pv;
                 const glm::vec3 g = ctx.origin + ctx.x * u + ctx.y * v;
+                // Soft: a third of a cell around each grid point (at most
+                // grid_snap_px), free in between, so a dense grid never feels
+                // like a magnet and a sparse one never misses.
+                const float reach = std::min(ctx.grid_snap_px, 0.34f * std::min(su, sv));
                 glm::vec2 gpx;
-                if (project(vp, viewport, g, &gpx) && glm::length(gpx - cursor) <= ctx.grid_snap_px) {
+                if (project(vp, viewport, g, &gpx) && glm::length(gpx - cursor) <= reach) {
                     p = g;
                     type = SnapType::Grid;
                 }

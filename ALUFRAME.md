@@ -112,6 +112,16 @@ AluMount     { id, source_path, bolt: [{local_frame, dia_mm, thread}],
 - Joints are **recorded placements, not live constraints**. Moving a rail
   does not solve or cascade; dependent connectors re-seat at commit time and
   report if they no longer fit (`JOINT GONE — BRACKET UNSEATED`).
+  **CURRENT** for every rail edit that goes through `App::alu_commit_rails`
+  (a handle drag, `W` on a selected rail, GAP): `alu::plan_rail_edit` /
+  `alu::follow_rails` (`src/alu/drag.*`) re-place end parts on their end,
+  re-seat an angle set whose joint still holds (`alu::joint_holds`, the
+  `detect_joints` rule) on the same side of the joint unless its leg would
+  hang off the rail, remove one whose joint is gone and say so, carry the
+  parts mounted on a rail that moved, keep a mount in place on a rail that
+  was re-cut (its `t` measured from the new start) and release it when the
+  seat is no longer on the rail. A gumball or `M` move of a rail still only
+  carries the records of the bodies it moved.
 - Mounted parts keep their source file untouched (the original is sacred);
   the mount stores the path plus placement.
 
@@ -140,10 +150,12 @@ candidates, priority between MID and CEN).
 |---|---|
 | `W` | Rail run: click start → drag along an axis (the axis follows the drag; a snap only sets the length when it lies on that axis), live `RAIL 480 MM` readout, type exact, Enter. RAIL stays armed: click the next start (end/mid snaps on the rail you just laid), `Esc` ends the run |
 | `Enter` in a rail run | Seats an angle-bracket set on the newest open joint and keeps RAIL armed: lay, Enter, lay, Enter |
-| `W` on a selected rail | Re-enter length (regenerates — parametric, not PushPull) |
+| `W` on a selected rail | Re-enter length (regenerates — parametric, not PushPull); the far end moves, its cap follows, a joint it leaves is reported |
+| Drag a rail's end handle | Stretch it along its own axis (the other end stays): on whole 20 mm steps for Line 8, magnetic onto the targets under "Handles"; type a number while dragging for the exact length; release commits one undo step; `Esc` restores; `Alt` free |
+| Drag a rail's body handle | Slide it along its axis and across the plane it was laid in, start plane / centre line on the rail grid, with its caps, brackets and mounted parts; `Shift` one way only; a typed number is the exact offset the way it is dragged |
 | `J` | Bracket: seats an angle-bracket set on the next open butt joint (orange markers), one undo step each |
 | CONNECT `ANGLE` `CUBE` `CAP` `FOOT` (sidebar) | Connector palette for the active profile line. ANGLE: click an orange joint marker (or Enter for the newest). CUBE / CAP / FOOT: click a rail end (candidate ends show as small squares); the part seats on the end face and extrudes outward. Stays armed; `Esc` ends |
-| `Alt+D` / GAP | With two parallel rails selected (shift-click the second): reads the clear gap between their facing surfaces, type the new gap, Enter moves the second rail. One undo step; mounts riding the moved rail are released |
+| `Alt+D` / GAP | With two parallel rails selected (shift-click the second): reads the clear gap between their facing surfaces, type the new gap, Enter moves the second rail. One undo step; its connectors re-seat and the parts mounted on it move with it |
 | FUNCTION `FIXED` `SLIDES` `POWERED` (details panel) | One-word tag on a rail or connector. Recorded in the document, shown in the headline and as its own BOM line; it never changes geometry |
 | `N` | Mount: click circular hole edge(s) on an imported part → `BOLT M6 Ø6.4` per point (type to override) → Enter → click a T-slot → part seats, drag slides along slot, Enter commits |
 | Drag mounted part | Constrained slide along its slot (t-parameter), collision nudge |
@@ -153,6 +165,96 @@ Decisions, not forms (`TAP M5×0.8?` precedent). Hole diameter → thread guess
 uses ISO 273 clearance ranges (M4/M5/M6/M8); the guess is typed over freely.
 Collision handling is a warning + slide-to-clear nudge along the slot axis
 (AABB first, exact later) — never a silent reposition.
+
+### Handles: grab a rail, slide it on the rail grid (CURRENT, 2026-11-29)
+
+Alex: rail assembly "should be more like grabbing handles and sliding … and
+very much on the rail grid … like snapping". After a rail is laid it is
+edited by hand, no command needed, in OBJ mode:
+
+- **Who shows handles.** Every selected rail, the rail under the pointer (or
+  under a connector the pointer is on), and any handle within 12 px of the
+  pointer. A selection of rails only hides the gumball: the handles are its
+  rail-aware replacement (`R` still rotates).
+- **End handles** (a disc on each end face, an arrow out along the axis, in
+  the gumball colour of that axis): drag to stretch or shorten the rail along
+  its own axis; the other end stays where it is.
+- **Body handle** (a diamond at the middle, arrows the ways it slides): drag
+  to slide the whole rail along its axis and across the plane it was laid
+  in. A horizontal rail slides on its horizontal plane; seen edge-on (a level
+  view) it slides in the upright plane through its axis, which raises and
+  lowers it; an upright rail slides in whichever upright plane faces the
+  viewer; a rail seen end-on slides across both ways
+  (`alu::rail_slide_plane`). `Shift` keeps one way only.
+- **Direct first, exact always.** A number typed during the drag is the exact
+  length (end) or the exact offset in the way it is being dragged (body), in
+  the document unit, and wins over the pointer. Release (or Enter) commits
+  exactly one undo step; `Esc` restores and leaves none; `Ctrl+Z` takes the
+  whole drag back, connectors included. A click on a handle without a drag
+  selects its rail.
+- **The rail grid.** A profile lives on half its line's modular dimension:
+  Line 5 (20 mm module) 10 mm, Line 6 (30) 15 mm, Line 8 (40) **20 mm**,
+  Line 10 25 mm, Line 12 30 mm (`alu::rail_pitch_mm`; an unknown line takes
+  half its smaller side). On that lattice a rail's centre line, its faces and
+  its slot centre lines are all whole steps apart (every catalog profile is
+  checked in `alu_test`), so rails laid side by side, butted end-on-face or
+  stacked stay on one lattice and the cut lengths between them are whole
+  steps; on the full 40 mm module a butted rail's end would sit half a step
+  off. While dragging, a length becomes a whole number of steps (at least
+  one); a slide puts the rail's start plane (along its axis) or centre line
+  (across it) on the world lattice. `Alt` drags free: no lattice, no magnets.
+- **Magnets** (`alu::rail_end_targets`, `alu::rail_slide_targets`,
+  `alu::pick_end_snap`, `alu::pick_slide_snap`). Within 12 px on screen
+  (never more than three lattice steps) the nearest target wins over the
+  lattice; an exact tie goes JOINT, END, FACE, SLOT, MID, RECT, TRACK; a
+  target that would push the rail into another one is refused. The words are
+  the snap ladder's (`src/snap.*`) plus three only rails have:
+
+  | Word | An end drag lands … | A slide lands … |
+  |---|---|---|
+  | END | flush with a parallel rail's end, or end to end on one line | with an end flush with a parallel rail's end |
+  | MID | flush with a parallel rail's middle | middle to middle; centred across a rail it rests on; its centre line halfway along the rails its ends meet |
+  | JOINT | on the face it runs into, a butt joint `detect_joints` sees | with its end on a face, or another rail's end on its face |
+  | FACE | on that face, off its joint footprint | side against side, or against another rail's end off the joint footprint |
+  | SLOT | its end over the centre line of a slot of the rail it rests on | its centre line on a slot centre line (a slot of a post its ends meet, or of the face it rests on) |
+  | RECT | at the length of a parallel rail beside it: the opposite side, which closes a rectangle | — |
+  | TRACK | flush with a face of the rail it rests on | faces in one plane, centre lines in line, a face flush with another rail's end |
+  | GRID | on whole steps | start plane / centre line on the lattice |
+
+- **Feedback.** The handle under the pointer grows (90 ms) and names its verb
+  (`STRETCH 600.0 MM`, `SLIDE`); while dragging, the rail's length (or the
+  offset) counts live beside the handle on a solid plate, the snap glyph and
+  its word sit where the moving feature lands with a dashed line to what it
+  lines up with, a ring opens and fades once when a magnet engages, T-slot
+  guides show, and a bracket the drag would unseat says `JOINT GONE` where it
+  sits. Colours: snap blue for snaps, axis colours only on the handles'
+  arrows, red only for the destructive warning, everything else neutral ink;
+  orange stays the selection.
+- **Preview and commit.** Pointer motion never touches a record: the verts
+  that ride the GPU preview are flagged once when the drag starts — a stretch
+  moves the rail's end ring (rail solids have vertices on their two end
+  planes only, checked in `alu_test`) and the parts on that end; a slide
+  moves the rail, its end parts, the brackets on its ends and the parts
+  mounted on it. Release runs `alu::plan_rail_edit`: the edited record, the
+  follow rules above, and one motion per solid (`alu::rail_motion`,
+  `alu::placement_matrix`), evaluated as `TransformBodies` / `DeleteBodies`
+  through the geometry boundary and published with the records as one undo
+  step; the BOM line follows.
+- **Speed.** No per-frame rebuild and no extra ray casts: targets are
+  record planes, O(rails) per frame (under 1 ms on a 793-rail frame), and
+  the hover pick is skipped while a handle is held. The one-time costs are
+  the existing machinery's: the preview's flag upload when the drag starts
+  and the `TransformBodies` topology rebuild at release (about 70 and 150 ms
+  on that 342k-triangle frame; a few ms on a bench frame).
+- **On screen:** `tools/carbon_review_session.py --scenario railhandles`
+  (end drag on the grid with its cap, typed length, `Esc`, JOINT, SLOT, a
+  crossbar slid up its posts with its brackets, `Alt`, `Ctrl+Z`, unseated
+  brackets, END/RECT).
+
+Not in this slice, and visible as such: one rail per drag (in a selection of
+several the grabbed one moves); rails butted onto a moved rail do not
+stretch to follow it (no solver); a rotated, non-axis rail stretches and
+slides but only lines up with rails parallel or square to it.
 
 ## BOM and ordering
 
@@ -214,6 +316,14 @@ horizontal rail are mounts on the bottom slot, not end connectors.
    `.aluframe` in the open/save dispatch and MIME registration, BOM export
    button. `--bom` headless CLI flag stays TARGET (the `SIXP_ALU_BOM` env
    hook covers smoke tests).
+6. **A5 — handles** *(CURRENT, 2026-11-29)*: end and body handles on the
+   rail grid with magnetic targets, connectors and mounts following, one
+   undo step per drag (see "Handles" above). Rules in `src/alu/drag.*`;
+   `alu_test` covers the pitch per line, quantization, every target word,
+   the no-interpenetration rule, the slide plane, connector and mount
+   follow, unseating, and the undo of a drag (the motions carry the mesh
+   onto the edited records; the pre-drag document is the undo step, bit for
+   bit; replaying the plan is deterministic).
 
 ### Mixed components and folders (CURRENT, 2026-09-10)
 
@@ -264,6 +374,7 @@ UI slices per repo custom.
 - `alu_test` covers: section validity (closed, oriented, self-intersection
   free), 40×40 section bbox exactly 40×40 mm, rail solid passes mandatory
   solid validation, BOM golden file, `.aluframe` roundtrip equality,
-  joint detection tolerance cases, bolt-size guess table.
+  joint detection tolerance cases, bolt-size guess table, and (A5) the rail
+  grid, the magnets, connector follow and the undo of a drag.
 - No regression in `edit_test` / `geom_test`; non-Frame Carbon behavior
   untouched when no `.aluframe` entities exist.

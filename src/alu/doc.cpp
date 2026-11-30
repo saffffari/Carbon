@@ -348,45 +348,43 @@ bool AluDoc::load(const std::string& path, AluDoc* out, std::string* err) {
 // and free angles come later)
 // ---------------------------------------------------------------------------
 
+bool joint_holds(const AluRail& a, int end_a, const AluRail& b, const AluProfileSpec& pb,
+                 double tol_mm) {
+    if (&a == &b || (a.id != 0 && a.id == b.id)) return false; // a rail is no joint with itself
+    const glm::dvec3 cap = a.place.origin + a.place.axis * (end_a ? a.length_mm : 0.0);
+    const glm::dvec3 dir = end_a ? a.place.axis : -a.place.axis; // outward
+    // Cap center must sit on B's surface: distance along B's axis within
+    // [0, len]; radial offset near B's half extent.
+    const glm::dvec3 rel = cap - b.place.origin;
+    const double t = glm::dot(rel, b.place.axis);
+    if (t < -tol_mm || t > b.length_mm + tol_mm) return false;
+    const geom::PlaneFrame fb = b.place.plane();
+    const double lx = glm::dot(rel, fb.x);
+    const double ly = glm::dot(rel, fb.y);
+    const double hw = pb.w_mm * 0.5, hh = pb.h_mm * 0.5;
+    // A proper butt: the cap center lies ON one face plane of B (|coord| ==
+    // half extent) and inside the footprint of the other direction.
+    const bool butt_x = std::abs(std::abs(lx) - hw) <= tol_mm && std::abs(ly) <= hh + tol_mm;
+    const bool butt_y = std::abs(std::abs(ly) - hh) <= tol_mm && std::abs(lx) <= hw + tol_mm;
+    if (!butt_x && !butt_y) return false;
+    // Head-on: A's outward end direction is perpendicular to B's axis and
+    // drives into that face.
+    if (std::abs(glm::dot(dir, b.place.axis)) > 0.05) return false;
+    const glm::dvec3 face_n = butt_x ? fb.x * (lx > 0.0 ? 1.0 : -1.0)
+                                     : fb.y * (ly > 0.0 ? 1.0 : -1.0);
+    return glm::dot(dir, face_n) <= -0.9; // dir ≈ -face normal
+}
+
 std::vector<JointHit> detect_joints(const AluDoc& doc, const AluCatalog& cat,
                                     double tol_mm) {
     std::vector<JointHit> out;
     for (const AluRail& a : doc.rails) {
-        const AluProfileSpec* pa = cat.profile(a.profile);
-        if (!pa) continue;
-        for (int end = 0; end < 2; ++end) {
-            const glm::dvec3 cap = a.place.origin + a.place.axis * (end ? a.length_mm : 0.0);
-            const glm::dvec3 dir = end ? a.place.axis : -a.place.axis; // outward
+        if (!cat.profile(a.profile)) continue;
+        for (int end = 0; end < 2; ++end)
             for (const AluRail& b : doc.rails) {
-                if (b.id == a.id) continue;
                 const AluProfileSpec* pb = cat.profile(b.profile);
-                if (!pb) continue;
-                // Cap center must sit on B's surface: distance along B's axis
-                // within [0, len]; radial offset near B's half extent.
-                const glm::dvec3 rel = cap - b.place.origin;
-                const double t = glm::dot(rel, b.place.axis);
-                if (t < -tol_mm || t > b.length_mm + tol_mm) continue;
-                const geom::PlaneFrame fb = b.place.plane();
-                const double lx = glm::dot(rel, fb.x);
-                const double ly = glm::dot(rel, fb.y);
-                const double hw = pb->w_mm * 0.5, hh = pb->h_mm * 0.5;
-                // A proper butt: the cap center lies ON one face plane of B
-                // (|coord| == half extent) and inside the footprint of the
-                // other direction.
-                const bool butt_x = std::abs(std::abs(lx) - hw) <= tol_mm &&
-                                    std::abs(ly) <= hh + tol_mm;
-                const bool butt_y = std::abs(std::abs(ly) - hh) <= tol_mm &&
-                                    std::abs(lx) <= hw + tol_mm;
-                if (!butt_x && !butt_y) continue;
-                // Head-on: A's outward end direction is perpendicular to B's
-                // axis and drives into that face.
-                if (std::abs(glm::dot(dir, b.place.axis)) > 0.05) continue;
-                const glm::dvec3 face_n = butt_x ? fb.x * (lx > 0.0 ? 1.0 : -1.0)
-                                                 : fb.y * (ly > 0.0 ? 1.0 : -1.0);
-                if (glm::dot(dir, face_n) > -0.9) continue; // dir ≈ -face normal
-                out.push_back({a.id, end, b.id});
+                if (pb && joint_holds(a, end, b, *pb, tol_mm)) out.push_back({a.id, end, b.id});
             }
-        }
     }
     return out;
 }

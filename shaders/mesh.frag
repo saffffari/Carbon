@@ -41,6 +41,11 @@ layout(push_constant) uniform PC {
 
 const float PI = 3.14159265;
 
+// Shaded-view light rig (linear weights; the HDRI's own level is divided out).
+const float KEY_W  = 1.00; // camera-relative key: lit vs turned vs shaded faces
+const float FILL_W = 0.20; // HDRI-shaped fill: what the shaded side keeps
+const float SPEC_W = 0.50; // environment reflection: metals, grazing sheen
+
 // Irradiance SH evaluated at (already env-rotated) direction n.
 vec3 sh_irradiance(vec3 n) {
     vec3 irr = env.sh[0].rgb * 0.282095
@@ -63,11 +68,19 @@ vec3 grade(vec3 c) {
 
 void main() {
     if (v_clip > 0.5) discard; // ceiling clip
+    // TINT (mode 4): a flat wash over a part's VISIBLE surface — the selection
+    // (orange) or the hover pre-highlight. Drawn through the Ghost pipe,
+    // depth-tested against the surface already there, so stacked inner walls
+    // (a T-slot rail has a dozen) are washed once, not a dozen times.
+    if (pc.eye_mode.w > 3.5) {
+        frag_color = vec4(pc.light_dir.rgb, pc.params.w);
+        return;
+    }
     // FOCUS (one component is active): v_color.b marks everything outside it.
     // Mode 2 draws only the active component, mode 3 only the rest, which the
     // caller sends through the ghost pipeline.
     if (pc.eye_mode.w > 1.5 && pc.eye_mode.w < 2.5 && v_color.b > 0.5) discard;
-    if (pc.eye_mode.w > 2.5 && v_color.b < 0.5) discard;
+    if (pc.eye_mode.w > 2.5 && pc.eye_mode.w < 3.5 && v_color.b < 0.5) discard;
 
     // Guard a zero/denormal vertex normal: file-supplied normals aren't sanitized
     // on load, and normalize(vec3(0)) is NaN — which would poison bloom + the accum.
@@ -143,35 +156,42 @@ void main() {
     // GGX-ish key highlight: tightens with smoothness, tinted by Fresnel.
     vec3 H = normalize(L + V);
     float spec_pow = exp2(10.0 * (1.0 - rough));
-    vec3 key_spec = F * pow(max(dot(N, H), 0.0), spec_pow) * ndl * intensity *
-                    (0.25 + spec_pow * 0.02);
+    vec3 key_spec = max(F, vec3(0.12 * (1.0 - rough))) * pow(max(dot(N, H), 0.0), spec_pow) *
+                    ndl * intensity * (0.25 + spec_pow * 0.02);
 
     vec3 lit;
     if (env.params.x > 0.5) {
-        // --- HDRI IBL: diffuse SH at the normal, crude prefiltered specular
-        // from the SH at the reflected direction (both env-rotated). The SH is
-        // far too blurry to read as a reflection on its own, so amplify its
-        // variance around the DC (mean-preserving contrast) — metals get the
-        // bright-panel / dark-floor gradient that sells the material.
+        // --- studio IBL. The HDRI shapes the fill (direction, colour) but its
+        // absolute level is divided out: every environment gives the shaded
+        // view the same key-to-fill balance, so faces always separate into
+        // lit / turned / shaded tones (RENDERED stays physical). Diffuse SH at
+        // the normal; crude prefiltered specular from the SH at the reflected
+        // direction, with its variance amplified so metals get the bright-
+        // panel / dark-floor gradient the raw SH blur would wash out.
         float ca = cos(env.params.z), sa = sin(env.params.z);
         vec3 n = vec3(ca * N.x + sa * N.y, -sa * N.x + ca * N.y, N.z);
         vec3 R = reflect(-V, N);
         vec3 r = vec3(ca * R.x + sa * R.y, -sa * R.x + ca * R.y, R.z);
-        vec3 diff = albedo * (1.0 - metal) * grade(sh_irradiance(n) / PI) * env.params.y;
-        // Linear variance boost around the scalar DC: smooth (no ridge
-        // sharpening), and metals get real darks + brights instead of the
-        // uniformly-lit clay look the raw SH blur produces.
-        float dc = max(dot(env.sh[0].rgb, vec3(0.2126, 0.7152, 0.0722)) * 0.282095 / PI, 1e-4);
-        vec3 se = max(vec3(dc) + (grade(sh_irradiance(r) / PI) - dc) * (1.0 + 2.2 * metal), vec3(0.0));
-        vec3 spec = F * se * env.params.y * (1.0 - rough * 0.8) * (1.0 - 0.15 * metal);
-        // A modest key light keeps face separation crisp on top of the soft IBL.
-        vec3 key = albedo * (1.0 - metal) * ndl * 0.25 * intensity + key_spec;
+        float dc = max(dot(env.sh[0].rgb, vec3(0.2126, 0.7152, 0.0722)) * 0.282095, 1e-4);
+        vec3 diff = albedo * (1.0 - metal) * grade(sh_irradiance(n)) / dc * env.params.y * FILL_W;
+        // Boost the reflection's VALUE range only: amplifying the colour too
+        // turned a studio's faint tint into a blue cast on aluminium. A third
+        // of the HDRI's own tint is kept so metals still pick up the room.
+        vec3 er = grade(sh_irradiance(r)) / dc;
+        float lr = max(dot(er, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+        float lb = max(1.0 + (lr - 1.0) * (1.0 + 2.2 * metal), 0.0);
+        vec3 se = lb * mix(vec3(1.0), er / lr, 0.35);
+        // Roughness-aware Fresnel: rough plastics don't turn to mirrors at grazing.
+        vec3 Fr = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - ndv, 5.0);
+        vec3 spec = Fr * se * env.params.y * SPEC_W * (1.0 - rough * 0.7);
+        // The key carries the form (it follows the camera).
+        vec3 key = albedo * (1.0 - metal) * ndl * KEY_W * intensity + key_spec;
         lit = diff + spec + key;
     } else {
         // Fallback: directional + hemispherical fill (no HDRI loaded).
         float wrap = ndl * 0.8 + 0.2;
         float hemi = 0.5 + 0.5 * N.z;
-        vec3 fill = mix(vec3(0.10, 0.11, 0.13), vec3(0.020, 0.020, 0.024), hemi) * intensity;
+        vec3 fill = mix(vec3(0.11), vec3(0.020), hemi) * intensity; // neutral: no blue cast
         lit = albedo * (1.0 - metal * 0.7) * (ambient + wrap * intensity * 0.85) +
               fill * mix(vec3(1.0), F, metal) + key_spec;
     }
@@ -179,6 +199,9 @@ void main() {
     // touching the highlights, so harsh HDRIs soften instead of dimming.
     lit += albedo * (1.0 - metal * 0.6) * env.knobs.y;
     lit += glow;
+    // A faint neutral rim where the surface turns away: silhouettes separate
+    // from the near-black stage even on dark materials.
+    lit += vec3(0.05) * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0) * (1.0 - 0.5 * metal);
 
     float alpha = (pc.params.w > 0.0) ? pc.params.w : 1.0;
     if (alpha < 1.0) {

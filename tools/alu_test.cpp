@@ -5,6 +5,7 @@
 // non-zero on any failure.
 #include "alu/bom.hpp"
 #include "alu/catalog.hpp"
+#include "alu/drag.hpp"
 #include "alu/jsonio.hpp"
 #include "alu/rail.hpp"
 #include "alu/section.hpp"
@@ -47,6 +48,71 @@ static void loop_bounds(const geom::Profile& p, glm::dvec2* lo, glm::dvec2* hi) 
             hi->x = std::max(hi->x, q.x);
             hi->y = std::max(hi->y, q.y);
         }
+}
+
+// A 40x40 rail record appended to `doc`.
+static AluRail add_rail(AluDoc* doc, const glm::dvec3& origin, const glm::dvec3& axis, double len,
+                        const char* profile = "item-8-4040") {
+    AluRail r;
+    r.id = doc->take_id();
+    r.profile = profile;
+    r.length_mm = len;
+    r.place.origin = origin;
+    r.place.axis = axis;
+    doc->rails.push_back(r);
+    return r;
+}
+
+static const RailSnap* find_snap(const std::vector<RailSnap>& v, RailSnapKind kind, double value,
+                                 uint32_t rail = 0) {
+    for (const RailSnap& s : v)
+        if (s.kind == kind && std::abs(s.value - value) < 1e-6 && (!rail || s.rail == rail))
+            return &s;
+    return nullptr;
+}
+
+static bool has_value(const std::vector<RailSnap>& v, double value) {
+    for (const RailSnap& s : v)
+        if (std::abs(s.value - value) < 1e-6) return true;
+    return false;
+}
+
+// Every rail and connector of `doc` evaluated into one mesh, as a frame
+// document is materialized; `map` gets {record id, solid}.
+static bool build_frame_mesh(const AluDoc& doc, const AluCatalog& cat, EditMesh* mesh,
+                             std::vector<std::pair<uint32_t, uint32_t>>* map) {
+    *mesh = EditMesh{};
+    map->clear();
+    for (const AluRail& r : doc.rails) {
+        geom::ExtrudeProfile op;
+        if (!make_rail_op(r, cat, &op)) return false;
+        geom::OperationResult res = geom::evaluate(*mesh, op);
+        if (!res.ok()) return false;
+        *mesh = std::move(res.mesh);
+        for (uint32_t s : res.new_bodies) map->push_back({r.id, s});
+    }
+    for (const AluConnector& c : doc.connectors) {
+        geom::ExtrudeProfile op;
+        if (!make_connector_op(c, cat, &op)) continue;
+        geom::OperationResult res = geom::evaluate(*mesh, op);
+        if (!res.ok()) return false;
+        *mesh = std::move(res.mesh);
+        for (uint32_t s : res.new_bodies) map->push_back({c.id, s});
+    }
+    return true;
+}
+
+static void solid_bounds(const EditMesh& em, uint32_t solid, glm::dvec3* lo, glm::dvec3* hi) {
+    *lo = glm::dvec3(1e300);
+    *hi = glm::dvec3(-1e300);
+    for (uint32_t t = 0; t < (uint32_t)em.tris.size(); ++t) {
+        if (em.tri_solid[t] != solid) continue;
+        for (int k = 0; k < 3; ++k) {
+            const glm::dvec3 p(em.pos[em.tris[t][k]]);
+            *lo = glm::min(*lo, p);
+            *hi = glm::max(*hi, p);
+        }
+    }
 }
 
 static double solid_volume(const EditMesh& em, uint32_t solid) {
@@ -617,6 +683,375 @@ int main() {
         }
         CHECK(!AluDoc::load(path, &back, &err), "unknown tag refused on load");
         std::remove(path);
+    }
+
+    // --- rail handles: the rail grid ------------------------------------------
+    {
+        const AluProfileSpec* p4040 = cat.profile("item-8-4040");
+        const AluProfileSpec* p8040 = cat.profile("item-8-8040");
+        const AluProfileSpec* p3030 = cat.profile("item-6-3030");
+        const AluProfileSpec* p2020 = cat.profile("owned-2020-unverified");
+        CHECK(p4040 && near(line_module_mm(*p4040), 40.0, 1e-12), "line 8 module is 40 mm");
+        CHECK(p4040 && near(rail_pitch_mm(*p4040), 20.0, 1e-12), "40x40 lives on the 20 mm lattice");
+        CHECK(p8040 && near(rail_pitch_mm(*p8040), 20.0, 1e-12), "80x40 is line 8: 20 mm too");
+        CHECK(p3030 && near(rail_pitch_mm(*p3030), 15.0, 1e-12), "line 6 30x30 lives on 15 mm");
+        CHECK(p2020 && near(rail_pitch_mm(*p2020), 10.0, 1e-12), "line 5 20x20 lives on 10 mm");
+        AluProfileSpec odd;
+        odd.line = 7;
+        odd.w_mm = 45.0;
+        odd.h_mm = 90.0;
+        CHECK(near(rail_pitch_mm(odd), 22.5, 1e-12), "unknown line: half the smaller side");
+        // On its own lattice every face and every slot centre line of every
+        // catalog profile is a whole number of pitches from the centre line.
+        bool on_lattice = true;
+        for (const AluProfileSpec& p : cat.profiles) {
+            const double pitch = rail_pitch_mm(p);
+            auto whole = [&](double v) { return near(v / pitch, std::round(v / pitch), 1e-9); };
+            on_lattice &= whole(p.w_mm * 0.5) && whole(p.h_mm * 0.5);
+            for (const SlotLine& sl : slot_lines(p))
+                on_lattice &= whole(sl.surface.x) && whole(sl.surface.y);
+        }
+        CHECK(on_lattice, "faces and slot lines of every profile sit on its lattice");
+        CHECK(near(quantize(233.0, 20.0), 240.0, 1e-12) && near(quantize(229.9, 20.0), 220.0, 1e-12) &&
+                  near(quantize(-233.0, 20.0), -240.0, 1e-12),
+              "quantize rounds to the nearest step");
+
+        // An end drag far from every target lands on whole pitches; Alt is free.
+        AluDoc doc;
+        const AluRail lone = add_rail(&doc, {0.0, 0.0, 20.0}, {1.0, 0.0, 0.0}, 400.0);
+        const auto none = rail_end_targets(doc, cat, lone, 1);
+        CHECK(none.empty(), "a lone rail has nothing to snap to");
+        RailSnap s = pick_end_snap(doc, cat, lone, 1, none, 447.3, 8.0, false);
+        CHECK(s.kind == RailSnapKind::Grid && near(s.value, 440.0, 1e-9), "length quantizes to the pitch");
+        CHECK(near(s.mine.x, 440.0, 1e-9), "the glyph sits on the moved end");
+        s = pick_end_snap(doc, cat, lone, 1, none, 3.0, 8.0, false);
+        CHECK(near(s.value, 20.0, 1e-9), "never shorter than one pitch on the grid");
+        s = pick_end_snap(doc, cat, lone, 1, none, 447.3, 8.0, true);
+        CHECK(s.kind == RailSnapKind::None && near(s.value, 447.3, 1e-9), "Alt drags free");
+        s = pick_end_snap(doc, cat, lone, 0, none, 447.3, 8.0, false);
+        CHECK(near(s.value, 440.0, 1e-9) && near(s.mine.x, -40.0, 1e-9),
+              "the start end stretches away from the fixed end");
+        const AluRail start_moved = rail_with_length(lone, 0, 440.0);
+        CHECK(near(start_moved.place.origin.x, -40.0, 1e-9) &&
+                  near(rail_end_point(start_moved, 1).x, 400.0, 1e-9),
+              "rail_with_length keeps the other end where it is");
+        // A slide puts the start plane (along) or centre line (across) on the lattice.
+        AluDoc off;
+        const AluRail q = add_rail(&off, {7.0, 113.0, 20.0}, {1.0, 0.0, 0.0}, 300.0);
+        s = pick_slide_snap(off, cat, q, {0.0, 1.0, 0.0}, {}, 50.0, 2.0, false);
+        CHECK(s.kind == RailSnapKind::Grid && near(q.place.origin.y + s.value, 160.0, 1e-9),
+              "slid across, the centre line lands on the lattice");
+        s = pick_slide_snap(off, cat, q, {1.0, 0.0, 0.0}, {}, 30.0, 2.0, false);
+        CHECK(near(q.place.origin.x + s.value, 40.0, 1e-9), "slid along, the start lands on the lattice");
+    }
+
+    // --- rail handles: the plane a body handle slides in ---------------------------
+    {
+        AluDoc doc;
+        const AluRail flat = add_rail(&doc, {0.0, 0.0, 20.0}, {-1.0, 0.0, 0.0}, 400.0);
+        const AluRail post = add_rail(&doc, {0.0, 0.0, 0.0}, {0.0, 0.0, 1.0}, 400.0);
+        glm::dvec3 d1, d2, n;
+        rail_slide_plane(flat, glm::normalize(glm::dvec3(0.3, 0.8, -0.5)), &d1, &d2, &n);
+        CHECK(near(d1.x, 1.0, 1e-9) && near(d2.y, 1.0, 1e-9) && near(std::abs(n.z), 1.0, 1e-9),
+              "a horizontal rail slides along and across on its horizontal plane");
+        rail_slide_plane(flat, glm::normalize(glm::dvec3(0.0, 1.0, -0.05)), &d1, &d2, &n);
+        CHECK(near(d1.x, 1.0, 1e-9) && near(d2.z, 1.0, 1e-9) && near(std::abs(n.y), 1.0, 1e-9),
+              "seen level, it slides in the upright plane through its axis (up and down)");
+        rail_slide_plane(post, glm::normalize(glm::dvec3(0.5, 0.85, -0.3)), &d1, &d2, &n);
+        CHECK(near(d1.z, 1.0, 1e-9) && near(d2.x, 1.0, 1e-9) && near(std::abs(n.y), 1.0, 1e-9),
+              "a post slides in the upright plane that faces the viewer");
+        rail_slide_plane(flat, glm::dvec3(1.0, 0.0, 0.0), &d1, &d2, &n);
+        CHECK(near(std::abs(n.x), 1.0, 1e-9) && near(std::abs(glm::dot(d1, flat.place.axis)), 0.0, 1e-9) &&
+                  near(std::abs(glm::dot(d2, flat.place.axis)), 0.0, 1e-9),
+              "seen end-on, it slides across in both section directions");
+    }
+
+    // --- rail handles: magnetic targets -----------------------------------------
+    {
+        // JOINT: a rail stretched toward a crossing rail butts onto its near face.
+        AluDoc doc;
+        const AluRail base = add_rail(&doc, {0.0, 0.0, 20.0}, {1.0, 0.0, 0.0}, 600.0);
+        const AluRail post = add_rail(&doc, {300.0, 20.0, 20.0}, {0.0, 1.0, 0.0}, 200.0);
+        const AluRail cross = add_rail(&doc, {0.0, 400.0, 20.0}, {1.0, 0.0, 0.0}, 600.0);
+        auto t = rail_end_targets(doc, cat, post, 1);
+        CHECK(find_snap(t, RailSnapKind::Joint, 360.0, cross.id) != nullptr,
+              "stretching toward a crossing rail offers the butt joint on its near face");
+        CHECK(!has_value(t, 400.0), "never through the crossing rail to its far face");
+        RailSnap s = pick_end_snap(doc, cat, post, 1, t, 353.0, 10.0, false);
+        CHECK(s.kind == RailSnapKind::Joint && near(s.value, 360.0, 1e-9) && s.rail == cross.id,
+              "near the face, the end snaps flush onto it");
+        AluDoc joined = doc;
+        joined.rails[1].length_mm = s.value;
+        CHECK(detect_joints(joined, cat).size() == 2, "the snapped end is a joint detect_joints sees");
+        s = pick_end_snap(doc, cat, post, 1, t, 333.0, 10.0, false);
+        CHECK(s.kind == RailSnapKind::Grid && near(s.value, 340.0, 1e-9), "away from it, the grid");
+        bool all_long = true;
+        for (const RailSnap& c : t) all_long &= c.value >= 10.0;
+        CHECK(all_long, "no target behind the fixed end or under 10 mm");
+        CHECK(!find_snap(t, RailSnapKind::Joint, 0.0, base.id), "the rail it starts from is no target");
+
+        // END / MID / RECT against a parallel rail beside it.
+        AluDoc par;
+        const AluRail p = add_rail(&par, {0.0, 0.0, 20.0}, {1.0, 0.0, 0.0}, 500.0);
+        const AluRail r = add_rail(&par, {100.0, 300.0, 20.0}, {1.0, 0.0, 0.0}, 200.0);
+        t = rail_end_targets(par, cat, r, 1);
+        CHECK(find_snap(t, RailSnapKind::End, 400.0, p.id) != nullptr, "END: flush with the other rail's end");
+        CHECK(find_snap(t, RailSnapKind::Mid, 150.0, p.id) != nullptr, "MID: flush with its middle");
+        CHECK(find_snap(t, RailSnapKind::Rect, 500.0, p.id) != nullptr,
+              "RECT: the opposite side's length closes the rectangle");
+        CHECK(pick_end_snap(par, cat, r, 1, t, 497.0, 8.0, false).kind == RailSnapKind::Rect &&
+                  pick_end_snap(par, cat, r, 1, t, 398.0, 8.0, false).kind == RailSnapKind::End,
+              "the nearest target within the tolerance wins");
+
+        // Collinear rails: end to end, never into one another.
+        AluDoc line;
+        const AluRail a = add_rail(&line, {0.0, 0.0, 20.0}, {1.0, 0.0, 0.0}, 200.0);
+        const AluRail b = add_rail(&line, {300.0, 0.0, 20.0}, {1.0, 0.0, 0.0}, 200.0);
+        t = rail_end_targets(line, cat, a, 1);
+        CHECK(find_snap(t, RailSnapKind::End, 300.0, b.id) != nullptr, "collinear: end meets end");
+        CHECK(!has_value(t, 500.0) && !has_value(t, 400.0) && !has_value(t, 200.0 + 200.0),
+              "collinear: no target inside or past the other rail");
+
+        // SLOT and TRACK on a rail it rests on: a rail laid across the top of another.
+        AluDoc stack;
+        const AluRail under = add_rail(&stack, {100.0, 0.0, 20.0}, {0.0, 1.0, 0.0}, 400.0);
+        const AluRail over = add_rail(&stack, {0.0, 200.0, 60.0}, {1.0, 0.0, 0.0}, 60.0);
+        t = rail_end_targets(stack, cat, over, 1);
+        CHECK(find_snap(t, RailSnapKind::Slot, 100.0, under.id) != nullptr,
+              "SLOT: the end over the centre line of the top slot it rests on");
+        CHECK(find_snap(t, RailSnapKind::Track, 80.0, under.id) != nullptr &&
+                  find_snap(t, RailSnapKind::Track, 120.0, under.id) != nullptr,
+              "TRACK: flush with either face of the rail underneath");
+        CHECK(pick_end_snap(stack, cat, over, 1, t, 104.0, 6.0, false).kind == RailSnapKind::Slot,
+              "a stacked rail snaps onto the slot");
+
+        // Slides: side against side, flush ends, and another rail's end on its face.
+        AluDoc side;
+        const AluRail s1 = add_rail(&side, {0.0, 0.0, 20.0}, {1.0, 0.0, 0.0}, 400.0);
+        const AluRail s2 = add_rail(&side, {37.0, 100.0, 20.0}, {1.0, 0.0, 0.0}, 400.0);
+        auto across = rail_slide_targets(side, cat, s2, {0.0, 1.0, 0.0});
+        CHECK(find_snap(across, RailSnapKind::Face, -60.0, s1.id) != nullptr,
+              "FACE: slid across until it lies against its neighbour");
+        s = pick_slide_snap(side, cat, s2, {0.0, 1.0, 0.0}, across, -57.0, 6.0, false);
+        CHECK(s.kind == RailSnapKind::Face && near(s.value, -60.0, 1e-9), "the side snaps flush");
+        CHECK(pick_slide_snap(side, cat, s2, {0.0, 1.0, 0.0}, across, -98.0, 6.0, false).kind !=
+                  RailSnapKind::Track,
+              "centre lines in line would put one rail inside the other: refused");
+        auto along = rail_slide_targets(side, cat, s2, {1.0, 0.0, 0.0});
+        CHECK(find_snap(along, RailSnapKind::End, -37.0, s1.id) != nullptr,
+              "END: slid along until the ends are flush");
+        AluDoc tee;
+        const AluRail bar = add_rail(&tee, {40.0, 300.0, 20.0}, {1.0, 0.0, 0.0}, 200.0);
+        const AluRail leg = add_rail(&tee, {100.0, 70.0, 20.0}, {0.0, 1.0, 0.0}, 200.0);
+        auto toward = rail_slide_targets(tee, cat, bar, {0.0, 1.0, 0.0});
+        // bar's -Y face is at y = 280, the leg's end at y = 270
+        CHECK(find_snap(toward, RailSnapKind::Joint, -10.0, leg.id) != nullptr,
+              "JOINT: slid until another rail's end butts onto its face");
+        s = pick_slide_snap(tee, cat, bar, {0.0, 1.0, 0.0}, toward, -13.0, 6.0, false);
+        CHECK(s.kind == RailSnapKind::Joint && near(s.value, -10.0, 1e-9), "and it snaps there");
+    }
+
+    // --- rail handles: connectors and mounts follow --------------------------------
+    {
+        AluDoc f;
+        const AluRail A = add_rail(&f, {0.0, 0.0, 20.0}, {1.0, 0.0, 0.0}, 600.0);
+        const AluRail B = add_rail(&f, {0.0, 400.0, 20.0}, {1.0, 0.0, 0.0}, 480.0);
+        const AluRail C = add_rail(&f, {20.0, 20.0, 20.0}, {0.0, 1.0, 0.0}, 360.0);
+        const AluRail D = add_rail(&f, {580.0, 20.0, 20.0}, {0.0, 1.0, 0.0}, 200.0);
+        const AluRail M = add_rail(&f, {40.0, 120.0, 20.0}, {1.0, 0.0, 0.0}, 520.0);
+        const auto joints = detect_joints(f, cat);
+        CHECK(joints.size() == 5, "the test frame has five butt joints");
+        const AluPartSpec* angle = cat.part("item-angle-set-8-4040");
+        const AluProfileSpec* spec = cat.profile("item-8-4040");
+        CHECK(angle && spec, "angle set and profile in the catalog");
+        uint32_t bracket_mc = 0, bracket_md = 0, cap = 0;
+        for (const JointHit& h : joints) {
+            AluConnector c;
+            c.id = f.take_id();
+            c.part = angle->key;
+            c.joint_rail_a = h.rail_a;
+            c.joint_end_a = h.end_a;
+            c.joint_rail_b = h.rail_b;
+            CHECK(bracket_placement(*f.rail(h.rail_a), h.end_a, *f.rail(h.rail_b), *spec, *angle, 0,
+                                    &c.place),
+                  "bracket placement builds");
+            if (h.rail_a == M.id && h.rail_b == C.id) bracket_mc = c.id;
+            if (h.rail_a == M.id && h.rail_b == D.id) bracket_md = c.id;
+            f.connectors.push_back(c);
+        }
+        {
+            // The corner of C's foot on A: against C's +X side, on A's top... face, centred on z.
+            for (const AluConnector& c : f.connectors)
+                if (c.joint_rail_a == C.id && c.joint_end_a == 0) {
+                    CHECK(glm::length(c.place.origin - glm::dvec3(40.0, 20.0, 0.0)) < 1e-9 &&
+                              glm::length(c.place.axis - glm::dvec3(0.0, 0.0, 1.0)) < 1e-12,
+                          "bracket corner against the rail's side, centred on the joint");
+                    CHECK(bracket_side(c.place, A) == 1, "its leg runs along +A, where A has room");
+                }
+        }
+        {
+            const AluPartSpec* cap_part = cat.part("item-cap-8-4040");
+            AluConnector c;
+            c.id = f.take_id();
+            c.part = cap_part ? cap_part->key : "";
+            c.joint_rail_a = D.id;
+            c.joint_end_a = 1;
+            CHECK(cap_part && end_connector_placement(D, 1, *spec, &c.place), "cap on D's free end");
+            cap = c.id;
+            f.connectors.push_back(c);
+        }
+        AluMount mount;
+        mount.id = f.take_id();
+        mount.rail = M.id;
+        mount.t_mm = 100.0;
+        mount.bolts.push_back({});
+        f.mounts.push_back(mount);
+        auto conn = [](const AluDoc& d, uint32_t id) -> const AluConnector* {
+            for (const AluConnector& c : d.connectors) if (c.id == id) return &c;
+            return nullptr;
+        };
+        auto motion = [](const RailEditPlan& p, uint32_t id) -> const BodyMotion* {
+            for (const BodyMotion& m : p.motions) if (m.id == id) return &m;
+            return nullptr;
+        };
+        auto apply = [](const glm::dmat4& m, const glm::dvec3& p) {
+            return glm::dvec3(m * glm::dvec4(p, 1.0));
+        };
+        std::string why;
+
+        // Stretch D's free end 200 -> 300: the cap rides the end, nothing else moves.
+        RailEditPlan plan;
+        CHECK(plan_rail_edit(f, cat, {rail_with_length(D, 1, 300.0)}, &plan, &why), why.c_str());
+        CHECK(plan.follow.moved.size() == 1 && plan.follow.moved[0] == cap && plan.follow.unseated.empty(),
+              "stretching an end moves its cap and only its cap");
+        CHECK(conn(plan.after, cap) &&
+                  glm::length(conn(plan.after, cap)->place.origin - glm::dvec3(580.0, 320.0, 20.0)) < 1e-9,
+              "the cap sits on the new end face");
+        const BodyMotion* md = motion(plan, D.id);
+        CHECK(md && glm::length(apply(md->matrix, {580.0, 220.0, 20.0}) - glm::dvec3(580.0, 320.0, 20.0)) < 1e-9 &&
+                  glm::length(apply(md->matrix, {600.0, 20.0, 40.0}) - glm::dvec3(600.0, 20.0, 40.0)) < 1e-9,
+              "the rail's solid stretches from its fixed end");
+        const BodyMotion* mc = motion(plan, cap);
+        CHECK(mc && glm::length(apply(mc->matrix, {580.0, 220.0, 20.0}) - glm::dvec3(580.0, 320.0, 20.0)) < 1e-9,
+              "the cap's solid moves with the end");
+        CHECK(f.rail(D.id)->length_mm == 200.0 && glm::length(conn(f, cap)->place.origin -
+                                                              glm::dvec3(580.0, 220.0, 20.0)) < 1e-9,
+              "planning never touches the document it starts from");
+
+        // Slide the crossbar M 100 up its posts: both brackets come along.
+        CHECK(plan_rail_edit(f, cat, {rail_moved(M, {0.0, 100.0, 0.0})}, &plan, &why), why.c_str());
+        CHECK(plan.follow.unseated.empty() && plan.follow.moved.size() == 2,
+              "sliding a crossbar along its posts keeps both joints");
+        const BodyMotion* mb = motion(plan, bracket_mc);
+        CHECK(mb && glm::length(apply(mb->matrix, conn(f, bracket_mc)->place.origin) -
+                                (conn(f, bracket_mc)->place.origin + glm::dvec3(0.0, 100.0, 0.0))) < 1e-9,
+              "the bracket on the long post slides with it");
+        CHECK(conn(plan.after, bracket_md) && bracket_side(conn(f, bracket_md)->place, D) == 1 &&
+                  bracket_side(conn(plan.after, bracket_md)->place, D) == -1,
+              "near the post's end the bracket's leg turns to the side with room");
+        CHECK(plan.follow.riding.size() == 1 && motion(plan, mount.id) &&
+                  glm::length(apply(motion(plan, mount.id)->matrix, {140.0, 140.0, 20.0}) -
+                              glm::dvec3(140.0, 240.0, 20.0)) < 1e-9,
+              "a part mounted on the crossbar rides along");
+        CHECK(detect_joints(plan.after, cat).size() == 5, "the frame did not come apart");
+
+        // Pull it off its posts: both joints go, and say so.
+        CHECK(plan_rail_edit(f, cat, {rail_moved(M, {30.0, 0.0, 0.0})}, &plan, &why), why.c_str());
+        CHECK(plan.follow.unseated.size() == 2 && !conn(plan.after, bracket_mc) && !conn(plan.after, bracket_md),
+              "brackets whose joint is gone are unseated");
+        CHECK(motion(plan, bracket_mc) && motion(plan, bracket_mc)->erase, "their solids go too");
+
+        // Cut it shorter from the start: the left joint goes, the mount stays put
+        // (and is released when its seat is no longer on the rail).
+        CHECK(plan_rail_edit(f, cat, {rail_with_length(M, 0, 480.0)}, &plan, &why), why.c_str());
+        CHECK(plan.follow.unseated.size() == 1 && conn(plan.after, bracket_md) && plan.follow.released.empty() &&
+                  near(plan.after.mounts[0].t_mm, 60.0, 1e-9),
+              "re-cut from the start: the mount keeps its place, measured from the new start");
+        CHECK(plan_rail_edit(f, cat, {rail_with_length(M, 0, 400.0)}, &plan, &why), why.c_str());
+        CHECK(plan.follow.released.size() == 1 && plan.after.mounts.empty(), "a seat cut off is released");
+        CHECK(!plan_rail_edit(f, cat, {rail_with_length(M, 1, 4.0)}, &plan, &why) &&
+                  why.find("10 MM") != std::string::npos,
+              "a rail under 10 mm is refused");
+
+        // Undo of a drag: the plan's motions carry the mesh exactly onto the
+        // edited records, and the document it started from is the undo step.
+        EditMesh mesh0;
+        std::vector<std::pair<uint32_t, uint32_t>> map0;
+        CHECK(build_frame_mesh(f, cat, &mesh0, &map0), "test frame materializes");
+        const std::string before_path = "/tmp/alu_test_drag_before.aluframe";
+        const std::string after_path = "/tmp/alu_test_drag_after.aluframe";
+        auto text = [](const std::string& p) {
+            std::ifstream in(p);
+            return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        };
+        std::string err;
+        f.mounts.clear(); // mounted parts are imported meshes; this check is rails + connectors
+        CHECK(f.save(before_path, &err), err.c_str());
+        const std::string saved_before = text(before_path);
+        const Bom bom_before = make_bom(f, cat);
+        // The crossbar slid 60 up its posts while D is stretched 100 taller:
+        // two rails, two brackets and a cap move, nothing is unseated.
+        const std::vector<AluRail> edit = {rail_moved(M, {0.0, 60.0, 0.0}), rail_with_length(D, 1, 300.0)};
+        CHECK(plan_rail_edit(f, cat, edit, &plan, &why), why.c_str());
+        CHECK(plan.motions.size() == 5 && plan.follow.unseated.empty(), "five solids move, none go");
+        EditMesh mesh1 = mesh0;
+        std::vector<uint32_t> erase;
+        bool ops_ok = true;
+        for (const BodyMotion& m : plan.motions) {
+            std::vector<uint32_t> solids;
+            for (const auto& [id, sid] : map0) if (id == m.id) solids.push_back(sid);
+            if (m.erase) { erase.insert(erase.end(), solids.begin(), solids.end()); continue; }
+            geom::OperationResult res = geom::evaluate(mesh1, geom::TransformBodies{solids, m.matrix});
+            ops_ok &= res.ok();
+            if (res.ok()) mesh1 = std::move(res.mesh);
+        }
+        CHECK(ops_ok && erase.empty(), "the drag's motions evaluate through the geometry boundary");
+        EditMesh regen;
+        std::vector<std::pair<uint32_t, uint32_t>> map1;
+        CHECK(build_frame_mesh(plan.after, cat, &regen, &map1), "edited frame materializes");
+        bool same = map0.size() == map1.size();
+        for (const auto& [id, sid] : map0) {
+            uint32_t sid1 = ~0u;
+            for (const auto& [id1, s1] : map1) if (id1 == id) sid1 = s1;
+            glm::dvec3 lo0, hi0, lo1, hi1;
+            solid_bounds(mesh1, sid, &lo0, &hi0);
+            solid_bounds(regen, sid1, &lo1, &hi1);
+            same &= sid1 != ~0u && glm::length(lo0 - lo1) < 1e-3 && glm::length(hi0 - hi1) < 1e-3;
+        }
+        CHECK(same, "after the motions every solid matches its regenerated record");
+        CHECK(text(before_path) == saved_before && f.save(after_path, &err) && text(after_path) == saved_before,
+              "the pre-drag document is untouched: undo restores it bit for bit");
+        const Bom bom_after = make_bom(plan.after, cat);
+        bool bom_same = bom_before.lines.size() == bom_after.lines.size();
+        for (size_t i = 0; bom_same && i < bom_before.lines.size(); ++i)
+            bom_same &= bom_before.lines[i].cut_mm == bom_after.lines[i].cut_mm &&
+                        bom_before.lines[i].qty == bom_after.lines[i].qty;
+        CHECK(!bom_same, "the BOM follows the drag");
+        RailEditPlan again;
+        CHECK(plan_rail_edit(f, cat, edit, &again, &why) && again.motions.size() == plan.motions.size(),
+              "redo replays the same plan");
+        CHECK(plan.after.save(after_path, &err) && again.after.save(before_path, &err) &&
+                  text(after_path) == text(before_path),
+              "redo lands on the same records");
+        std::remove(before_path.c_str());
+        std::remove(after_path.c_str());
+
+        // The GPU end-drag preview moves one end ring of the rail: a rail solid
+        // has vertices on its two end planes only.
+        bool rings_only = true;
+        for (const auto& [id, sid] : map0) {
+            const AluRail* r = f.rail(id);
+            if (!r) continue;
+            const glm::dvec3 u = glm::normalize(r->place.axis);
+            for (uint32_t t = 0; t < (uint32_t)mesh0.tris.size(); ++t) {
+                if (mesh0.tri_solid[t] != sid) continue;
+                for (int k = 0; k < 3; ++k) {
+                    const double s = glm::dot(glm::dvec3(mesh0.pos[mesh0.tris[t][k]]) - r->place.origin, u);
+                    rings_only &= near(s, 0.0, 1e-3) || near(s, r->length_mm, 1e-3);
+                }
+            }
+        }
+        CHECK(rings_only, "rail solids have vertices on their end planes only");
     }
 
     std::printf("alu_test: %d checks, %d failures\n", checks, fails);

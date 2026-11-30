@@ -144,15 +144,15 @@ bool App::insert_dropped(const std::string& path, const glm::vec3& at, float* wi
         begin_step_load(std::move(request));
         return false;
     }
-    std::string err;
+    std::string err, note;
     EditMesh loaded;
     if (file_is_rich(path)) {
-        if (!load_rich(path, &loaded, &err)) {
+        if (!load_rich(path, &loaded, &err, &note)) {
             hint_ = "DROP: " + err;
             return false;
         }
     } else {
-        Mesh m = load_mesh(path, &err);
+        Mesh m = load_mesh(path, &err, &note);
         if (m.empty()) {
             hint_ = "DROP: " + (err.empty() ? std::string("NOTHING TO IMPORT") : err);
             return false;
@@ -179,7 +179,7 @@ bool App::insert_dropped(const std::string& path, const glm::vec3& at, float* wi
     camera_.set_scene_scale(scene_radius_);
     rebuild_grid();
     rebuild_render_data();
-    hint_ = "DROPPED " + shout(name);
+    hint_ = "DROPPED " + shout(name) + (note.empty() ? std::string() : " \xC2\xB7 " + note);
     return true;
 }
 
@@ -264,16 +264,17 @@ bool App::cad_insert_import(const cad::ImportF& im, const std::string& name, con
 
 bool App::cad_insert_mesh(const std::string& path, const glm::vec3& at, float* width) {
     // A mesh joins the exact document as mesh bodies: one per object of the
-    // file (FBX nodes, 3DM objects, connected pieces of an OBJ/STL/PLY).
-    std::string err;
+    // file (glTF / USD / COLLADA / FBX nodes, 3MF build items, 3DM objects,
+    // connected pieces of an OBJ/STL/PLY).
+    std::string err, note;
     EditMesh m;
     if (file_is_rich(path)) {
-        if (!load_rich(path, &m, &err)) {
+        if (!load_rich(path, &m, &err, &note)) {
             hint_ = "DROP: " + err;
             return false;
         }
     } else {
-        Mesh raw = load_mesh(path, &err);
+        Mesh raw = load_mesh(path, &err, &note);
         if (raw.empty()) {
             hint_ = "DROP: " + (err.empty() ? std::string("NOTHING TO IMPORT") : err);
             return false;
@@ -301,7 +302,10 @@ bool App::cad_insert_mesh(const std::string& path, const glm::vec3& at, float* w
         hint_ = "DROP: " + err;
         return false;
     }
-    return cad_insert_import(im, feature_name(path), at, width, &piece_material, &m.imported_materials);
+    if (!cad_insert_import(im, feature_name(path), at, width, &piece_material, &m.imported_materials))
+        return false;
+    if (!note.empty()) hint_ += " \xC2\xB7 " + note; // what the file's materials could not supply
+    return true;
 }
 
 void App::poll_drops() {

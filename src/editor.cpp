@@ -331,7 +331,7 @@ void App::push_undo() {
 
 bool App::transform_active() const {
     return cmd_ != Cmd::None || preview_active_ || gum_.kind != 0 || gum_try_ ||
-           gum_release_;
+           gum_release_ || rh_.active;
 }
 
 void App::reset_transform_state() {
@@ -359,6 +359,9 @@ void App::reset_transform_state() {
     gum_try_ = false;
     gum_release_ = false;
     gum_value_ = 0.0f;
+    rh_ = RailDrag{}; // a rail handle drag shares the preview machinery
+    rh_try_ = false;
+    rh_release_ = false;
     click_pending_ = false;
     lmb_down_ = false;
     marquee_ = false;
@@ -642,7 +645,20 @@ void App::begin_drag_flags() {
 }
 
 void App::start_command(Cmd c) {
-    if (transform_active()) return;
+    if (transform_active()) {
+        // One sketch drawing tool hands over to the next (L, B, K, A ... while
+        // drawing): what the line has drawn is kept, and A turns its next
+        // segment into a tangent arc.
+        const auto drawing = [](Cmd k) { return is_sketch_cmd(k) && k != Cmd::Extrude && k != Cmd::SkPlane; };
+        if (!drawing(c) || !drawing(cmd_) || preview_active_ || gum_.kind != 0) return;
+        if (c == Cmd::SkArc && cmd_ == Cmd::SkLine && sketch_pts_.size() >= 2 && sk_arc_from_line()) return;
+        sk_commit_open_line();
+        sketch_pts_.clear();
+        sk_spline_pts_.clear();
+        sk_spline_snap_.clear();
+        sk_arc_tangent_ = false;
+        cancel_command(false);
+    }
     if (c == Cmd::Cad) return; // exact tools start through start_cad_tool
     // Rails build a frame document. An exact document that is still empty
     // gives way to one; one with features keeps its timeline.
@@ -1081,7 +1097,10 @@ void App::update_gumball() {
     gum_valid_ = false;
     // Parts of a bound assembly are placed by how they are held, not dragged:
     // the gumball would turn a stray drag into a direct edit that detaches it.
-    if (!show_gumball_ || workshop_bound_ || emesh_.empty() || sel_.empty() || cmd_ != Cmd::None) {
+    // Rails carry their own handles (they follow the rail grid and take their
+    // connectors along); a selection of rails only shows those instead.
+    if (!show_gumball_ || workshop_bound_ || emesh_.empty() || sel_.empty() || cmd_ != Cmd::None ||
+        rail_handles_own_selection()) {
         if (gum_.kind == 0) {
             gum_try_ = false;
             return;
@@ -1477,6 +1496,7 @@ void App::update_editor(int fb_w, int fb_h) {
         Trace t("    cad hover", 2.0);
         cad_update_hover();
     }
+    sketch_drag_update(); // a press on sketch geometry that moves drags it (and is not a click)
     if (sketch_idle() && click_pending_ && !click_ctrl_ && sketch_idle_click())
         click_pending_ = false;
     if (emesh_.empty()) {
@@ -1626,8 +1646,8 @@ void App::update_editor(int fb_w, int fb_h) {
         if (!numbuf_.empty()) hint_ += "  > " + numbuf_;
     } else {
         cur_snap_ = SnapHit{};
-        if (!orbiting_ && !panning_ && !ui_.wants_mouse() && !marquee_)
-            hover_ = pick(edit_mode_);
+        if (!orbiting_ && !panning_ && !ui_.wants_mouse() && !marquee_ && !rh_.active)
+            hover_ = pick(edit_mode_); // (a held rail handle owns the pointer)
         else
             hover_ = -1;
         if (edit_mode_ == EditMode::Point || edit_mode_ == EditMode::Edge ||
@@ -1639,10 +1659,12 @@ void App::update_editor(int fb_w, int fb_h) {
             double mx = 0, my = 0;
             cursor_pos(&mx, &my);
             marquee_b_ = glm::vec2((float)mx, (float)my);
-            if (!marquee_ && glm::length(marquee_b_ - marquee_a_) > 5.0f) marquee_ = true;
+            if (!marquee_ && !sk_dragging_ && !sk_drag_ref_.valid() && glm::length(marquee_b_ - marquee_a_) > 5.0f)
+                marquee_ = true;
         }
     }
 
+    update_rail_handles(); // frame rails: grab an end or the body (before the gumball)
     update_gumball();
 
     if (marquee_finalize_) {
@@ -1797,62 +1819,79 @@ void App::draw_editor_overlay() {
                                       col);
         }
     };
-    auto solid_faces = [&](uint32_t s, ImU32 col) {
-        for (uint32_t f = 0; f < (uint32_t)emesh_.faces.size(); ++f)
-            if (emesh_.faces[f].solid == s) fill_face(f, col);
-    };
 
     const ImU32 sel_fill = ImGui::ColorConvertFloat4ToU32(
         ImVec4(lin(ORANGE).x, lin(ORANGE).y, lin(ORANGE).z, 0.28f));
     const ImU32 sel_line = u32(ORANGE);
 
-    // Object mode: outline the solid's feature edges instead of tinting its
-    // faces — the whole object is the unit, so it reads as a picked THING,
-    // not a set of highlighted surfaces.
-    auto solid_outline = [&](uint32_t s, ImU32 col) {
-        const ImU32 dim = (col & 0x00FFFFFFu) | 0x38000000u; // occluded: ~22% alpha
-        for (const auto& e : emesh_.edges) {
-            if (!e.feature) continue;
-            uint32_t t = (e.t0 != EditMesh::kNone) ? e.t0 : e.t1;
-            if (t == EditMesh::kNone || t >= emesh_.tri_solid.size() ||
-                emesh_.tri_solid[t] != s)
-                continue;
-            glm::vec2 a, b;
-            if (world_px(vert_pos(e.v0), &a) && world_px(vert_pos(e.v1), &b)) {
-                bool hidden = e.v0 < vert_occluded_.size() && e.v1 < vert_occluded_.size() &&
-                              vert_occluded_[e.v0] && vert_occluded_[e.v1];
-                if (hidden && !show_hidden_)
-                    continue; // hidden lines obey the HIDDEN toggle
-                dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), hidden ? dim : col, 2.0f);
-            }
-        }
+    // Object mode: the picked thing's OUTER CONTOUR in orange. Not every
+    // feature edge: a T-slot rail has dozens and would read as a solid orange
+    // bar. The light orange wash is drawn on the GPU (app.cpp, mesh.frag mode
+    // 4) over the visible surface only — as 2D triangles here it stacked once
+    // per inner wall and turned a rail solid orange.
+    const bool ortho_view = camera_.ortho();
+    const glm::vec3 eye = camera_.position();
+    const glm::vec3 back = glm::vec3(glm::inverse(camera_.view())[2]);
+    auto tri_normal = [&](uint32_t t) {
+        const glm::uvec3& tr = emesh_.tris[t];
+        return glm::cross(vert_pos(tr.y) - vert_pos(tr.x), vert_pos(tr.z) - vert_pos(tr.x));
     };
-    if (sel_kind_ == EditMode::Object && sel_.size() > 4) {
-        // Many bodies at once (a component of an assembly): one pass over the
-        // edges instead of one per body, and thread-sized edges are left out,
-        // so a few hundred selected parts cost about what one does.
+    auto silhouette = [&](const EditMesh::Edge& e) {
+        if (e.t0 == EditMesh::kNone || e.t1 == EditMesh::kNone) return true; // an open rim
+        const glm::vec3 view = ortho_view ? back : eye - 0.5f * (vert_pos(e.v0) + vert_pos(e.v1));
+        return glm::dot(tri_normal(e.t0), view) * glm::dot(tri_normal(e.t1), view) <= 0.0f;
+    };
+    if (sel_kind_ == EditMode::Object && !sel_.empty()) {
         std::vector<uint8_t> chosen(emesh_.solid_count, 0);
         for (uint32_t s : sel_)
             if (s < chosen.size()) chosen[s] = 1;
-        const ImU32 dim = (sel_line & 0x00FFFFFFu) | 0x38000000u;
-        const bool thin_out = sel_.size() > 16;
+        // Only the OUTER contour is orange: a silhouette edge with the
+        // selection on one side only (a ray a few pixels out to either side
+        // misses it). The contours inside a T-slot have the part on both.
+        int ww = 0, wh = 0;
+        glfwGetWindowSize(window_, &ww, &wh);
+        const glm::mat4 inv_vp = glm::inverse(last_vp_);
+        auto px_ray = [&](glm::vec2 px, glm::vec3* ro, glm::vec3* rd) {
+            const float nx = 2.0f * px.x / (float)std::max(ww, 1) - 1.0f;
+            const float ny = 1.0f - 2.0f * px.y / (float)std::max(wh, 1);
+            const glm::vec4 pn = inv_vp * glm::vec4(nx, ny, 0.0f, 1.0f);
+            const glm::vec4 pf = inv_vp * glm::vec4(nx, ny, 1.0f, 1.0f);
+            *ro = glm::vec3(pn) / pn.w;
+            *rd = glm::normalize(glm::vec3(pf) / pf.w - *ro);
+        };
+        std::vector<uint8_t> others(emesh_.solid_count, 1); // the ray sees only the selection
+        for (uint32_t s : sel_)
+            if (s < others.size()) others[s] = 0;
+        const RayBvh& tree = bvh();
+        auto on_selection = [&](glm::vec2 px) {
+            glm::vec3 ro, rd;
+            px_ray(px, &ro, &rd);
+            EditMesh::RayHit h;
+            return tree.raycast(emesh_, ro, rd, &h, &others);
+        };
+        int budget = 4000; // ray tests per frame
+        const ImU32 dim = (sel_line & 0x00FFFFFFu) | 0x38000000u; // occluded: ~22% alpha
         for (const auto& e : emesh_.edges) {
-            if (!e.feature) continue;
             const uint32_t t = (e.t0 != EditMesh::kNone) ? e.t0 : e.t1;
             if (t == EditMesh::kNone || t >= emesh_.tri_solid.size()) continue;
             const uint32_t s = emesh_.tri_solid[t];
-            if (s >= chosen.size() || !chosen[s]) continue;
+            if (s >= chosen.size() || !chosen[s] || !silhouette(e)) continue;
             glm::vec2 a, b;
             if (!world_px(vert_pos(e.v0), &a) || !world_px(vert_pos(e.v1), &b)) continue;
-            if (thin_out && glm::dot(a - b, a - b) < 16.0f) continue;
             const bool hidden = e.v0 < vert_occluded_.size() && e.v1 < vert_occluded_.size() &&
                                 vert_occluded_[e.v0] && vert_occluded_[e.v1];
-            if (hidden && !show_hidden_) continue;
-            dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), hidden ? dim : sel_line, 2.0f);
+            // Occluded contour stays (dim): it finds a selected part behind others.
+            if (budget <= 0) break;
+            budget -= 2;
+            const glm::vec2 mid = 0.5f * (a + b);
+            glm::vec2 d = b - a;
+            const float len = glm::length(d);
+            const glm::vec2 n = len > 1e-3f ? glm::vec2(-d.y, d.x) / len : glm::vec2(0.0f, 1.0f);
+            if (on_selection(mid + n * 3.0f) && on_selection(mid - n * 3.0f)) continue; // inside
+            dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), hidden ? dim : sel_line, 2.5f);
         }
-    } else if (sel_kind_ == EditMode::Object)
-        for (uint32_t s : sel_) solid_outline(s, sel_line);
-    else if (sel_kind_ == EditMode::Face)
+    }
+    if (sel_kind_ == EditMode::Face)
         for (uint32_t f : sel_) fill_face(f, sel_fill);
     else if (sel_kind_ == EditMode::Edge)
         for (uint32_t e : sel_)
@@ -1874,12 +1913,8 @@ void App::draw_editor_overlay() {
     // --- hover pre-highlight (mode color, DESIGN.md four-color rule) ------------
     if (cmd_ == Cmd::None && hover_ >= 0) {
         switch (edit_mode_) {
-            case EditMode::Object: {
-                const ImU32 c = ImGui::ColorConvertFloat4ToU32(
-                    ImVec4(lin(INK).x, lin(INK).y, lin(INK).z, 0.10f));
-                solid_faces((uint32_t)hover_, c);
-                break;
-            }
+            case EditMode::Object:
+                break; // the hover wash is drawn on the GPU (app.cpp): visible surface only
             case EditMode::Face: {
                 const ImU32 c = ImGui::ColorConvertFloat4ToU32(
                     ImVec4(lin(ORANGE).x, lin(ORANGE).y, lin(ORANGE).z, 0.14f));
@@ -1930,6 +1965,7 @@ void App::draw_editor_overlay() {
     }
 
     if (cmd_ == Cmd::None) draw_gumball(dl);
+    draw_rail_handles(dl); // over the selection outline, like the gumball
     if (gum_.kind != 0) {
         double mx = 0, my = 0;
         cursor_pos(&mx, &my);
@@ -2081,7 +2117,8 @@ void App::on_char(GLFWwindow* w, unsigned int codepoint) {
     const bool sketch_target = app->sketch_idle() &&
                                (app->sk_hot_.valid() || !app->sk_sel_.empty() ||
                                 app->sk_sel_relation_ != 0 || app->sk_hot_relation_ != 0);
-    if (app->cmd_ == Cmd::None && !sketch_target && !app->tree_value_target()) return;
+    if (app->cmd_ == Cmd::None && !sketch_target && !app->tree_value_target() && !app->rh_.active)
+        return;
     char ch = (char)codepoint;
     if ((ch >= '0' && ch <= '9') || ch == '.' || ch == '-') app->numbuf_.push_back(ch);
 }

@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "ui_icons.hpp"
 
 #include "hdri.hpp"
 #include "materials.hpp"
@@ -405,6 +406,96 @@ void Ui::material_controls(SidebarState& s) {
 
 }
 
+// One row of glyphs: selection modes (Tab), display modes (Ctrl+Tab), view
+// layouts (Alt+1 / 2 / 4). Wraps when the sidebar is narrow.
+void Ui::view_row(SidebarState& s) {
+    using namespace theme;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float bs = 28.0f, avail = ImGui::GetContentRegionAvail().x;
+    float used = 0.0f;
+    bool first = true;
+    auto place = [&](float gap, int group = 1) {
+        // A group (modes, displays, layouts) wraps whole.
+        const float need = gap + (float)group * bs + (float)(group - 1) * 1.0f;
+        if (!first && (gap < 2.0f ? used + gap + bs <= avail : used + need <= avail)) {
+            ImGui::SameLine(0.0f, gap);
+            used += gap + bs;
+        } else {
+            used = bs;
+        }
+        first = false;
+    };
+    auto button = [&](const char* id, bool active, const char* tip, const char* key, auto draw_glyph) {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const bool clicked = ImGui::InvisibleButton(id, ImVec2(bs, bs));
+        const bool hov = ImGui::IsItemHovered();
+        if (active) dl->AddRectFilled(p, ImVec2(p.x + bs, p.y + bs), u32(BG_HOVER), 4.0f);
+        else if (hov) dl->AddRectFilled(p, ImVec2(p.x + bs, p.y + bs), u32(BG_RAISED), 4.0f);
+        draw_glyph(ImVec2(p.x + bs * 0.5f, p.y + bs * 0.5f), hov);
+        if (hov && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+            ImGui::BeginTooltip();
+            ImGui::TextColored(lin(INK), "%s", tip);
+            if (key) {
+                ImGui::SameLine(0.0f, 10.0f);
+                ImGui::TextColored(lin(MUTE), "%s", key);
+            }
+            ImGui::EndTooltip();
+        }
+        return clicked;
+    };
+    if (s.edit_mode) {
+        struct MC { icons::Icon icon; const char* tip; C col; };
+        const MC mc[4] = {{icons::Icon::ModeObject, "Objects", INK},
+                          {icons::Icon::ModePoint, "Points", BLUE},
+                          {icons::Icon::ModeEdge, "Edges", GREEN},
+                          {icons::Icon::ModeFace, "Faces", ORANGE}};
+        for (int i = 0; i < 4; ++i) {
+            place(i == 0 ? 0.0f : 1.0f, i == 0 ? 4 : 1);
+            const bool active = (int)*s.edit_mode == i;
+            char id[16];
+            std::snprintf(id, sizeof id, "##mode%d", i);
+            if (button(id, active, mc[i].tip, "Tab", [&](ImVec2 c, bool hov) {
+                    icons::draw(dl, mc[i].icon, c, 15.0f, u32(active ? mc[i].col : hov ? INK : MUTE));
+                }))
+                *s.edit_mode = (EditMode)i;
+        }
+    }
+    if (s.display) {
+        const char* dm[4] = {"Wireframe", "Ghosted", "Shaded", "Rendered"};
+        for (int i = 0; i < 4; ++i) {
+            place(i == 0 ? 10.0f : 1.0f, i == 0 ? 4 : 1);
+            const bool active = (int)*s.display == i;
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            if (platonic_button(dm[i], i, active, bs, /*show_label=*/false)) *s.display = (DisplayMode)i;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+                ImGui::BeginTooltip();
+                ImGui::TextColored(lin(INK), "%s", dm[i]);
+                ImGui::SameLine(0.0f, 10.0f);
+                ImGui::TextColored(lin(MUTE), "Ctrl+Tab");
+                ImGui::EndTooltip();
+            }
+            (void)p;
+        }
+    }
+    {
+        const icons::Icon li[3] = {icons::Icon::Layout1, icons::Icon::Layout2, icons::Icon::Layout4};
+        const char* tips[3] = {"One view", "Two views", "Four views"};
+        const char* keys[3] = {"Alt+1", "Alt+2", "Alt+4"};
+        const int n[3] = {1, 2, 4};
+        const SidebarAction act[3] = {SidebarAction::Layout1, SidebarAction::Layout2, SidebarAction::Layout4};
+        for (int i = 0; i < 3; ++i) {
+            place(i == 0 ? 10.0f : 1.0f, i == 0 ? 3 : 1);
+            const bool active = s.view_layout == n[i];
+            char id[16];
+            std::snprintf(id, sizeof id, "##layout%d", n[i]);
+            if (button(id, active, tips[i], keys[i], [&](ImVec2 c, bool hov) {
+                    icons::draw(dl, li[i], c, 15.0f, u32(active || hov ? INK : MUTE));
+                }))
+                s.action = act[i];
+        }
+    }
+}
+
 void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     const std::vector<uint32_t> empty_selection;
     const int reveal_id = selection_reveal_.update(s.file_name,
@@ -459,71 +550,43 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     dl->AddLine(ImVec2(W - 0.5f, menu_h_), ImVec2(W - 0.5f, io.DisplaySize.y),
                 u32(HAIRLINE), 1.0f);
 
-    // Collapse chevron, floating top-right (the menu bar owns the branding).
+    // Collapse handle: a small tab on the sidebar's right edge, mid-height,
+    // the mirror of the reopen tab (H toggles the same flag).
     {
-        ImVec2 keep = ImGui::GetCursorScreenPos();
-        ImGui::SetCursorScreenPos(ImVec2(W - 26.0f, menu_h_ + 6.0f));
-        ImGui::PushStyleColor(ImGuiCol_Text, lin(MUTE));
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-        if (ImGui::Button("<", ImVec2(18, 18))) *open = false;
-        ImGui::PopStyleColor(2);
+        const ImVec2 keep = ImGui::GetCursorScreenPos();
+        const float th = 48.0f, ty = menu_h_ + (io.DisplaySize.y - menu_h_ - th) * 0.5f;
+        ImGui::SetCursorScreenPos(ImVec2(W - 14.0f, ty));
+        if (ImGui::InvisibleButton("##collapse", ImVec2(12.0f, th))) *open = false;
+        const bool hov = ImGui::IsItemHovered();
+        {
+            const ImVec2 c(W - 8.0f, ty + th * 0.5f);
+            dl->AddLine(ImVec2(c.x + 2.0f, c.y - 4.0f), ImVec2(c.x - 2.0f, c.y), u32(hov ? INK : MUTE), 1.4f);
+            dl->AddLine(ImVec2(c.x - 2.0f, c.y), ImVec2(c.x + 2.0f, c.y + 4.0f), u32(hov ? INK : MUTE), 1.4f);
+        }
+        if (hov) ImGui::SetTooltip("Hide the panel  (H)");
         ImGui::SetCursorScreenPos(keep);
     }
 
-    // FRAME — the aluminum-rail construction workspace (ALUFRAME.md) leads
-    // the sidebar: Carbon is first a rail builder, then a mesh editor.
-    // Rails/brackets/mounts are parametric records; the BOM is always live.
-    if (s.alu_available && ImGui::CollapsingHeader("FRAME", ImGuiTreeNodeFlags_DefaultOpen)) {
-        // Four verbs in one row when the sidebar is wide enough for the
-        // words, two rows of two when it is not; labels never truncate.
-        const float avail = ImGui::GetContentRegionAvail().x;
-        const int per_row = avail < 300.0f ? 2 : 4;
-        const float bw = (avail - (per_row - 1) * 4.0f) / per_row;
-        struct FB { const char* l; const char* tip; SidebarAction a; };
-        const FB fbs[4] = {
-            {"RAIL", "PLACE RAILS IN A RUN / RE-LENGTH THE SELECTED RAIL (W)", SidebarAction::FrRail},
-            {"BRACKET", "ANGLE BRACKETS ON OPEN JOINTS (J)", SidebarAction::FrBracket},
-            {"MOUNT", "MOUNT A PART'S HOLE ON A T-SLOT (N)", SidebarAction::FrMount},
-            {"GAP", "SET THE CLEAR GAP BETWEEN TWO SELECTED PARALLEL RAILS (ALT+D)", SidebarAction::FrGap},
-        };
-        for (int i = 0; i < 4; ++i) {
-            if (i % per_row) ImGui::SameLine(0, 4.0f);
-            if (ImGui::Button(fbs[i].l, ImVec2(bw, 0))) s.action = fbs[i].a;
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-                ImGui::SetTooltip("%s", fbs[i].tip);
-        }
-        // Connector palette: one word per kind, placed by clicking a rail end
-        // (or an open joint for the angle set). Kinds the catalog lacks for
-        // the active line are disabled, never hidden.
-        {
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("CONNECT");
-            struct CK { const char* l; const char* kind; const char* tip; };
-            const CK cks[4] = {
-                {"ANGLE", "angle-set", "ANGLE BRACKET SET: CLICK AN OPEN JOINT, OR ENTER FOR THE NEWEST"},
-                {"CUBE", "cube", "CUBE CONNECTOR: CLICK A RAIL END"},
-                {"CAP", "cap", "END CAP: CLICK A RAIL END"},
-                {"FOOT", "foot", "LEVELING FOOT: CLICK THE BOTTOM END OF A POST"},
-            };
-            const float label_w = ImGui::GetItemRectSize().x;
-            const bool inline_label = avail >= 300.0f;
-            const float cw = inline_label
-                                 ? (avail - label_w - 6.0f - 3 * 2.0f) / 4.0f
-                                 : (avail - 4.0f) / 2.0f;
-            for (int i = 0; i < 4; ++i) {
-                if (inline_label) ImGui::SameLine(0, i == 0 ? 6.0f : 2.0f);
-                else if (i % 2) ImGui::SameLine(0, 4.0f);
-                ImGui::BeginDisabled(!s.connector_kinds[i]);
-                if (ImGui::Button(cks[i].l, ImVec2(cw, 0))) {
-                    s.action = SidebarAction::FrConnect;
-                    s.connector_kind = cks[i].kind;
-                }
-                ImGui::EndDisabled();
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled))
-                    ImGui::SetTooltip("%s", s.connector_kinds[i] ? cks[i].tip
-                                                                 : "NOT IN THE CATALOG FOR THIS PROFILE LINE");
-            }
-        }
+    // The tools first: every one a glyph, the running one lit.
+    if (s.tool_panel) {
+        s.tool_panel();
+        ImGui::Dummy(ImVec2(0.0f, 2.0f));
+        ImGui::Separator();
+    }
+    // How you look and what you pick: the four selection modes, the four
+    // display modes and the view layouts, one row of glyphs.
+    view_row(s);
+    ImGui::Separator();
+    // The open sketch, or the selected feature's values.
+    if (s.sketch_panel) {
+        s.sketch_panel();
+        ImGui::Separator();
+    }
+
+    if (s.alu_available && s.alu_frame_active &&
+        ImGui::CollapsingHeader("FRAME", ImGuiTreeNodeFlags_DefaultOpen)) {
+        // The verbs and the connector palette are toolbar glyphs; the panel
+        // keeps what a frame is: its profile line, its counts and its BOM.
         // Active profile: one cycle button, no dropdown ceremony.
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("PROFILE");
@@ -555,26 +618,29 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
                 s.action = SidebarAction::FrExportBom;
         }
         ImGui::Dummy(ImVec2(0, 4));
+        ImGui::Separator();
     }
-    ImGui::Separator();
 
     // Object tree (toggleable panel). A bound assembly shows its component
     // tree in the same place; the app owns those rows.
     if (s.tree_panel) {
-        if (ImGui::CollapsingHeader((s.tree_title + "###treepanel").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (s.tree_title.empty() ||
+            ImGui::CollapsingHeader((s.tree_title + "###treepanel").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
             float h = std::clamp((float)std::max(s.tree_rows, 1) * ImGui::GetTextLineHeightWithSpacing() + 8.0f,
                                  60.0f, io.DisplaySize.y * 0.58f);
-            if (s.panel_obj_h && *s.panel_obj_h > 0.0f)
+            if (s.tree_title.empty()) // the document browser: as tall as its rows, the rest of the sidebar if more
+                h = std::max(h, std::min(ImGui::GetContentRegionAvail().y - 8.0f, h * 1.5f));
+            else if (s.panel_obj_h && *s.panel_obj_h > 0.0f)
                 h = std::clamp(*s.panel_obj_h, 60.0f, io.DisplaySize.y * 0.7f);
             ImGui::BeginChild("##comptree", ImVec2(0, h), ImGuiChildFlags_None);
             s.tree_panel();
             ImGui::EndChild();
-            if (s.panel_obj_h)
+            if (s.panel_obj_h && !s.tree_title.empty())
                 height_grip("obj", s.panel_obj_h, h, 60.0f, io.DisplaySize.y * 0.7f);
         }
     } else {
     if (reveal) ImGui::SetNextItemOpen(true, ImGuiCond_Always);
-    if (ImGui::CollapsingHeader("OBJECTS", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (!s.solids.empty() && ImGui::CollapsingHeader("OBJECTS", ImGuiTreeNodeFlags_DefaultOpen)) {
         // Size to the rows (objects + folders) so an empty document does not
         // leave a well of nothing; the grip below still overrides.
         size_t rows = s.solids.size();
@@ -602,58 +668,47 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
                 for (uint32_t id : *s.selected_solids)
                     if (id == row.id) selected = true;
             ImGui::PushID((int)row.id);
-            // Tiny isometric wire cube before the row (drawn over the indent).
+            // The body glyph before the row, in the selection colour when selected.
             {
                 ImVec2 gp = ImGui::GetCursorScreenPos();
-                ImDrawList* gdl = ImGui::GetWindowDrawList();
-                float s2 = 4.0f;
-                ImVec2 ctr(gp.x + 6.0f, gp.y + ImGui::GetTextLineHeight() * 0.55f);
-                ImU32 gc = u32(selected ? ORANGE : MUTE);
-                ImVec2 top(ctr.x, ctr.y - s2 * 1.2f), bot(ctr.x, ctr.y + s2 * 1.2f);
-                ImVec2 l0(ctr.x - s2, ctr.y - s2 * 0.5f), l1(ctr.x - s2, ctr.y + s2 * 0.6f);
-                ImVec2 r0(ctr.x + s2, ctr.y - s2 * 0.5f), r1(ctr.x + s2, ctr.y + s2 * 0.6f);
-                gdl->AddLine(top, l0, gc, 1.0f);
-                gdl->AddLine(top, r0, gc, 1.0f);
-                gdl->AddLine(l0, ImVec2(ctr.x, ctr.y + 0.2f), gc, 1.0f);
-                gdl->AddLine(r0, ImVec2(ctr.x, ctr.y + 0.2f), gc, 1.0f);
-                gdl->AddLine(l0, l1, gc, 1.0f);
-                gdl->AddLine(r0, r1, gc, 1.0f);
-                gdl->AddLine(ImVec2(ctr.x, ctr.y + 0.2f), bot, gc, 1.0f);
-                gdl->AddLine(l1, bot, gc, 1.0f);
-                gdl->AddLine(r1, bot, gc, 1.0f);
+                icons::draw(ImGui::GetWindowDrawList(), icons::Icon::Body,
+                            ImVec2(gp.x + 6.0f, gp.y + ImGui::GetTextLineHeight() * 0.5f + 1.0f), 11.0f,
+                            u32(selected ? ORANGE : MUTE));
                 ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 16.0f);
             }
             ImGui::PushStyleColor(ImGuiCol_Text,
                                   selected ? lin(ORANGE) : (row.visible ? lin(INK) : lin(MUTE)));
             float row_w = ImGui::GetContentRegionAvail().x;
             if (ImGui::Selectable(row.label.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick,
-                                  ImVec2(row_w - 64.0f, 0))) {
+                                  ImVec2(row_w - 44.0f, 0))) {
                 s.clicked_solid = (int)row.id;
                 s.clicked_shift = io.KeyShift;
             }
             ImGui::PopStyleColor();
             if (reveal && (int)row.id == reveal_id) ImGui::SetScrollHereY(0.5f);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", row.label.c_str());
-            // Eye + lock toggles, then the tri count, right-aligned.
-            ImGui::SameLine(ImGui::GetContentRegionMax().x - 60.0f);
-            ImGui::PushStyleColor(ImGuiCol_Text, row.visible ? lin(INK) : lin(MUTE));
-            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
-            if (ImGui::SmallButton(row.visible ? "O" : "-"))
-                s.toggled_visible = (int)row.id;
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip(row.visible ? "hide" : "show");
-            ImGui::PopStyleColor(2);
-            ImGui::SameLine(0, 2.0f);
-            ImGui::PushStyleColor(ImGuiCol_Text, row.locked ? lin(ORANGE) : lin(MUTE));
-            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
-            if (ImGui::SmallButton(row.locked ? "L" : "l"))
-                s.toggled_locked = (int)row.id;
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip(row.locked ? "unlock" : "lock");
-            ImGui::PopStyleColor(2);
-            char buf[32];
-            std::snprintf(buf, sizeof(buf), "%u", row.tris);
-            ImVec2 ts = ImGui::CalcTextSize(buf);
-            ImGui::SameLine(ImGui::GetContentRegionMax().x - ts.x - 2);
-            ImGui::TextDisabled("%s", buf);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s \xC2\xB7 %u triangles", row.label.c_str(), row.tris);
+            // Eye and lock glyphs, right-aligned; the triangle count is the
+            // name's tooltip, not a column.
+            {
+                const float rh = ImGui::GetTextLineHeight();
+                ImDrawList* rdl = ImGui::GetWindowDrawList();
+                ImGui::SameLine(ImGui::GetContentRegionMax().x - 38.0f);
+                ImVec2 ep = ImGui::GetCursorScreenPos();
+                if (ImGui::InvisibleButton("##eye", ImVec2(16.0f, rh))) s.toggled_visible = (int)row.id;
+                bool hov = ImGui::IsItemHovered();
+                if (hov) ImGui::SetTooltip(row.visible ? "Hide" : "Show");
+                icons::draw(rdl, row.visible ? icons::Icon::Eye : icons::Icon::EyeOff,
+                            ImVec2(ep.x + 8.0f, ep.y + rh * 0.5f + 1.0f), 12.0f,
+                            u32(hov ? INK : row.visible ? MUTE : FAINT));
+                ImGui::SameLine(0, 4.0f);
+                ep = ImGui::GetCursorScreenPos();
+                if (ImGui::InvisibleButton("##lock", ImVec2(16.0f, rh))) s.toggled_locked = (int)row.id;
+                hov = ImGui::IsItemHovered();
+                if (hov) ImGui::SetTooltip(row.locked ? "Unlock" : "Lock");
+                if (row.locked || hov)
+                    icons::draw(rdl, icons::Icon::Fix, ImVec2(ep.x + 8.0f, ep.y + rh * 0.5f + 1.0f), 11.0f,
+                                u32(row.locked ? ORANGE : INK));
+            }
             ImGui::PopID();
         };
         struct Folder {
@@ -697,27 +752,16 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
     }
     ImGui::Separator();
 
-    // Tool grid — every modeling tool as a wireframe-cube diagram (the tool
-    // applied to a cube). kTools order matches ToolIconKind; kind = index.
-    if (ImGui::CollapsingHeader("TOOLS", ImGuiTreeNodeFlags_DefaultOpen)) {
-        const float avail = ImGui::GetContentRegionAvail().x;
-        const float tile = ImGui::GetFontSize() * 3.8f;
-        const int per_row = std::clamp((int)(avail / tile + 0.5f), 5, 8);
-        const float bw =
-            std::min((avail - (float)(per_row - 1) * 4.0f) / (float)per_row,
-                     ImGui::GetFontSize() * 4.0f);
-        for (int i = 0; i < kToolCount; ++i) {
-            if (i % per_row) ImGui::SameLine(0, 4.0f);
-            if (tool_icon(kTools[i].l, kTools[i].tip, i, bw)) s.action = kTools[i].a;
-        }
-        ImGui::Dummy(ImVec2(0, 4));
+    // The selected feature's values, or how the selected part is held: under
+    // the browser, so selecting never shifts the rows you are clicking.
+    if (s.feature_panel) {
+        ImGui::Separator();
+        s.feature_panel();
     }
-    ImGui::Separator();
-
     // Embedded item24 catalog: bounded SQLite pages, never a full in-memory
     // inventory. Native Solid Edge assets remain discoverable but only rows
     // with a ready STEP can be inserted in this Linux build.
-    if (ImGui::CollapsingHeader("COMPONENTS · ITEM")) {
+    if (s.alu_frame_active && ImGui::CollapsingHeader("COMPONENTS · ITEM")) {
         if (s.item_query && s.item_query_capacity > 0) {
             ImGui::SetNextItemWidth(-1.0f);
             if (ImGui::InputTextWithHint("##item-search", "SEARCH SKU / NAME...",
@@ -823,9 +867,10 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
                 ImGui::TextDisabled("EXACT NATIVE CAD · SOLID EDGE CONVERSION REQUIRED");
         }
         ImGui::Dummy(ImVec2(0, 4));
+        ImGui::Separator();
     }
-    ImGui::Separator();
 
+    selection_details(s);
 
     // Material drag ghost: a little swatch rides the cursor toward the drop.
     if (s.drag_material >= 0 && s.drag_material < kMaterialCount) {
@@ -839,36 +884,6 @@ void Ui::sidebar(SidebarState& s, bool* open, float* width_px) {
                     u32(INK), 0.0f, 0, 1.0f);
         fg->AddText(ImVec2(mp.x + 30, mp.y + 12), u32(INK),
                     kMaterials[s.drag_material].name);
-    }
-
-    ImGui::Dummy(ImVec2(0, 28.0f)); // keep scrolled content clear of the footer
-
-    // Stats footer, pinned: display · snap · ortho · tris · fps. Drawn on its
-    // own readable strip so overflowing sections never collide with it.
-    {
-        float y = io.DisplaySize.y - ImGui::GetFontSize() - 10.0f;
-        float x = 10.0f;
-        ImDrawList* fg = ImGui::GetForegroundDrawList();
-        fg->AddRectFilled(ImVec2(0, y - 8.0f), ImVec2(W, io.DisplaySize.y), u32(BG_PANEL));
-        fg->AddLine(ImVec2(0, y - 7.5f), ImVec2(W, y - 7.5f), u32(HAIRLINE), 1.0f);
-        auto chunk = [&](const char* txt, C col) {
-            tracked_text(fg, ImVec2(x, y), u32(col), txt);
-            x += tracked_width(txt) + 12.0f;
-        };
-        chunk(display_mode_name(*s.display), INK);
-        chunk(*s.snap_on ? "SNAP ON" : "SNAP OFF", *s.snap_on ? GREEN : MUTE);
-        if (s.units) chunk(s.unit_label, MUTE);
-        if (s.ortho) chunk("ORTHO", MUTE);
-        char buf[32];
-        if (s.tri_count >= 1000000)
-            std::snprintf(buf, sizeof(buf), "%.1FM TRI", s.tri_count / 1e6);
-        else if (s.tri_count >= 1000)
-            std::snprintf(buf, sizeof(buf), "%.1FK TRI", s.tri_count / 1e3);
-        else
-            std::snprintf(buf, sizeof(buf), "%zu TRI", s.tri_count);
-        chunk(buf, MUTE);
-        std::snprintf(buf, sizeof(buf), "%.0FFPS", s.fps);
-        chunk(buf, MUTE);
     }
 
     // Resize grip: the right edge drags (remembered across sessions).
@@ -1377,40 +1392,23 @@ void Ui::selection_details(SidebarState& s) {
     for (const auto& candidate : s.solids) if (candidate.id == primary) { row = &candidate; break; }
     if (!row && (!s.inspection || !s.inspection->valid)) return;
     using namespace theme;
-    const auto& io = ImGui::GetIO();
-    const float available = io.DisplaySize.x - sidebar_w_ - 28.0f;
-    const float width = std::min(280.0f, available);
-    if (width < 120.0f) return;
-    const float y = menu_h_ + ImGui::GetFontSize() * 2.4f + 24.0f; // under the display strip
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - width - 12.0f, y), ImGuiCond_Always);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0),
-        ImVec2(width, std::max(80.0f, io.DisplaySize.y - y - 12.0f)));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 8.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f, 3.0f));
-    ImGui::Begin("##selection", nullptr,
-        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing |
-        ImGuiWindowFlags_NoSavedSettings);
+    // A section of the sidebar (no window over the viewport): what is
+    // selected and how big it is.
+    ImGui::Dummy(ImVec2(0.0f, 2.0f));
+    ImGui::TextColored(lin(MUTE), "Selection");
     ImGui::PushTextWrapPos(0.0f);
     if (row) {
-        // Name in selection orange, then the facts as two muted lines.
+        // The name in selection orange; everything else is a disclosure or
+        // the size below. Triangle counts and file paths are not the headline.
         if (!s.selection_title.empty()) {
             ImGui::TextColored(lin(ORANGE), "%s", s.selection_title.c_str());
-            if (!s.selection_note.empty()) ImGui::TextDisabled("%s", s.selection_note.c_str());
         } else {
             ImGui::TextColored(lin(ORANGE), "%s", row->label.c_str());
-            if (s.selected_solids && s.selected_solids->size() > 1)
-                ImGui::TextDisabled("+%zu MORE SELECTED", s.selected_solids->size() - 1);
+            if (s.selected_solids && s.selected_solids->size() > 1) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("+%zu", s.selected_solids->size() - 1);
+            }
         }
-        const char* mat = row->material == -2 ? "MIXED" :
-            row->material >= 0 && row->material < kMaterialCount ? kMaterials[row->material].name :
-            !row->material_name.empty() ? row->material_name.c_str() : "NO MATERIAL";
-        ImGui::TextDisabled("%s \xC2\xB7 %u TRI%s%s", mat, row->tris,
-                            row->visible ? "" : " \xC2\xB7 HIDDEN", row->locked ? " \xC2\xB7 LOCKED" : "");
-        if (!row->group.empty()) ImGui::TextDisabled("IN %s", row->group.c_str());
-        const std::string& src = row->source.empty() ? s.file_name : row->source;
-        if (!src.empty()) ImGui::TextDisabled("%s", src.c_str());
         if (row->taggable) {
             // Function tag: one word the BOM reads. Segments, not a form.
             ImGui::AlignTextToFramePadding();
@@ -1424,6 +1422,7 @@ void Ui::selection_details(SidebarState& s) {
                     s.set_function = active ? 0 : i + 1; // click the active one to clear
                     s.set_function_solid = row->id;
                 }
+                if (s.target) s.target(std::string("function:") + keys[i]);
             }
         }
         if (!row->details.empty()) {
@@ -1442,27 +1441,32 @@ void Ui::selection_details(SidebarState& s) {
         }
     }
     if (s.inspection && s.inspection->valid) {
+        // One line of size, then only the measures that apply (an edge's
+        // length, a face's area, the angle between two faces).
         const auto& m = *s.inspection;
         const auto size = (m.maximum - m.minimum) / double(s.unit_scale);
-        ImGui::Separator();
-        ImGui::TextDisabled("SIZE %s", s.unit_label);
+        auto num = [](double v) {
+            char b[32];
+            std::snprintf(b, sizeof b, "%.2f", v);
+            std::string t = b;
+            while (!t.empty() && t.back() == '0') t.pop_back();
+            if (!t.empty() && t.back() == '.') t.pop_back();
+            return t;
+        };
         if (font_mono_) ImGui::PushFont(font_mono_);
-        ImGui::Text("X %9.3f", size.x);
-        ImGui::Text("Y %9.3f", size.y);
-        ImGui::Text("Z %9.3f", size.z);
-        if (m.distance >= 0) ImGui::Text("L %9.3f", m.distance / s.unit_scale);
-        if (m.area >= 0) ImGui::Text("A %9.3f %s\xC2\xB2", m.area / (s.unit_scale * s.unit_scale), s.unit_label);
-        if (m.angle_degrees >= 0) ImGui::Text("\xE2\x88\xA0 %8.2f\xC2\xB0", m.angle_degrees);
+        ImGui::TextColored(lin(MUTE), "%s \xC3\x97 %s \xC3\x97 %s %s", num(size.x).c_str(), num(size.y).c_str(),
+                           num(size.z).c_str(), s.unit_label);
+        if (m.distance >= 0) ImGui::TextColored(lin(MUTE), "L %s", num(m.distance / s.unit_scale).c_str());
+        if (m.area >= 0)
+            ImGui::TextColored(lin(MUTE), "A %s %s\xC2\xB2", num(m.area / (s.unit_scale * s.unit_scale)).c_str(),
+                               s.unit_label);
+        if (m.angle_degrees >= 0) ImGui::TextColored(lin(MUTE), "\xE2\x88\xA0 %s\xC2\xB0", num(m.angle_degrees).c_str());
         if (font_mono_) ImGui::PopFont();
     }
     ImGui::PopTextWrapPos();
-    ImGui::End();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor();
 }
 
 void Ui::viewport_overlays(SidebarState& s) {
-    selection_details(s);
     using namespace theme;
     ImGuiIO& io = ImGui::GetIO();
     const ImGuiWindowFlags flags =
@@ -1470,45 +1474,6 @@ void Ui::viewport_overlays(SidebarState& s) {
         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoFocusOnAppearing |
         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings;
 
-    // One compact strip, top-left of the viewport: transform axes, the
-    // sketch plane to pin, and the construction toggle. Segments, not boxes.
-    if (s.gizmo_space) {
-        ImGui::SetNextWindowPos(ImVec2(sidebar_w_ + 12.0f, menu_h_ + 8.0f), ImGuiCond_Always);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 4.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 2.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 3.0f));
-        ImGui::Begin("##coordinate_toolbar", nullptr, flags);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("AXES");
-        const char* spaces[] = {s.face_selected ? "Face" : "Auto", "World", "Object"};
-        for (int i = 0; i < 3; ++i) {
-            ImGui::SameLine(0, i == 0 ? 6.0f : 2.0f);
-            if (segment(spaces[i], *s.gizmo_space == i)) *s.gizmo_space = i;
-            if (i == 2 && ImGui::IsItemHovered())
-                ImGui::SetTooltip("Frame derived from a planar face of the object");
-        }
-        // SKETCH asks for a plane in the viewport (an origin plane or a flat
-        // face); the three segments pin an origin plane directly. The one a
-        // sketch is pinned to stays lit until that sketch is finished.
-        ImGui::SameLine(0, 14.0f);
-        if (segment("SKETCH", s.sketch_picking || (s.sketch_open && s.sketch_plane_active < 0)))
-            s.action = SidebarAction::SkPlane;
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-            ImGui::SetTooltip("PICK A WORK PLANE: XY / XZ / YZ OR A FLAT FACE (Q)");
-        const char* planes[] = {"XY", "XZ", "YZ"};
-        for (int i = 0; i < 3; ++i) {
-            ImGui::SameLine(0, i == 0 ? 6.0f : 2.0f);
-            if (segment(planes[i], s.sketch_plane_active == i)) s.sketch_plane = i;
-        }
-        if (s.sketch_construction) {
-            ImGui::SameLine(0, 14.0f);
-            ImGui::Checkbox("Construction", s.sketch_construction);
-        }
-        ImGui::End();
-        ImGui::PopStyleVar(3);
-        ImGui::PopStyleColor();
-    }
     const float side = ImGui::GetFontSize() * 2.4f; // square tiles
 
     // The catalog already publishes a typed drag payload. While that payload
@@ -1555,59 +1520,6 @@ void Ui::viewport_overlays(SidebarState& s) {
         ImGui::PopStyleColor();
     }
 
-    // MODE: OBJ / PNT / EDG / FACE, vertically centered on the left edge. The
-    // active mode is a solid segment with its encoder color; idle modes are
-    // muted text on the panel — no borders.
-    if (s.edit_mode) {
-        struct MC { const char* l; C col; };
-        const MC mc[4] = {{"OBJ", INK}, {"PNT", BLUE}, {"EDG", GREEN}, {"FACE", ORANGE}};
-        const float mw = ImGui::GetFontSize() * 3.1f; // "FACE" fits
-        const float h = 4.0f * side + 3.0f * 2.0f + 8.0f;
-        ImGui::SetNextWindowPos(
-            ImVec2(sidebar_w_ + 12.0f, (io.DisplaySize.y - h) * 0.5f),
-            ImGuiCond_Always);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 2.0f));
-        ImGui::Begin("##modestrip", nullptr, flags);
-        for (int i = 0; i < 4; ++i) {
-            const bool active = ((int)*s.edit_mode == i);
-            const ImVec2 p0 = ImGui::GetCursorScreenPos();
-            if (segment(mc[i].l, active, ImVec2(mw, side), &mc[i].col))
-                *s.edit_mode = (EditMode)i;
-            if (active) // encoder color bar on the active segment's left edge
-                ImGui::GetWindowDrawList()->AddRectFilled(
-                    ImVec2(p0.x, p0.y + 4.0f), ImVec2(p0.x + 2.0f, p0.y + side - 4.0f),
-                    u32(mc[i].col), 1.0f);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("TAB CYCLES");
-        }
-        ImGui::End();
-        ImGui::PopStyleVar(2);
-        ImGui::PopStyleColor();
-    }
-
-    // DISPLAY: square platonic icons, top-right of the viewport.
-    if (s.display) {
-        const char* dm[4] = {"WIREFRAME", "GHOSTED", "SHADED", "RENDERED"};
-        const float w = 4.0f * side + 3.0f * 2.0f + 8.0f;
-        ImGui::SetNextWindowPos(
-            ImVec2(io.DisplaySize.x - w - 12.0f, menu_h_ + 8.0f), ImGuiCond_Always);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, lin(BG_PANEL));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 2.0f));
-        ImGui::Begin("##displaystrip", nullptr, flags);
-        for (int i = 0; i < 4; ++i) {
-            if (i) ImGui::SameLine(0, 2.0f);
-            if (platonic_button(dm[i], i, ((int)*s.display == i), side,
-                                /*show_label=*/false))
-                *s.display = (DisplayMode)i;
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s \xc2\xb7 CTRL+TAB CYCLES", dm[i]);
-        }
-        ImGui::End();
-        ImGui::PopStyleVar(2);
-        ImGui::PopStyleColor();
-    }
 }
 
 
@@ -1641,9 +1553,6 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
             ImGui::Dummy(ImVec2(bh + 14.0f, fh));
             ImGui::SameLine(0.0f, 0.0f);
         }
-        ImGui::PushStyleColor(ImGuiCol_Text, lin(INK));
-        ImGui::TextUnformatted("CARBON ");
-        ImGui::PopStyleColor();
 
         if (ImGui::BeginMenu("FILE")) {
             if (ImGui::MenuItem("NEW")) s.action = SidebarAction::NewExact;
@@ -1696,13 +1605,22 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
             ImGui::Separator();
             if (ImGui::MenuItem("ORTHOGRAPHIC", "O", s.ortho))
                 s.action = SidebarAction::ToggleOrtho;
+            if (s.gizmo_space && ImGui::BeginMenu("GUMBALL AXES")) {
+                const char* spaces[] = {s.face_selected ? "FACE" : "AUTO", "WORLD", "OBJECT"};
+                for (int i = 0; i < 3; ++i)
+                    if (ImGui::MenuItem(spaces[i], nullptr, *s.gizmo_space == i)) *s.gizmo_space = i;
+                ImGui::EndMenu();
+            }
             if (s.show_grid && ImGui::MenuItem("GRID", "G", *s.show_grid))
                 *s.show_grid = !*s.show_grid;
             if (s.snap_on && ImGui::MenuItem("SNAP", nullptr, *s.snap_on))
                 *s.snap_on = !*s.snap_on;
             if (s.gumball_on && ImGui::MenuItem("GUMBALL", nullptr, *s.gumball_on))
                 *s.gumball_on = !*s.gumball_on;
-            if (s.show_hidden && ImGui::MenuItem("HIDDEN LINES", nullptr, *s.show_hidden))
+            // Hidden lines are an x-ray read: WIREFRAME and GHOSTED only.
+            const bool xray = !s.display || *s.display == DisplayMode::Wireframe ||
+                              *s.display == DisplayMode::Ghosted;
+            if (s.show_hidden && ImGui::MenuItem("HIDDEN LINES", nullptr, *s.show_hidden, xray))
                 *s.show_hidden = !*s.show_hidden;
             if (s.env_ground && ImGui::MenuItem("HDRI GROUND", nullptr, *s.env_ground))
                 *s.env_ground = !*s.env_ground;
@@ -1786,15 +1704,14 @@ float Ui::main_menu(SidebarState& s, bool* sidebar_open) {
             ImGui::EndMenu();
         }
 
-        // Right side: live command hint (orange) — or the file, when idle.
+        // Right side: the file, muted. What a command wants is the prompt
+        // line's job, at the bottom of the viewport.
         {
-            const char* txt = !s.command_hint.empty() ? s.command_hint.c_str()
-                                                      : s.file_name.c_str();
+            const char* txt = s.file_name.c_str();
             if (txt && *txt) {
                 float w = ImGui::CalcTextSize(txt).x;
                 ImGui::SameLine(ImGui::GetWindowWidth() - w - 14.0f);
-                ImGui::PushStyleColor(ImGuiCol_Text,
-                                      !s.command_hint.empty() ? lin(ORANGE) : lin(MUTE));
+                ImGui::PushStyleColor(ImGuiCol_Text, lin(MUTE));
                 ImGui::TextUnformatted(txt);
                 ImGui::PopStyleColor();
             }
@@ -2005,12 +1922,13 @@ void Ui::help_palette(SidebarState& s) {
     ImGui::TextDisabled("BUILD " __DATE__ "  \xc2\xb7  2PHOTON.IO");
 }
 
-int Ui::view_cube(float az, float el, bool moving, bool ortho, float left_x) {
+int Ui::view_cube(float az, float el, bool moving, bool ortho, float left_x, float bottom_y) {
     using namespace theme;
     ImGuiIO& io = ImGui::GetIO();
-    const float size = 96.0f;
-    // Bottom-left of the VIEWPORT (clear of the sidebar), Rhino-style.
-    const ImVec2 pos(left_x + 12.0f, io.DisplaySize.y - size - 12.0f);
+    const float size = 84.0f;
+    // Bottom-left of the VIEWPORT (clear of the sidebar and the bottom bar), Rhino-style.
+    const float floor_y = bottom_y >= 0.0f ? bottom_y : io.DisplaySize.y - bottom_bar_;
+    const ImVec2 pos(left_x + 8.0f, floor_y - size - 6.0f);
 
     ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(size, size), ImGuiCond_Always);

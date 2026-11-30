@@ -432,8 +432,7 @@ void MeshRenderer::update_env(VkCommandBuffer cmd, const EnvUbo& env) {
     vkCmdPipelineBarrier2(cmd, &di);
 }
 
-void MeshRenderer::draw(VkCommandBuffer cmd, const MeshPush& push, Pipe pipe) {
-    if (!ready()) return;
+void MeshRenderer::bind(VkCommandBuffer cmd, const MeshPush& push, Pipe pipe) {
     VkPipeline p = (pipe == Pipe::Ghost) ? pipeline_ghost_
                  : (pipe == Pipe::DepthOnly) ? pipeline_depth_ : pipeline_;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
@@ -445,7 +444,20 @@ void MeshRenderer::draw(VkCommandBuffer cmd, const MeshPush& push, Pipe pipe) {
     vkCmdPushConstants(cmd, layout_,
                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        sizeof(MeshPush), &push);
+}
+
+void MeshRenderer::draw(VkCommandBuffer cmd, const MeshPush& push, Pipe pipe) {
+    if (!ready()) return;
+    bind(cmd, push, pipe);
     vkCmdDrawIndexed(cmd, index_count_, 1, 0, 0, 0);
+}
+
+void MeshRenderer::draw_runs(VkCommandBuffer cmd, const MeshPush& push, Pipe pipe,
+                             const std::vector<glm::uvec2>& runs) {
+    if (!ready() || runs.empty()) return;
+    bind(cmd, push, pipe);
+    for (const glm::uvec2& r : runs)
+        if (r.y > 0 && r.x + r.y <= index_count_) vkCmdDrawIndexed(cmd, r.y, 1, r.x, 0, 0);
 }
 
 void MeshRenderer::shutdown(VkContext& ctx) {

@@ -1,5 +1,6 @@
 #include "mesh_loader.hpp"
 #include "format_io.hpp"
+#include "mesh_import.hpp"
 
 #include <stb_image.h>
 #include <tinyply.h>
@@ -230,36 +231,12 @@ bool read_mtl(const fs::path& file, std::vector<MtlSpec>* out) {
 }
 
 // The mean colour of a texture, LINEAR, alpha-weighted so a cut-out's matte
-// does not tint it. Sampled on a <= 1024 x 1024 grid; images over 8192^2
-// pixels are refused rather than decoded.
+// does not tint it (mesh_import.cpp: sampled on a <= 1024 x 1024 grid;
+// images over 8192^2 pixels are refused rather than decoded).
 bool texture_mean_linear(const fs::path& file, glm::vec3* out) {
-    const std::string path = file.string();
-    int w = 0, h = 0, comp = 0;
-    if (!stbi_info(path.c_str(), &w, &h, &comp)) return false;
-    if (w <= 0 || h <= 0 || (uint64_t)w * (uint64_t)h > (1ull << 26)) return false;
-    stbi_uc* px = stbi_load(path.c_str(), &w, &h, &comp, 4);
-    if (!px) return false;
-    float lut[256];
-    for (int i = 0; i < 256; ++i) lut[i] = material_srgb_to_linear((float)i / 255.0f);
-    const int sx = std::max(1, w / 1024), sy = std::max(1, h / 1024);
-    double weighted[3] = {0.0, 0.0, 0.0}, plain[3] = {0.0, 0.0, 0.0}, wsum = 0.0;
-    uint64_t count = 0;
-    for (int y = 0; y < h; y += sy)
-        for (int x = 0; x < w; x += sx) {
-            const stbi_uc* p = px + 4 * ((size_t)y * (size_t)w + (size_t)x);
-            const double a = p[3] / 255.0;
-            for (int k = 0; k < 3; ++k) {
-                weighted[k] += lut[p[k]] * a;
-                plain[k] += lut[p[k]];
-            }
-            wsum += a;
-            ++count;
-        }
-    stbi_image_free(px);
-    if (count == 0) return false;
-    for (int k = 0; k < 3; ++k)
-        (*out)[k] = (float)(wsum > 1e-6 ? weighted[k] / wsum : plain[k] / (double)count);
-    return true;
+    const TextureMean m = texture_mean_file(file.string());
+    if (m.ok) *out = m.color;
+    return m.ok;
 }
 
 struct MaterialReport {
@@ -662,24 +639,24 @@ Mesh load_stl(const std::string& path, std::string* err) {
 
 // ----------------------------- PLY -----------------------------------------
 
-Mesh load_ply_mesh(const std::string& path, std::string* err) {
+Mesh load_ply_mesh(const std::string& path, std::string* err, std::string* note) {
     std::ifstream fs(path, std::ios::binary);
     if (!fs) {
         if (err) *err = "cannot open file: " + path;
         return {};
     }
-    return load_mesh_ply(fs, err);
+    return load_mesh_ply(fs, err, note);
 }
 
 } // namespace
 
-Mesh load_mesh_ply(std::istream& is, std::string* err) {
+Mesh load_mesh_ply(std::istream& is, std::string* err, std::string* note) {
     Mesh mesh;
     try {
         PlyFile file;
         file.parse_header(is);
 
-        std::shared_ptr<PlyData> vtx, nrm, col, faces;
+        std::shared_ptr<PlyData> vtx, nrm, col, faces, fcol;
         vtx = file.request_properties_from_element("vertex", {"x", "y", "z"});
         try {
             nrm = file.request_properties_from_element("vertex", {"nx", "ny", "nz"});
@@ -693,6 +670,16 @@ Mesh load_mesh_ply(std::istream& is, std::string* err) {
                 col = file.request_properties_from_element("vertex", {"r", "g", "b"});
             } catch (...) {
                 col = nullptr;
+            }
+        }
+        // Face colours (one per face), when the file has them.
+        try {
+            fcol = file.request_properties_from_element("face", {"red", "green", "blue"});
+        } catch (...) {
+            try {
+                fcol = file.request_properties_from_element("face", {"r", "g", "b"});
+            } catch (...) {
+                fcol = nullptr;
             }
         }
         // Triangle faces. list_size_hint=3 asks tinyply for exactly-3 lists; if the
@@ -761,23 +748,42 @@ Mesh load_mesh_ply(std::istream& is, std::string* err) {
         }
 
         // --- colors (optional) ---
+        bool vertex_colors = false;
         if (col && col->count == n) {
             if (col->t == Type::UINT8 || col->t == Type::INT8) {
                 const uint8_t* c = col->buffer.get();
                 for (size_t i = 0; i < n; ++i)
                     mesh.verts[i].color = {c[3 * i], c[3 * i + 1], c[3 * i + 2], 255};
+                vertex_colors = true;
             } else if (col->t == Type::FLOAT32) {
                 const float* c = reinterpret_cast<const float*>(col->buffer.get());
                 auto to8 = [](float v) {
-                    return (uint8_t)std::clamp(v * 255.0f, 0.0f, 255.0f);
+                    return (uint8_t)std::lround(std::clamp(v * 255.0f, 0.0f, 255.0f));
                 };
                 for (size_t i = 0; i < n; ++i)
                     mesh.verts[i].color = {to8(c[3 * i]), to8(c[3 * i + 1]), to8(c[3 * i + 2]), 255};
+                vertex_colors = true;
             } else {
                 for (auto& v : mesh.verts) v.color = {200, 200, 205, 255};
             }
         } else {
             for (auto& v : mesh.verts) v.color = {200, 200, 205, 255};
+        }
+        // Face colours as 8-bit sRGB (uchar, or float 0..1).
+        std::vector<glm::u8vec3> face_rgb;
+        if (fcol && faces && fcol->count == faces->count) {
+            face_rgb.resize(fcol->count);
+            if (fcol->t == Type::UINT8 || fcol->t == Type::INT8) {
+                const uint8_t* c = fcol->buffer.get();
+                for (size_t i = 0; i < fcol->count; ++i) face_rgb[i] = {c[3 * i], c[3 * i + 1], c[3 * i + 2]};
+            } else if (fcol->t == Type::FLOAT32) {
+                const float* c = reinterpret_cast<const float*>(fcol->buffer.get());
+                for (size_t i = 0; i < fcol->count; ++i)
+                    for (int k = 0; k < 3; ++k)
+                        face_rgb[i][k] = (uint8_t)std::lround(std::clamp(c[3 * i + (size_t)k] * 255.0f, 0.0f, 255.0f));
+            } else {
+                face_rgb.clear();
+            }
         }
 
         // --- faces -> triangle index list ---
@@ -814,6 +820,35 @@ Mesh load_mesh_ply(std::istream& is, std::string* err) {
                 mesh.indices.push_back(read_index(fbuf, faces->t, i));
         }
 
+        // Vertex or face colours become imported materials: each triangle's
+        // colour (its face's, else the mean of its corners in linear light)
+        // binned by the palette, at most 237 materials merged by colour.
+        const size_t ntri = mesh.indices.size() / 3;
+        const bool per_face = !face_rgb.empty() && face_rgb.size() == ntri;
+        if (per_face || vertex_colors) {
+            ColorPalette palette;
+            std::vector<uint32_t> bin(ntri, 0);
+            for (size_t t = 0; t < ntri; ++t) {
+                glm::vec3 c(0.0f);
+                if (per_face) {
+                    for (int k = 0; k < 3; ++k) c[k] = srgb8_to_linear(face_rgb[t][k]);
+                } else {
+                    for (int k = 0; k < 3; ++k) {
+                        const uint32_t v = mesh.indices[3 * t + (size_t)k];
+                        if (v >= n) continue;
+                        const glm::u8vec4& vc = mesh.verts[v].color;
+                        c += glm::vec3(srgb8_to_linear(vc.r), srgb8_to_linear(vc.g), srgb8_to_linear(vc.b)) / 3.0f;
+                    }
+                }
+                bin[t] = palette.add(c);
+            }
+            int folded = 0;
+            const std::vector<uint8_t> ids = palette.resolve(mesh.materials, &folded);
+            mesh.tri_material.resize(ntri);
+            for (size_t t = 0; t < ntri; ++t) mesh.tri_material[t] = ids[bin[t]];
+            if (note && folded > 0) *note = std::to_string(folded) + " MATERIALS PAST 237 MERGED BY COLOR";
+        }
+
         finalize(mesh, !had_normals);
     } catch (const std::exception& e) {
         if (err) *err = e.what();
@@ -831,15 +866,27 @@ Mesh load_mesh(const std::string& path, std::string* err, std::string* note) {
         return lower.size() >= n && lower.compare(lower.size() - n, n, e) == 0;
     };
     if (has_ext(".off")) return load_off(path, err);
-    if (has_ext(".glb")) return load_glb(path, err);
+    if (has_ext(".glb") || has_ext(".gltf")) {
+        // glTF through its scene importer; the soup keeps its materials (the
+        // node structure is load_rich's).
+        ImportSoup soup;
+        try {
+            if (!load_gltf(path, &soup, err)) return {};
+        } catch (const std::exception& e) {
+            if (err) *err = e.what();
+            return {};
+        }
+        if (note) *note = soup.note.text();
+        return std::move(soup.mesh);
+    }
     if (has_ext(".obj")) return load_obj(path, err, note);
     if (has_ext(".stl")) return load_stl(path, err);
-    return load_ply_mesh(path, err);
+    return load_ply_mesh(path, err, note);
 }
 
 bool file_is_mesh(const std::string& path) {
     std::string lower = to_lower(path);
-    if (lower.ends_with(".off") || lower.ends_with(".glb")) return true;
+    if (lower.ends_with(".off") || lower.ends_with(".glb") || lower.ends_with(".gltf")) return true;
     if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".obj") == 0) return true;
     if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".stl") == 0) return true;
     if (!(lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".ply") == 0)) return false;
